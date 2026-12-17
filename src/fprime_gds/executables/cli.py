@@ -1254,6 +1254,17 @@ class FileHandlingParser(ParserBase):
                 "type": int,
                 "help": "Size of the data payload for a file uplink. Default: %(default)s",
             },
+            ("--file-cfdp",): {
+                "dest": "file_cfdp",
+                "nargs": 2,
+                "metavar": ("LOCAL_EID", "REMOTE_EID"),
+                "default": None,
+                "required": False,
+                "type": int,
+                "help": "Uplink and downlink files with CFDP class 1 instead of the F Prime file protocol, using the "
+                "given entity ids for the GDS and for the deployment (CfdpManager's LocalEid parameter). Uplink is not "
+                "acknowledged, thus a cooldown of 0 is replaced by 0.01 S to avoid overflowing the deployment",
+            },
         }
 
     def handle_arguments(self, args, **kwargs):
@@ -1320,6 +1331,7 @@ class StandardPipelineParser(CompositeParser):
             "data_logging_enabled": not args_ns.disable_data_logging,
             "cooldown": args_ns.file_uplink_cooldown,
             "chunk": args_ns.file_uplink_chunk_size,
+            "cfdp": args_ns.file_cfdp,
         }
         pipeline = pipeline if pipeline else StandardPipeline()
         pipeline.transport_implementation = args_ns.connection_transport

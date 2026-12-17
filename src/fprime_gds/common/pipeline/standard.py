@@ -64,6 +64,7 @@ class StandardPipeline:
         data_logging_enabled=True,
         cooldown=0.5,
         chunk=256,
+        cfdp=None,
     ):
         """
         Setup the standard pipeline for moving data from the middleware layer through the GDS layers using the standard
@@ -76,6 +77,7 @@ class StandardPipeline:
         :param packet_spec: location of packetized telemetry XML specification.
         :param cooldown: cooldown period between file uplink packets
         :param chunk: size of the data payload for a file uplink
+        :param cfdp: (local entity id, remote entity id) to use CFDP class 1 instead of the F Prime file protocol
         """
         self.distributor = fprime_gds.common.distributor.distributor.Distributor()
         self.client_socket = self.__transport_type()
@@ -109,6 +111,7 @@ class StandardPipeline:
             logging_prefix,
             cooldown=cooldown,
             chunk=chunk,
+            cfdp=cfdp,
         )
         if not hasattr(self.client_socket, "set_pipeline_references"):
             self.client_socket.register(self.distributor)

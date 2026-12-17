@@ -24,6 +24,8 @@ from fprime_gds.common.decoders import decoder
 class FileDecoder(decoder.Decoder):
     """Decoder class for file data"""
 
+    passthrough = False  # When set, packets are forwarded undecoded (e.g. CFDP PDUs)
+
     def decode_api(self, data):
         """
         Decodes the given data and returns the result.
@@ -39,6 +41,8 @@ class FileDecoder(decoder.Decoder):
             or None if the data is not decodable
         """
 
+        if self.passthrough:
+            return [data]
         # Decode file here
         packetTypeNum, seqID = struct.unpack_from(">BI", data, 0)
         packetType = FilePacketType(packetTypeNum).name
