@@ -4,7 +4,8 @@ import random
 import time
 
 import pytest
-from spacepackets.cfdp.pdu import PduFactory
+from spacepackets.cfdp.pdu import FileDataPdu, PduFactory
+from spacepackets.cfdp.pdu.file_data import FileDataParams
 
 from fprime_gds.common.files.cfdp import CfdpDownlinker, CfdpUplinker, modular_checksum
 from fprime_gds.common.files.helpers import CFDPChecksum
@@ -152,6 +153,15 @@ def test_garbage_is_discarded(tmp_path, downlinker):
     downlinker.timeout()
     assert [path.name for path in tmp_path.iterdir() if path.name != "down"] == []
     assert all(path.is_file() for path in (tmp_path / "down").iterdir())
+
+
+def test_data_beyond_file_size_is_discarded(tmp_path, downlinker):
+    metadata, *data, eof = capture(tmp_path)
+    beyond = FileDataPdu(PduFactory.from_raw(data[0]).pdu_header.pdu_conf, FileDataParams(b"x", 1 << 31))
+    for pdu in [metadata, *data, bytes(beyond.pack()), eof]:
+        downlinker.data_callback(pdu)
+    assert state(downlinker) == "FINISHED"
+    assert (tmp_path / "down" / "dest.bin").stat().st_size == 500
 
 
 def test_cancel(tmp_path, downlinker):

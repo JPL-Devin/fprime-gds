@@ -109,6 +109,9 @@ class CfdpDownlinker(FileDownlinker):
         elif key not in self.transactions:
             LOGGER.warning("Discarding %s for unknown transaction %s", type(pdu).__name__, key)
         elif isinstance(pdu, FileDataPdu):
+            if pdu.offset + len(pdu.file_data) > self.transactions[key].size:
+                LOGGER.warning("Discarding file data beyond the file size of transaction %s", key)
+                return
             self.transactions[key].write(pdu.file_data, pdu.offset)
             self.transactions[key].seek = pdu.offset + len(pdu.file_data)
         elif isinstance(pdu, EofPdu):
