@@ -46,6 +46,12 @@ pub use {axum, bytes, clap, serde_json};
 /// Version of the extension-point interface and of the stock GDS.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// CRC-32 (ISO HDLC, as zlib): the checksum of F Prime frames, sequence, parameter and data product files.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
+    CRC32.checksum(bytes)
+}
+
 /// Completes on Ctrl-C. Never completes when the process was started with SIGINT ignored (a
 /// background job of a shell script): installing a handler would undo that, and `fprime-cli`
 /// keeps running there. Read from `/proc/self/status`, so on Linux only.

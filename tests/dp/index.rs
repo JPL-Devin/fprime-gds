@@ -196,5 +196,5 @@ fn symbolic_links_and_other_files_are_not_indexed() {
 }
 
 fn crc32(data: &[u8]) -> u32 {
-    data_products::decode::crc32(data)
+    fgds_core::crc32(data)
 }

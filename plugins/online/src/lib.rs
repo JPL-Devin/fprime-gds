@@ -6,6 +6,8 @@ mod api;
 mod items;
 
 use api::Api;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result, Subcommand};
@@ -354,7 +356,7 @@ fn hex_bytes(text: &str) -> std::result::Result<Vec<u8>, String> {
     if digits.len() & 1 == 1 {
         return Err(format!("{} hexadecimal digits are not a whole number of bytes", digits.len()));
     }
-    Ok((0..digits.len()).step_by(2).map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap_or_default()).collect())
+    hex::decode(digits).map_err(|e| e.to_string())
 }
 
 /// `fgds send-raw`: bytes sent as one packet, framed and nothing else.
@@ -403,11 +405,10 @@ impl Subcommand for SendRaw {
             if let Some(path) = args.get_one::<String>("bin-path") {
                 fgds_core::out!("Read {} bytes from {path}", data.len());
             }
-            let hex: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
             if args.get_flag("verbose") {
-                fgds_core::out!("Sending {} bytes of raw data: {hex}", data.len());
+                fgds_core::out!("Sending {} bytes of raw data: {}", data.len(), hex::encode(&data));
             }
-            api.post("/raw", &[], &json!({"data": api::base64(&data)})).await?;
+            api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await?;
             Ok(ExitCode::SUCCESS)
         })
     }

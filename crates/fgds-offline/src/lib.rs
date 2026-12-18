@@ -1,5 +1,5 @@
 //! What the offline tools share (sequence compiler, parameter tools): the dictionary file as they
-//! accept it, the JSON a sequence carries, and the checksum of their output.
+//! accept it, and the JSON a sequence carries.
 //! A library, not a plugin: plugins may not depend on each other (MNT-1).
 
 use fgds_core::serde_json::{self, json};
@@ -8,13 +8,6 @@ use std::path::{Path, PathBuf};
 
 /// Largest sequence or dictionary file read (LNK-9).
 pub const MAX_INPUT: u64 = 256 * 1024 * 1024;
-
-const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-
-/// The checksum of sequence and parameter files (`zlib.crc32`).
-pub fn crc32(bytes: &[u8]) -> u32 {
-    CRC32.checksum(bytes)
-}
 
 /// JSON on one line with `, ` and `: ` between the parts and ASCII only: what a sequence carries in a
 /// string argument, so that the bytes sent to flight stay those of `fprime-seqgen`.

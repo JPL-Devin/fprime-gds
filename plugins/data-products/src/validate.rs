@@ -1,7 +1,8 @@
 //! Checksum validation of a data product file, as `fprime-dp validate` does it: the
 //! header size comes from the dictionary, from the caller, or is guessed.
 
-use crate::decode::{crc32, CHECKSUM_LEN};
+use crate::decode::CHECKSUM_LEN;
+use fgds_core::crc32;
 
 /// Sizes of the smallest and largest header worth guessing, and of the default
 /// configuration, which is tried first.

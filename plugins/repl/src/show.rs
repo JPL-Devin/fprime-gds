@@ -24,10 +24,6 @@ pub fn visible(text: &str) -> String {
     fgds_core::visible(text).into_owned()
 }
 
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub fn flight_time(record: &Value) -> String {
     fgds_core::flight_time_text(&record["flight_time"]).0
 }
@@ -66,7 +62,7 @@ pub fn command(record: &Value) -> String {
     let body = &record["body"];
     let outcome = match text(body, "outcome") {
         "sent" => {
-            let packet = hex(&STANDARD.decode(text(record, "raw")).unwrap_or_default());
+            let packet = hex::encode(STANDARD.decode(text(record, "raw")).unwrap_or_default());
             format!("sent, opcode {}, packet {packet}", body["opcode"].as_u64().unwrap_or(0))
         }
         other => format!("{other}: {}", text(body, "reason")),

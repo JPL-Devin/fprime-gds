@@ -7,9 +7,7 @@
 pub mod parser;
 pub mod time;
 
-pub use fgds_offline::{
-    crc32, dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT,
-};
+pub use fgds_offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
 
 use fgds_core::axum::extract::State;
 use fgds_core::axum::http::StatusCode;
@@ -153,7 +151,7 @@ pub fn check(text: &str, dict: &Dictionary, timebase: u32, all_errors: bool) -> 
         .map_err(|_| whole(format!("time base {timebase:#x} does not fit the time base field")))?;
     put(dict, "FwTimeContextStoreType", Type::U8, 0xFF, &mut out).map_err(whole)?;
     out.extend_from_slice(&records);
-    let crc = crc32(&out);
+    let crc = fgds_core::crc32(&out);
     out.extend_from_slice(&crc.to_be_bytes());
     Ok(out)
 }

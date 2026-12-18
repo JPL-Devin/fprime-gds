@@ -10,7 +10,6 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-crc = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 # Not in the workspace list yet: content hash (section 5) and zlib inflation (deviations.md).

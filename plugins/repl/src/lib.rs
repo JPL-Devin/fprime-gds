@@ -301,7 +301,7 @@ impl Session {
             Line::RawUplink(bytes) => {
                 let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
                 match self.runtime.block_on(self.api.post("/raw", &json!({"data": data}))) {
-                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), show::hex(&bytes))],
+                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), hex::encode(&bytes))],
                     Err(error) => vec![unsent(&error)],
                 }
             }

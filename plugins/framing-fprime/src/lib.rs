@@ -15,7 +15,6 @@ const HEADER: usize = 8;
 const TRAILER: usize = 4;
 /// A length at or above this is not a frame (same limit as the Python GDS).
 const MAX_PACKET: usize = 4096;
-const CRC: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
 
 pub struct FprimeFramingPlugin;
 
@@ -117,7 +116,7 @@ impl Frame for FprimeFraming {
         out.put_slice(&START);
         out.put_u32(packet.len() as u32);
         out.put_slice(packet);
-        let checksum = CRC.checksum(&out[start..]);
+        let checksum = fgds_core::crc32(&out[start..]);
         out.put_u32(checksum);
         Ok(())
     }
@@ -154,7 +153,7 @@ impl Deframe for FprimeFraming {
             if input.len() < total {
                 break;
             }
-            let expected = CRC.checksum(&input[..HEADER + length]).to_be_bytes();
+            let expected = fgds_core::crc32(&input[..HEADER + length]).to_be_bytes();
             if input[HEADER + length..total] != expected {
                 flush(&mut junk, out, "no start word");
                 junk.extend_from_slice(&input.split_to(1));

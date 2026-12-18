@@ -1,5 +1,7 @@
 //! The public API of a running GDS, as this command line uses it.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use fgds_core::serde_json::Value;
 use fgds_core::{Error, Result};
 use futures_util::StreamExt;
@@ -24,35 +26,10 @@ pub fn seq(value: &Value) -> Option<u64> {
     value.as_u64().or_else(|| value.as_str()?.parse().ok())
 }
 
-const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Bytes to base64.
-pub fn base64(bytes: &[u8]) -> String {
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let bits = chunk.iter().fold(0u32, |bits, byte| (bits << 8) | u32::from(*byte)) << (8 * (3 - chunk.len()));
-        for at in 0..4 {
-            let shown = at <= chunk.len();
-            out.push(if shown { ALPHABET[(bits >> (18 - 6 * at)) as usize & 63] as char } else { '=' });
-        }
-    }
-    out
-}
-
-/// Base64 to hexadecimal.
-pub fn hex(base64: &str) -> Result<String> {
-    let (mut bits, mut count, mut out) = (0u32, 0, String::new());
-    for c in base64.bytes().filter(|c| *c != b'=') {
-        let value =
-            ALPHABET.iter().position(|a| *a == c).ok_or_else(|| Error::Other("the packet is not base64".into()))?;
-        bits = (bits << 6) | value as u32;
-        count += 6;
-        if count >= 8 {
-            count -= 8;
-            out.push_str(&format!("{:02x}", (bits >> count) & 0xff));
-        }
-    }
-    Ok(out)
+/// A base64 packet of the API in hexadecimal.
+pub fn hex(packet: &str) -> Result<String> {
+    let bytes = STANDARD.decode(packet).map_err(|_| Error::Other("the packet is not base64".into()))?;
+    Ok(hex::encode(bytes))
 }
 
 impl Api {
@@ -226,11 +203,11 @@ mod tests {
     use fgds_core::serde_json::json;
 
     #[test]
-    fn bytes_are_written_as_base64_and_read_back() {
-        for (bytes, text) in [(&b""[..], ""), (b"\x01\x02", "AQI="), (b"f", "Zg=="), (b"foobar", "Zm9vYmFy")] {
-            assert_eq!(base64(bytes), text);
-            assert_eq!(hex(text).unwrap(), bytes.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    fn a_base64_packet_is_shown_in_hexadecimal() {
+        for (text, shown) in [("", ""), ("AQI=", "0102"), ("Zg==", "66"), ("Zm9vYmFy", "666f6f626172")] {
+            assert_eq!(hex(text).unwrap(), shown);
         }
+        assert!(hex("not base64!").is_err());
     }
 
     #[test]

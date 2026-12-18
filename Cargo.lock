@@ -519,7 +519,6 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 name = "data-products"
 version = "0.1.0"
 dependencies = [
- "crc",
  "fgds-core",
  "miniz_oxide",
  "sha2",
@@ -560,7 +559,6 @@ name = "dictionary-tab"
 version = "0.1.0"
 dependencies = [
  "fgds-core",
- "fgds-offline",
 ]
 
 [[package]]
@@ -709,6 +707,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "clap",
+ "crc",
  "fgds-dictionary",
  "serde",
  "serde_json",
@@ -733,7 +732,6 @@ dependencies = [
 name = "fgds-offline"
 version = "0.1.0"
 dependencies = [
- "crc",
  "fgds-core",
  "serde",
 ]
@@ -802,7 +800,6 @@ name = "framing-fprime"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "crc",
  "fgds-core",
  "tokio",
 ]
@@ -905,6 +902,12 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "http"
@@ -1402,9 +1405,10 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 name = "online"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fgds-core",
- "fgds-offline",
  "futures-util",
+ "hex",
  "reqwest",
  "time",
  "tokio",
@@ -1726,6 +1730,7 @@ dependencies = [
  "base64 0.22.1",
  "fgds-core",
  "futures-util",
+ "hex",
  "nix",
  "ratatui",
  "reqwest",
@@ -1862,9 +1867,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 name = "sequences"
 version = "0.1.0"
 dependencies = [
- "crc",
  "fgds-core",
  "fgds-offline",
+ "time",
 ]
 
 [[package]]

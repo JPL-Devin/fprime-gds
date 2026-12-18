@@ -134,7 +134,7 @@ impl ParamDictionary {
 
 /// The checksum at the start of a `.dat` file, over the bytes after it.
 fn checksum(data: &[u8]) -> u32 {
-    !fgds_offline::crc32(data)
+    !fgds_core::crc32(data)
 }
 
 /// The text of a command sequence that sets these values; with `save`, also saves each.

@@ -11,16 +11,6 @@ fn number(text: &str) -> Option<i64> {
     (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())).then(|| text.parse().ok()).flatten()
 }
 
-/// Days from 1970-01-01 to January 1st of `year`.
-fn days_before_year(year: i64) -> i64 {
-    let y = year - 1;
-    y * 365 + y / 4 - y / 100 + y / 400 - 719_162
-}
-
-fn leap(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
 /// `text` is `HH:MM:SS[.ffffff]`, or `YYYY-DDDT` before it when `absolute`; the lexer guarantees the shape.
 pub fn parse(text: &str, absolute: bool) -> Result<Time, String> {
     let shape = if absolute { "YYYY-DDDTHH:MM:SS[.ffffff]" } else { "HH:MM:SS[.ffffff]" };
@@ -42,23 +32,23 @@ pub fn parse(text: &str, absolute: bool) -> Result<Time, String> {
     else {
         return Err(no_match());
     };
-    if hour > 23 || minute > 59 || second > 59 {
-        return Err(format!("time {text}: the hour is 0 to 23, the minute and the second 0 to 59"));
-    }
-    let mut days = 0;
+    let clock = u8::try_from(hour).ok().zip(u8::try_from(minute).ok()).zip(u8::try_from(second).ok());
+    let clock = clock.and_then(|((hour, minute), second)| ::time::Time::from_hms(hour, minute, second).ok());
+    let clock = clock.ok_or_else(|| format!("time {text}: the hour is 0 to 23, the minute and the second 0 to 59"))?;
+    let outside = || format!("time {text} is outside the range of a sequence time tag");
+    let mut day = ::time::OffsetDateTime::UNIX_EPOCH.date();
     if let Some(date) = date {
-        let (year, day) = date.split_once('-').ok_or_else(no_match)?;
-        let (year, day) = (number(year).ok_or_else(no_match)?, number(day).ok_or_else(no_match)?);
-        let last = if leap(year) { 366 } else { 365 };
-        if !(1..=last).contains(&day) {
+        let (year, ordinal) = date.split_once('-').ok_or_else(no_match)?;
+        let (year, ordinal) = (number(year).ok_or_else(no_match)?, number(ordinal).ok_or_else(no_match)?);
+        let year = i32::try_from(year).map_err(|_| outside())?;
+        let last = i64::from(::time::util::days_in_year(year));
+        if !(1..=last).contains(&ordinal) {
             return Err(format!("time {text}: the day of year {year} is 1 to {last}"));
         }
-        days = days_before_year(year) + day - 1;
+        day = ::time::Date::from_ordinal_date(year, ordinal as u16).map_err(|_| outside())?;
     }
-    let seconds = ((days * 24 + hour) * 60 + minute) * 60 + second;
-    let seconds =
-        u32::try_from(seconds).map_err(|_| format!("time {text} is outside the range of a sequence time tag"))?;
-    Ok(Time { seconds, useconds: micros as u32 })
+    let seconds = day.with_time(clock).assume_utc().unix_timestamp();
+    Ok(Time { seconds: u32::try_from(seconds).map_err(|_| outside())?, useconds: micros as u32 })
 }
 
 #[cfg(test)]
