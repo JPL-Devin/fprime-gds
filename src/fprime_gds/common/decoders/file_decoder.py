@@ -38,7 +38,8 @@ class FileDecoder(decoder.Decoder):
 
         Returns:
             Parsed version of the file data in the form of a File object
-            or None if the data is not decodable
+            or None if the data is not decodable. When passthrough is set (CFDP)
+            the undecoded bytes, which the consumer parses
         """
 
         if self.passthrough:

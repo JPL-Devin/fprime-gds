@@ -48,7 +48,7 @@ class Filing:
             self.__downlinker = fprime_gds.common.files.downlinker.FileDownlinker(down_store, log_dir=log_dir)
         else:
             self.__uplinker = CfdpUplinker(file_encoder, *cfdp, cooldown=cooldown, chunk=chunk)
-            self.__downlinker = CfdpDownlinker(down_store, log_dir=log_dir)
+            self.__downlinker = CfdpDownlinker(down_store, local_eid=cfdp[0])
             file_decoder.passthrough = True  # PDUs are decoded by the downlinker
         file_decoder.register(self.__downlinker)
         distributor.register("FW_PACKET_HAND", self.__uplinker)

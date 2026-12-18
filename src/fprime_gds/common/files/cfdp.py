@@ -7,9 +7,11 @@ Svc.Ccsds.CfdpManager. Class 1 has no acknowledgements nor retransmissions, thus
 PDU, the file data PDUs, and an EOF PDU carrying the file checksum.
 """
 
+import itertools
 import logging
 import os
 import struct
+import threading
 import time
 
 from spacepackets.cfdp import ChecksumType, ConditionCode, PduConfig, TransmissionMode
@@ -26,28 +28,39 @@ LOGGER.setLevel(logging.INFO)
 
 # Width of entity ids and transaction sequence numbers in uplinked PDUs; CfdpManager accepts any width whose value fits
 ID_WIDTH = 4
-# Class 1 has no flow control: PDUs sent back-to-back overflow the receiver. Used when no cooldown is given.
-DEFAULT_COOLDOWN = 0.01
+# Class 1 has no flow control: PDUs sent back-to-back overflow the receiver. Lower bound of the uplink cooldown.
+MIN_COOLDOWN = 0.01
 
 
-def modular_checksum(path):
-    """CFDP modular checksum of a file: 32-bit sum of its big-endian 4-byte words, zero padded at the end"""
+def modular_checksum(path, size=None):
+    """CFDP modular checksum of the first size bytes of a file (default: all): 32-bit sum of its big-endian 4-byte
+    words, zero padded at the end"""
     total = 0
+    remaining = os.path.getsize(path) if size is None else size
     with open(path, "rb") as file_handle:
         # Chunks are a multiple of 4 bytes, thus only the last one needs padding
-        while chunk := file_handle.read(65536):
+        while chunk := file_handle.read(min(65536, remaining)):
+            remaining -= len(chunk)
             chunk += bytes(-len(chunk) % 4)
             total += sum(word for (word,) in struct.iter_unpack(">I", chunk))
     return total & 0xFFFFFFFF
 
 
 class CfdpUplinker(FileUplinker):
-    """Uplinks queued files as CFDP class 1 transactions. No handshakes are expected back."""
+    """Uplinks queued files as CFDP class 1 transactions. No handshakes are expected back, thus only the queueing,
+    pausing, and canceling of FileUplinker are reused."""
 
     def __init__(self, file_encoder, local_eid, remote_eid, chunk=FileUplinker.CHUNK_SIZE, cooldown=0.0):
-        super().__init__(file_encoder, chunk=chunk, cooldown=cooldown or DEFAULT_COOLDOWN)
+        super().__init__(file_encoder, chunk=chunk, cooldown=max(cooldown, MIN_COOLDOWN))
         self.local_eid = local_eid
         self.remote_eid = remote_eid
+        self.transaction_numbers = itertools.count()  # Not reused within a run of the GDS
+
+    def enqueue(self, filepath, destination=None, packets=None):
+        """Enqueue a file. CFDP always sends the whole file, thus a packet selection is ignored."""
+        if packets:
+            LOGGER.warning("Ignoring packet selection for %s: not supported with CFDP", filepath)
+        super().enqueue(filepath, destination)
 
     def start(self, file_obj):
         """Uplink the whole file. Runs to completion on the uplink queue's thread."""
@@ -55,116 +68,147 @@ class CfdpUplinker(FileUplinker):
             raise FileUplinkerBusyException(f"Currently uplinking file '{self.active.source}'")
         self.state = FileStates.RUNNING
         self.active = file_obj
-        self.active.open(TransmitFileState.READ)
-        config = PduConfig(
-            source_entity_id=UnsignedByteField(self.local_eid, ID_WIDTH),
-            dest_entity_id=UnsignedByteField(self.remote_eid, ID_WIDTH),
-            transaction_seq_num=UnsignedByteField(self.get_next_sequence(), ID_WIDTH),
-            trans_mode=TransmissionMode.UNACKNOWLEDGED,
-        )
-        metadata = MetadataParams(
-            False, ChecksumType.MODULAR, file_obj.size, os.path.basename(file_obj.source), file_obj.destination
-        )
-        self.send_pdu(MetadataPdu(config, metadata))
-        # A cancel from another thread changes the state, which ends the loop early
-        while self.state == FileStates.RUNNING and (data := self.active.read(self.chunk)):
-            self.send_pdu(FileDataPdu(config, FileDataParams(data, self.active.seek)))
-            time.sleep(self.cooldown)
-        canceled = self.state != FileStates.RUNNING
-        condition = ConditionCode.CANCEL_REQUEST_RECEIVED if canceled else ConditionCode.NO_ERROR
-        self.send_pdu(EofPdu(config, modular_checksum(file_obj.source), file_obj.size, condition_code=condition))
-        self.active.state = "CANCELED" if canceled else "FINISHED"
-        sequence = self.sequence
-        self.finish(wait_for_handshake=False)
-        self.sequence = sequence  # Transaction sequence numbers are never reused
+        try:
+            file_obj.open(TransmitFileState.READ)
+            config = PduConfig(
+                source_entity_id=UnsignedByteField(self.local_eid, ID_WIDTH),
+                dest_entity_id=UnsignedByteField(self.remote_eid, ID_WIDTH),
+                transaction_seq_num=UnsignedByteField(next(self.transaction_numbers), ID_WIDTH),
+                trans_mode=TransmissionMode.UNACKNOWLEDGED,
+            )
+            metadata = MetadataParams(
+                closure_requested=False,
+                checksum_type=ChecksumType.MODULAR,
+                file_size=file_obj.size,
+                source_file_name=os.path.basename(file_obj.source),
+                dest_file_name=file_obj.destination,
+            )
+            self.send_pdu(MetadataPdu(config, metadata))
+            sent = 0
+            # A cancel from another thread changes the state, which ends the loop before the next read
+            while self.state == FileStates.RUNNING:
+                data = file_obj.read(self.chunk)
+                if not data:
+                    break
+                self.send_pdu(FileDataPdu(config, FileDataParams(data, sent)))
+                sent += len(data)
+                time.sleep(self.cooldown)
+            canceled = self.state != FileStates.RUNNING
+            condition = ConditionCode.CANCEL_REQUEST_RECEIVED if canceled else ConditionCode.NO_ERROR
+            # A canceled transaction reports the size and checksum of what was sent
+            self.send_pdu(EofPdu(config, modular_checksum(file_obj.source, sent), sent, condition_code=condition))
+            file_obj.state = "CANCELED" if canceled else "FINISHED"
+        except Exception as exc:
+            # E.g. names or sizes that do not fit a PDU. The queue must move on to the next file.
+            LOGGER.error("Uplink of %s failed: %s", file_obj.source, exc)
+            file_obj.state = "ERROR"
+        finally:
+            self.finish(wait_for_handshake=False)
 
     def send_pdu(self, pdu):
         """Send a PDU through the file encoder, which frames raw bytes as a file packet"""
         self.file_encoder.data_callback(bytes(pdu.pack()))
 
     def send_cancel_packet(self):
-        """Cancel the active uplink, which emits an EOF (cancel) PDU"""
+        """Cancel the active uplink, whose EOF PDU then carries the cancel. Nothing is sent when no uplink is active."""
         self.cancel()
 
 
 class CfdpDownlinker(FileDownlinker):
-    """Receives CFDP class 1 transactions, each written to its own file and verified against the EOF checksum"""
+    """Receives CFDP class 1 transactions, each written to the file named by its metadata PDU and verified against the
+    EOF size and checksum. Only the file list, storage directory, and timer of FileDownlinker are reused."""
 
-    def __init__(self, directory, timeout=20.0, log_dir=None):
+    def __init__(self, directory, timeout=20.0, log_dir=None, local_eid=None):
         super().__init__(directory, timeout=timeout, log_dir=log_dir)
-        self.log_dir = log_dir if log_dir is not None else directory
+        self.local_eid = local_eid  # When set, PDUs for other entities are discarded
         self.transactions = {}  # (source entity id, transaction sequence number) -> TransmitFile
+        self.lock = threading.Lock()  # PDUs and timeouts are handled on different threads
 
     def data_callback(self, data, sender=None):
         """Process one raw PDU"""
         try:
             pdu = PduFactory.from_raw(data)
             key = (pdu.source_entity_id.value, pdu.transaction_seq_num.value)
+            destination = pdu.dest_entity_id.value
         except Exception as exc:
             LOGGER.warning("Discarding malformed CFDP PDU: %s", exc)
             return
-        self.timer.restart()
+        if self.local_eid is not None and destination != self.local_eid:
+            LOGGER.warning("Discarding %s for entity %d", type(pdu).__name__, destination)
+            return
+        with self.lock:
+            self.timer.restart()
+            try:
+                self.handle_pdu(key, pdu)
+            except (OSError, ValueError) as exc:
+                LOGGER.warning("Transaction %s: failed handling %s: %s", key, type(pdu).__name__, exc)
+                if key in self.transactions and not isinstance(pdu, MetadataPdu):
+                    self.close(key, "ERROR")
+            if not self.transactions:
+                self.timer.stop()
+
+    def handle_pdu(self, key, pdu):
+        """Dispatch a PDU by type"""
         if isinstance(pdu, MetadataPdu):
             self.handle_metadata(key, pdu)
         elif key not in self.transactions:
             LOGGER.warning("Discarding %s for unknown transaction %s", type(pdu).__name__, key)
         elif isinstance(pdu, FileDataPdu):
-            if pdu.offset + len(pdu.file_data) > self.transactions[key].size:
+            end = pdu.offset + len(pdu.file_data)
+            if end > self.transactions[key].size:
                 LOGGER.warning("Discarding file data beyond the file size of transaction %s", key)
-                return
-            self.transactions[key].write(pdu.file_data, pdu.offset)
-            self.transactions[key].seek = pdu.offset + len(pdu.file_data)
+            else:
+                self.transactions[key].write(pdu.file_data, pdu.offset)
+                self.transactions[key].seek = end
         elif isinstance(pdu, EofPdu):
             self.handle_eof(key, pdu)
         else:
             LOGGER.warning("Discarding %s: only CFDP class 1 is supported", type(pdu).__name__)
-        if not self.transactions:
-            self.timer.stop()
 
     def handle_metadata(self, key, pdu):
         """Open the destination file of a new transaction"""
+        # File names are decoded lazily: invalid UTF-8 or embedded NUL bytes raise ValueError
+        source = pdu.source_file_name
+        destination = os.path.join(self.directory, self.sanitize(pdu.dest_file_name or source or ""))
         if key in self.transactions:
-            LOGGER.warning("Discarding duplicate metadata for transaction %s", key)
-            return
-        try:
-            # File names are decoded lazily: invalid UTF-8 or embedded NUL bytes raise ValueError
-            source = pdu.source_file_name
-            destination = os.path.join(self.directory, self.sanitize(pdu.dest_file_name or source or ""))
-            open(destination, "wb").close()  # Truncate: stale data must not make up for lost PDUs
-            file_obj = TransmitFile(source, destination, pdu.file_size, self.log_dir)
-            file_obj.open(TransmitFileState.WRITE)
-        except (OSError, ValueError) as exc:
-            LOGGER.warning("Unable to open file for writing, discarding transaction %s: %s", key, exc)
-            return
-        LOGGER.info("Transaction %s: receiving %s (%d bytes) to %s", key, file_obj.source, file_obj.size, destination)
+            active = self.transactions[key]
+            if (active.destination, active.size) == (destination, pdu.file_size):
+                LOGGER.warning("Discarding duplicate metadata for transaction %s", key)
+                return
+            # The sender restarted its numbering: the file data to come belongs to the new file
+            self.close(key, "ABANDONED")
+        open(destination, "wb").close()  # Truncate: stale data must not make up for lost PDUs
+        file_obj = TransmitFile(source, destination, pdu.file_size)
+        file_obj.open(TransmitFileState.WRITE)
+        LOGGER.info("Transaction %s: receiving %s (%d bytes) to %s", key, source, file_obj.size, destination)
         self.transactions[key] = file_obj
         self.files.append(file_obj)
 
     def handle_eof(self, key, pdu):
         """Close the transaction, verifying the size and checksum of the received file"""
-        file_obj = self.transactions.pop(key)
+        file_obj = self.transactions[key]
         file_obj.close()
         checksum = int.from_bytes(pdu.file_checksum, "big")
         if pdu.condition_code != ConditionCode.NO_ERROR:
-            file_obj.state = "CANCELED"
-        elif os.path.getsize(file_obj.destination) != pdu.file_size:
-            file_obj.state = "SIZE MISMATCH"
+            state = "CANCELED"
+        elif not pdu.file_size == file_obj.size == os.path.getsize(file_obj.destination):
+            state = "SIZE MISMATCH"
         elif modular_checksum(file_obj.destination) != checksum:
-            file_obj.state = "CHECKSUM MISMATCH"
+            state = "CHECKSUM MISMATCH"
         else:
-            file_obj.state = "FINISHED"
-        LOGGER.log(
-            logging.INFO if file_obj.state == "FINISHED" else logging.WARNING,
-            "Transaction %s: %s %s",
-            key,
-            file_obj.destination,
-            file_obj.state,
-        )
+            state = "FINISHED"
+        self.close(key, state)
+
+    def close(self, key, state):
+        """Close a transaction in the given final state"""
+        file_obj = self.transactions.pop(key)
+        file_obj.close()
+        file_obj.state = state
+        level = logging.INFO if state == "FINISHED" else logging.WARNING
+        LOGGER.log(level, "Transaction %s: %s %s", key, file_obj.destination, state)
 
     def timeout(self):
         """No PDU arrived in a while: close the transactions that never received their EOF"""
-        for key, file_obj in list(self.transactions.items()):
-            LOGGER.warning("Transaction %s: timeout waiting for EOF", key)
-            file_obj.close()
-            file_obj.state = "TIMEOUT"
-        self.transactions.clear()
+        with self.lock:
+            for key in list(self.transactions):
+                self.close(key, "TIMEOUT")

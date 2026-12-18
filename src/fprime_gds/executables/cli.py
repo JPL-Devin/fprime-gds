@@ -1263,7 +1263,7 @@ class FileHandlingParser(ParserBase):
                 "type": int,
                 "help": "Uplink and downlink files with CFDP class 1 instead of the F Prime file protocol, using the "
                 "given entity ids for the GDS and for the deployment (CfdpManager's LocalEid parameter). Uplink is not "
-                "acknowledged, thus a cooldown of 0 is replaced by 0.01 S to avoid overflowing the deployment",
+                "acknowledged, thus the uplink cooldown is at least 0.01 S to avoid overflowing the deployment",
             },
         }
 

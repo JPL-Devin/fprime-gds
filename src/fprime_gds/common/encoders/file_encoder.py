@@ -65,9 +65,9 @@ class FileEncoder(encoder.Encoder):
 
     def encode_api(self, data):
         """
-        Encodes specific file packets. This will allow the data to be sent out.
+        Encodes file data and adds the file packet framing. This will allow the data to be sent out.
 
-        :param data: FilePacket type to send.
+        :param data: FilePacket type to send, or already encoded bytes (e.g. a CFDP PDU) to frame as-is.
         :return: encoded bytes data
         """
         if isinstance(data, bytes):

@@ -4,11 +4,15 @@ import random
 import time
 
 import pytest
-from spacepackets.cfdp.pdu import FileDataPdu, PduFactory
+from spacepackets.cfdp import ChecksumType, ConditionCode, TransmissionMode
+from spacepackets.cfdp.pdu import EofPdu, FileDataPdu, MetadataPdu, PduFactory
 from spacepackets.cfdp.pdu.file_data import FileDataParams
 
-from fprime_gds.common.files.cfdp import CfdpDownlinker, CfdpUplinker, modular_checksum
+from fprime_gds.common.decoders.file_decoder import FileDecoder
+from fprime_gds.common.encoders.file_encoder import FileEncoder
+from fprime_gds.common.files.cfdp import MIN_COOLDOWN, CfdpDownlinker, CfdpUplinker, modular_checksum
 from fprime_gds.common.files.helpers import CFDPChecksum
+from fprime_gds.common.pipeline.files import Filing
 
 
 class Loopback:
@@ -37,14 +41,14 @@ def uplink(uplinker, path, destination):
 @pytest.fixture
 def downlinker(tmp_path):
     (tmp_path / "down").mkdir()
-    downlinker = CfdpDownlinker(str(tmp_path / "down"))
+    downlinker = CfdpDownlinker(str(tmp_path / "down"), local_eid=42)
     yield downlinker
     downlinker.timer.stop()
 
 
 @pytest.fixture
 def uplinker(downlinker):
-    uplinker = CfdpUplinker(Loopback(downlinker), 1, 42, chunk=100, cooldown=0.0001)
+    uplinker = CfdpUplinker(Loopback(downlinker), 1, 42, chunk=100, cooldown=0)
     yield uplinker
     uplinker.exit()
 
@@ -52,7 +56,7 @@ def uplinker(downlinker):
 @pytest.mark.parametrize("size", [0, 1, 99, 100, 101, 12345])
 def test_round_trip(tmp_path, uplinker, downlinker, size):
     """Files of any size, including empty and chunk-boundary ones, arrive intact"""
-    content = random.randbytes(size)
+    content = random.Random(size).randbytes(size)
     source = tmp_path / "source.bin"
     source.write_bytes(content)
     assert uplink(uplinker, source, "/some/dir/dest.bin")["state"] == "FINISHED"
@@ -64,6 +68,14 @@ def test_round_trip(tmp_path, uplinker, downlinker, size):
     pdus = [PduFactory.from_raw(pdu) for pdu in uplinker.file_encoder.pdus]
     assert len(pdus) == 2 + (size + 99) // 100
     assert {(pdu.source_entity_id.value, pdu.dest_entity_id.value) for pdu in pdus} == {(1, 42)}
+    assert {pdu.pdu_header.pdu_conf.trans_mode for pdu in pdus} == {TransmissionMode.UNACKNOWLEDGED}
+    metadata, *data, eof = pdus
+    assert isinstance(metadata, MetadataPdu) and isinstance(eof, EofPdu)
+    assert (metadata.closure_requested, metadata.checksum_type) == (False, ChecksumType.MODULAR)
+    assert (metadata.file_size, metadata.source_file_name) == (size, "source.bin")
+    assert metadata.dest_file_name == "/some/dir/dest.bin"
+    assert [(type(pdu), pdu.offset) for pdu in data] == [(FileDataPdu, 100 * index) for index in range(len(data))]
+    assert (eof.file_size, eof.condition_code) == (size, ConditionCode.NO_ERROR)
 
 
 def test_transaction_sequence_numbers_increase(tmp_path, uplinker):
@@ -76,7 +88,7 @@ def test_transaction_sequence_numbers_increase(tmp_path, uplinker):
 
 def test_modular_checksum(tmp_path):
     """The whole-file checksum matches the incremental one used by the F Prime protocol"""
-    content = random.randbytes(70001)
+    content = random.Random(0).randbytes(70001)
     (tmp_path / "file.bin").write_bytes(content)
     expected = CFDPChecksum()
     expected.update(content, 0)
@@ -85,11 +97,13 @@ def test_modular_checksum(tmp_path):
 
 def capture(tmp_path, content=b"0123456789" * 50, destination="dest.bin"):
     """PDUs of an uplink of the given content: metadata, 5 file data, EOF"""
-    uplinker = CfdpUplinker(Loopback(), 1, 42, chunk=100, cooldown=0.0001)
+    uplinker = CfdpUplinker(Loopback(), 1, 42, chunk=100)
     source = tmp_path / "source.bin"
     source.write_bytes(content)
-    uplink(uplinker, source, destination)
-    uplinker.exit()
+    try:
+        uplink(uplinker, source, destination)
+    finally:
+        uplinker.exit()
     return uplinker.file_encoder.pdus
 
 
@@ -121,9 +135,76 @@ def test_lost_metadata_and_lost_eof(tmp_path, downlinker):
         downlinker.data_callback(pdu)
     assert downlinker.current_files() == []
     downlinker.data_callback(metadata)
-    downlinker.data_callback(metadata)
     downlinker.timeout()
     assert state(downlinker) == "TIMEOUT" and not downlinker.transactions
+    assert len(downlinker.current_files()) == 1
+
+
+def test_duplicate_metadata_keeps_received_data(tmp_path, downlinker):
+    metadata, *data, eof = capture(tmp_path)
+    for pdu in [metadata, data[0], metadata, *data[1:], eof]:
+        downlinker.data_callback(pdu)
+    assert state(downlinker) == "FINISHED" and len(downlinker.current_files()) == 1
+    assert (tmp_path / "down" / "dest.bin").read_bytes() == b"0123456789" * 50
+
+
+def test_reused_transaction_number_starts_a_new_file(tmp_path, downlinker):
+    """A sender that restarted reuses numbers: its file must not end up under the name of the unfinished one"""
+    old = capture(tmp_path, b"a" * 500, "old.bin")
+    new = capture(tmp_path, b"b" * 250, "new.bin")
+    for pdu in [*old[:3], *new]:
+        downlinker.data_callback(pdu)
+    assert [item["state"] for item in downlinker.current_files()] == ["ABANDONED", "FINISHED"]
+    assert (tmp_path / "down" / "new.bin").read_bytes() == b"b" * 250
+
+
+def test_eof_size_must_match_metadata(tmp_path, downlinker):
+    metadata = capture(tmp_path, b"a" * 500)[0]
+    _, *data, eof = capture(tmp_path, b"a" * 100)
+    for pdu in [metadata, *data, eof]:
+        downlinker.data_callback(pdu)
+    assert state(downlinker) == "SIZE MISMATCH"
+
+
+def test_pdus_for_other_entities_are_discarded(tmp_path):
+    downlinker = CfdpDownlinker(str(tmp_path), local_eid=7)
+    for pdu in capture(tmp_path):
+        downlinker.data_callback(pdu)
+    assert downlinker.current_files() == []
+
+
+def test_failed_uplink_does_not_block_the_queue(tmp_path, uplinker):
+    """A destination too long for a metadata PDU fails that file only"""
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"data")
+    assert uplink(uplinker, source, "d" * 300)["state"] == "ERROR"
+    source.write_bytes(b"data")
+    assert uplink(uplinker, source, "dest.bin")["state"] == "FINISHED"
+
+
+def test_cooldown_has_a_lower_bound():
+    uplinkers = [CfdpUplinker(Loopback(), 1, 42, cooldown=cooldown) for cooldown in (0, 0.5)]
+    assert [uplinker.cooldown for uplinker in uplinkers] == [MIN_COOLDOWN, 0.5]
+    for uplinker in uplinkers:
+        uplinker.exit()
+
+
+def test_pipeline_wiring(tmp_path):
+    """The pipeline selects the CFDP classes, and the file coders carry PDUs unparsed"""
+
+    class Distributor:
+        def register(self, *_):
+            pass
+
+    filing, decoder = Filing(), FileDecoder()
+    filing.setup_file_handling(str(tmp_path), FileEncoder(), decoder, Distributor(), None, cfdp=(1, 42))
+    try:
+        assert isinstance(filing.uplinker, CfdpUplinker) and isinstance(filing.downlinker, CfdpDownlinker)
+        assert (filing.uplinker.local_eid, filing.uplinker.remote_eid, filing.downlinker.local_eid) == (1, 42, 1)
+        assert decoder.decode_api(b"\x01\x02\x03") == [b"\x01\x02\x03"]
+        assert FileEncoder().encode_api(b"\x01\x02\x03").hex() == "5a5a5a5a000000050003010203"
+    finally:
+        filing.uplinker.exit()
 
 
 def test_interleaved_transactions(tmp_path, downlinker):
@@ -169,12 +250,19 @@ def test_cancel(tmp_path, downlinker):
     source = tmp_path / "source.bin"
     source.write_bytes(b"x" * 1000)
     uplinker.enqueue(str(source), "dest.bin")
-    while uplinker.active is None or uplinker.active.seek == 0:
-        time.sleep(0.01)
-    uplinker.cancel_remove(str(source))
-    for _ in range(100):
-        if source.exists():
-            time.sleep(0.01)
-    uplinker.exit()
+    try:
+        for _ in range(500):
+            if uplinker.active is None or uplinker.active.seek == 0:
+                time.sleep(0.01)
+        uplinker.cancel_remove(str(source))
+        for _ in range(100):
+            if source.exists():
+                time.sleep(0.01)
+    finally:
+        uplinker.exit()
     assert uplinker.current_files()[-1]["state"] == "CANCELED"
     assert state(downlinker) == "CANCELED"
+    # The EOF reports what was sent
+    *data, eof = [PduFactory.from_raw(pdu) for pdu in uplinker.file_encoder.pdus[1:]]
+    assert 0 < eof.file_size == len(data) < 1000
+    assert int.from_bytes(eof.file_checksum, "big") == modular_checksum(tmp_path / "down" / "dest.bin")
