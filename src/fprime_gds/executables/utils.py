@@ -41,9 +41,6 @@ class AppWrapperException(Exception):
     An exception occurred while tying to start the app wrapper. This will encapsulate that message.
     """
 
-# Prefix for "python -c" code: keeps the current directory off the import path, as in console scripts
-NO_CWD_IMPORTS = "import sys\nif sys.path[0] == '': del sys.path[0]\n"
-
 
 def register_process_assassin(process, log=None):
     """

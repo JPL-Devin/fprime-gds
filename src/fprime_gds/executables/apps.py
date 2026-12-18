@@ -19,7 +19,6 @@ from typing import final, List, Dict, Tuple, Type, Optional
 
 from fprime_gds.plugin.definitions import gds_plugin_specification, gds_plugin
 from fprime_gds.plugin.system import Plugins
-from fprime_gds.executables.utils import NO_CWD_IMPORTS
 from fprime_gds.executables.cli import (
     CompositeParser,
     ParserBase,
@@ -268,11 +267,7 @@ class GdsStandardApp(GdsApp):
         if namespace is None:
             namespace, _, _ = ParserBase.parse_known_args([composite_parser], client=True)
         args = composite_parser.reproduce_cli_args(namespace)
-        return [
-            sys.executable,
-            "-c",
-            f"{NO_CWD_IMPORTS}import {module}\n{module}.{cls}.main()",
-        ] + args
+        return [sys.executable, "-P", "-c", f"import {module}\n{module}.{cls}.main()"] + args
 
     @classmethod
     def main(cls):

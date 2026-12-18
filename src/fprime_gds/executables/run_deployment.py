@@ -23,21 +23,11 @@ from fprime_gds.executables.cli import (
 )
 from fprime_gds.common.communication.adapters.ip import IpAdapter
 from fprime_gds.common.communication.adapters.tcp_fast import TcpFastServerAdapter
-from fprime_gds.executables.utils import (
-    NO_CWD_IMPORTS,
-    AppWrapperException,
-    run_wrapped_application,
-)
+from fprime_gds.executables.utils import AppWrapperException, run_wrapped_application
 from fprime_gds.plugin.system import Plugins
 
-# Equivalent of "python -u -m <module>" without the current directory on the import path
-BASE_MODULE_ARGUMENTS = [
-    sys.executable,
-    "-u",
-    "-c",
-    NO_CWD_IMPORTS
-    + "import runpy\nrunpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)",
-]
+# -P keeps the current directory off the import path, as in console scripts
+BASE_MODULE_ARGUMENTS = [sys.executable, "-u", "-P", "-m"]
 
 
 def app_connection(parsed_args):
