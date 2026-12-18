@@ -13,7 +13,7 @@ from fprime_gds.common.testing_fw.api import IntegrationTestAPI
 
 # Terminal states reported by the uplinker for a queued file
 SUCCESS_STATE = "FINISHED"
-FAILURE_STATES = ["CANCELED", "TIMEOUT"]
+FAILURE_STATES = ["CANCELED", "TIMEOUT", "ERROR"]
 POLL_PERIOD_SECONDS = 0.25
 
 # Flight-side FileUplink events used to confirm receipt

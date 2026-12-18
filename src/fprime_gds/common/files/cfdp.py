@@ -39,7 +39,7 @@ def modular_checksum(path, size=None):
     remaining = os.path.getsize(path) if size is None else size
     with open(path, "rb") as file_handle:
         # Chunks are a multiple of 4 bytes, thus only the last one needs padding
-        while chunk := file_handle.read(min(65536, remaining)):
+        while remaining > 0 and (chunk := file_handle.read(min(65536, remaining))):
             remaining -= len(chunk)
             chunk += bytes(-len(chunk) % 4)
             total += sum(word for (word,) in struct.iter_unpack(">I", chunk))
@@ -118,8 +118,8 @@ class CfdpDownlinker(FileDownlinker):
     """Receives CFDP class 1 transactions, each written to the file named by its metadata PDU and verified against the
     EOF size and checksum. Only the file list, storage directory, and timer of FileDownlinker are reused."""
 
-    def __init__(self, directory, timeout=20.0, log_dir=None, local_eid=None):
-        super().__init__(directory, timeout=timeout, log_dir=log_dir)
+    def __init__(self, directory, timeout=20.0, local_eid=None):
+        super().__init__(directory, timeout=timeout)
         self.local_eid = local_eid  # When set, PDUs for other entities are discarded
         self.transactions = {}  # (source entity id, transaction sequence number) -> TransmitFile
         self.lock = threading.Lock()  # PDUs and timeouts are handled on different threads
@@ -130,11 +130,15 @@ class CfdpDownlinker(FileDownlinker):
             pdu = PduFactory.from_raw(data)
             key = (pdu.source_entity_id.value, pdu.transaction_seq_num.value)
             destination = pdu.dest_entity_id.value
+            mode = pdu.transmission_mode
         except Exception as exc:
             LOGGER.warning("Discarding malformed CFDP PDU: %s", exc)
             return
         if self.local_eid is not None and destination != self.local_eid:
             LOGGER.warning("Discarding %s for entity %d", type(pdu).__name__, destination)
+            return
+        if mode != TransmissionMode.UNACKNOWLEDGED:
+            LOGGER.warning("Discarding %s: only CFDP class 1 is supported", type(pdu).__name__)
             return
         with self.lock:
             self.timer.restart()
@@ -142,6 +146,7 @@ class CfdpDownlinker(FileDownlinker):
                 self.handle_pdu(key, pdu)
             except (OSError, ValueError) as exc:
                 LOGGER.warning("Transaction %s: failed handling %s: %s", key, type(pdu).__name__, exc)
+                # A failed metadata PDU opened nothing, and one duplicating an open transaction must not end it
                 if key in self.transactions and not isinstance(pdu, MetadataPdu):
                     self.close(key, "ERROR")
             if not self.transactions:
@@ -187,11 +192,11 @@ class CfdpDownlinker(FileDownlinker):
     def handle_eof(self, key, pdu):
         """Close the transaction, verifying the size and checksum of the received file"""
         file_obj = self.transactions[key]
-        file_obj.close()
+        file_obj.close()  # Flush before the size and checksum are read back
         checksum = int.from_bytes(pdu.file_checksum, "big")
         if pdu.condition_code != ConditionCode.NO_ERROR:
             state = "CANCELED"
-        elif not pdu.file_size == file_obj.size == os.path.getsize(file_obj.destination):
+        elif {pdu.file_size, os.path.getsize(file_obj.destination)} != {file_obj.size}:  # EOF, received, metadata
             state = "SIZE MISMATCH"
         elif modular_checksum(file_obj.destination) != checksum:
             state = "CHECKSUM MISMATCH"

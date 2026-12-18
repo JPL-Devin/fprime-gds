@@ -182,11 +182,50 @@ def test_failed_uplink_does_not_block_the_queue(tmp_path, uplinker):
     assert uplink(uplinker, source, "dest.bin")["state"] == "FINISHED"
 
 
+def test_missing_source_does_not_block_the_queue(tmp_path, uplinker):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"data")
+    uplinker.enqueue(str(source), "first.bin")
+    uplinker.enqueue(str(source), "second.bin")  # The first uplink removes the source
+    other = tmp_path / "other.bin"
+    other.write_bytes(b"data")
+    assert uplink(uplinker, other, "third.bin")["state"] == "FINISHED"
+    assert [entry["state"] for entry in uplinker.current_files()] == ["FINISHED", "ERROR", "FINISHED"]
+
+
+def test_packet_selection_is_ignored(tmp_path, uplinker, downlinker):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"a" * 500)
+    uplinker.enqueue(str(source), "dest.bin", packets=[1])
+    other = tmp_path / "other.bin"
+    other.write_bytes(b"data")
+    uplink(uplinker, other, "other.bin")  # Waits for the queue
+    assert (tmp_path / "down" / "dest.bin").read_bytes() == b"a" * 500
+
+
+def test_acknowledged_mode_is_discarded(tmp_path, downlinker):
+    for raw in capture(tmp_path):
+        pdu = PduFactory.from_raw(raw)
+        pdu.pdu_header.pdu_conf.trans_mode = TransmissionMode.ACKNOWLEDGED
+        downlinker.data_callback(bytes(pdu.pack()))
+    assert downlinker.current_files() == []
+
+
+def test_file_error_closes_the_transaction(tmp_path, downlinker):
+    metadata, *_, eof = capture(tmp_path)
+    downlinker.data_callback(metadata)
+    (tmp_path / "down" / "dest.bin").unlink()
+    downlinker.data_callback(eof)
+    assert state(downlinker) == "ERROR"
+    assert not downlinker.transactions
+
+
 def test_cooldown_has_a_lower_bound():
     uplinkers = [CfdpUplinker(Loopback(), 1, 42, cooldown=cooldown) for cooldown in (0, 0.5)]
-    assert [uplinker.cooldown for uplinker in uplinkers] == [MIN_COOLDOWN, 0.5]
+    cooldowns = [uplinker.cooldown for uplinker in uplinkers]
     for uplinker in uplinkers:
         uplinker.exit()
+    assert cooldowns == [MIN_COOLDOWN, 0.5]
 
 
 def test_pipeline_wiring(tmp_path):
