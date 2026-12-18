@@ -2,7 +2,8 @@
 """The stock `fgds` with its default storage (SQLite) against a running Ref:
 
   1. the GDS is killed (SIGKILL) while records arrive: the database holds every record up to a last one,
-     and what is missing after it is no more than the queue and one batch (STO-11; the age of the last
+     and what is missing after it is what one commit takes: none in practice, 100 commands (half a second)
+     at the very most (STO-11; the age of the last
      stored record is reported, it depends on the load of the machine);
   2. restarted on the same database: a new run, no sequence number used twice; the history
      of both runs, then the live stream, without a gap or a repeat;
@@ -142,10 +143,10 @@ try:
     # A command is answered when its record has a number, before the commit (uplink
     # records do not wait for storage): the last ones may be lost, within the bound.
     missing = sorted(set(answered) - set(numbers))
-    # Records are stored in order: what the kill lost is the end, at most the queue (1,000) and one batch (500).
+    # Records are stored in order: what the kill lost is the end, the records accepted during the last commit.
     holes = [seq for seq in missing if seq < numbers[-1]]
     assert not holes, f"records before the last stored one are not in the database: {holes[:5]}"
-    assert len(missing) <= 1500, f"{len(missing)} answered records are not in the database"
+    assert len(missing) <= 100, f"{len(missing)} answered records are not in the database"
     stored_events = {r["seq"] for r in first if r["kind"] == "fprime.event"}
     assert {r["seq"] for r in before_kill} <= stored_events, "records read before the kill are gone"
     age = killed_at - milliseconds(first[-1]["ground_time"])

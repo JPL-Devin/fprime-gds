@@ -95,6 +95,7 @@ impl Handler for UplinkHandler {
     }
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
+        self.options.in_run(&ctx);
         let mut shutdown = ctx.shutdown.clone();
         // The queue runs from the start, as the Python GDS queue does. It pauses when a link that
         // was connected is lost (FIL-4) or when the operator asks; before the first connection

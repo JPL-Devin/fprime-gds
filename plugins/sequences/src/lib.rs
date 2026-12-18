@@ -215,7 +215,13 @@ pub struct SequencesPlugin;
 
 impl Plugin for SequencesPlugin {
     fn manifest(&self) -> Manifest {
-        Manifest { name: "sequences", version: env!("CARGO_PKG_VERSION"), ..Default::default() }
+        Manifest {
+            name: "sequences",
+            version: env!("CARGO_PKG_VERSION"),
+            // The tab uploads the compiled sequence and sends the command that runs it.
+            requires_routes: vec!["files", "commands"],
+            ..Default::default()
+        }
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {

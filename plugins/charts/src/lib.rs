@@ -13,7 +13,12 @@ pub struct ChartsPlugin;
 
 impl Plugin for ChartsPlugin {
     fn manifest(&self) -> Manifest {
-        Manifest { name: "charts", version: env!("CARGO_PKG_VERSION"), ..Default::default() }
+        Manifest {
+            name: "charts",
+            version: env!("CARGO_PKG_VERSION"),
+            requires_kinds: vec!["fprime.channel"],
+            ..Default::default()
+        }
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {

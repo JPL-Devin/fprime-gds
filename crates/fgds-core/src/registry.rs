@@ -211,13 +211,21 @@ impl Registry {
         Ok(())
     }
 
-    /// Checks that need every plugin registered: required kinds and profile layers.
+    /// Checks that need every plugin registered: required kinds and routes, and profile layers.
     pub fn check(&self) -> Result<()> {
         for manifest in &self.manifests {
             for kind in &manifest.requires_kinds {
                 if !self.kinds.iter().any(|k| k.id == *kind) {
                     return Err(Error::Config(format!(
                         "plugin \"{}\" requires record kind \"{kind}\", which no plugin registers",
+                        manifest.name
+                    )));
+                }
+            }
+            for prefix in &manifest.requires_routes {
+                if !self.routes.iter().any(|(_, routes)| routes.prefix == *prefix) {
+                    return Err(Error::Config(format!(
+                        "plugin \"{}\" requires the routes \"{prefix}\", which no plugin registers",
                         manifest.name
                     )));
                 }

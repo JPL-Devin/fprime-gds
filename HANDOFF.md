@@ -59,7 +59,7 @@ Scope and order are in two reviews made on `4778afbd`, kept by the requesting se
 ## How to run
 - `FPRIME=<fprime checkout with fprime-venv> scripts/check.sh`. The first run builds `Ref` under `target/ref` (several minutes). `COMPARE=1` adds the comparison with the Python GDS, which must be installed in that virtual environment.
 - `Ref` is built twice: as it is (CCSDS framing, the main build of `scripts/check.sh` and of every `tests/*/run.sh`, under `target/ref-ccsds`) and with F Prime framing (the second profile: `scripts/build-ref.sh` switches a copy of fprime from `ComCcsds` to `ComFprime`, under `target/ref`). Both are compared with the Python GDS.
-- `cargo run -p fgds -- run --dictionary <RefTopologyDictionary.json>`, then `Ref -a 127.0.0.1 -p 50000`; the API is on `http://127.0.0.1:5000/api/v1`. Records go to `logs/<start time>/gds.db`; `--database <file>` keeps one file across runs, `--storage memory` keeps nothing.
+- `cargo run -p fgds -- run --deployment <build-artifacts/Linux/Ref> --open` starts the GDS, `Ref` and the page ([docs/operations.md](docs/operations.md)); or `run --dictionary <RefTopologyDictionary.json>`, then `Ref -a 127.0.0.1 -p 50000`; the API is on `http://127.0.0.1:5000/api/v1`. Records go to `logs/<start time>/gds.db`; `--database <file>` keeps one file across runs, `--storage memory` keeps nothing.
 - `cargo run -p fgds -- run --replay <file>` serves an old database without a link.
 
 ## Since the first slice
@@ -93,15 +93,19 @@ Scope and order are in two reviews made on `4778afbd`, kept by the requesting se
 - The three full passes of `scripts/check.sh` are to be run once the round-9 findings are in.
 
 ## Known gaps
-- Storage: no schema migration, no integrity check at open, no database size or free space in the status, no retention (`docs/design/deviations.md`, "Not built").
-- Also in "Not built" of `docs/design/deviations.md`: `cargo deny`, macOS job, text logs, `--disable-plugin` and `--framing-layers` on the command line, fuzz targets, and others.
+- Storage: no size limit, retention by run only, and no fixture of a released schema yet (`docs/design/deviations.md`, "Not built").
+- Also in "Not built" of `docs/design/deviations.md`: macOS job, text logs, `--disable-plugin` and `--framing-layers` on the command line, `cargo fuzz` targets, and others.
 - The UI is the page shell and the tabs of the first slice; it does not offer a choice of run.
-- SHOULD items of `fgds-rust-review.md` not taken:
-  - S1: a storage that hangs throttles live delivery (each batch waits the commit time-out) and the queue grows without bound.
-  - S2: a history query with a field or text filter has no row limit, and all reads share one connection.
-  - S7: the link listens on `0.0.0.0:50000`; the adapter writes `sitting well` into the command link every 0.5 s; downlinked files go to `/tmp/<user>/fprime-downlink` (a plugin is not told the run directory: this needs a field in `PluginConfig`, a core interface).
-  - S8: `charts`, `sequences` and the uplink handler do not declare the kinds and routes they need.
+- `fgds run --deployment`: no `--root` and no `settings.ini` lookup; one application.
+- A second interrupt does not shorten the stop (LNK-14).
 - The uplink and downlink handlers have unit tests of their decisions only (`seen`, `keep`); the transfers are covered by `tests/files` against `Ref`.
+
+## Robustness and operations pass
+S1, S2, S7, S8 of `fgds-rust-review.md` and the storage items are closed; decisions in "Robustness and operations" of `docs/design/deviations.md`, operator description in `docs/operations.md`.
+- Core interface: `Context.run_dir`, `Manifest.requires_routes`, `Storage::info()` (default `None`) with `StorageInfo`; status `storage.unstored`, `size_bytes`, `free_bytes`, `low_space`.
+- `scripts/check.sh` needs `cargo deny` (`cargo install cargo-deny --locked`) and the network for its advisory database. `tests/launch` checks `fgds run --deployment` against `Ref`.
+- `rusqlite` 0.41 needs Rust 1.89.
+- `tests/browser` fails against the `Ref` of fprime `35ab604aa2` before and after this pass: it names `Ref.blockDrv.BD_Cycles` and expects 187 channels offered to a chart, and that `Ref` has no `blockDrv`. Not touched here (web UI).
 
 ## Rules for every session working here
 - The design document is the reference. A change to a core interface (section 4.2 to 4.5) or to a requirement goes through the orchestrating session, not into a feature branch on its own.

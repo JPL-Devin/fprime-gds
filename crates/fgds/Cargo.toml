@@ -33,6 +33,11 @@ framing-fprime = { workspace = true }
 storage-memory = { workspace = true }
 storage-sqlite = { workspace = true }
 clap = { workspace = true }
-tokio = { workspace = true }
+nix = { version = "0.30", default-features = false, features = ["signal"] }
+open = "5"
+tokio = { workspace = true, features = ["process"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

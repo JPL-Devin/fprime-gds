@@ -43,6 +43,11 @@ cargo fmt --check
 echo "  ok: cargo fmt --check"
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 echo "  ok: cargo clippy -D warnings"
+# MNT-5: no known vulnerability, no licence outside deny.toml, no crate from outside crates.io.
+cargo deny --version >/dev/null 2>&1 || { echo "cargo deny is not installed: cargo install cargo-deny --locked"; exit 1; }
+cargo deny check --hide-inclusion-graph 2>&1 | tail -1 | grep -q "advisories ok, bans ok, licenses ok, sources ok" \
+    || { cargo deny check --hide-inclusion-graph; exit 1; }
+echo "  ok: cargo deny check"
 cargo test --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
     | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}'
 cargo build --workspace --quiet

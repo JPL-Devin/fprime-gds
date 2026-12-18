@@ -112,8 +112,7 @@ try:
     assert get("/api/v1/records?kind=raw.discarded")["records"], "the noise was not recorded"
     step("downlink through station + fprime framing; station number kept as packet metadata")
     assert call("/api/v1/commands", {"name": "T.c.NO_OP"})[0] == 200
-    # The TCP adapter writes its keep-alive text between frames while idle, as the Python GDS does.
-    sent = flight.recv(100).replace(b"sitting well", b"")
+    sent = flight.recv(100)
     assert sent == station_frame(fprime_frame(bytes([0, 0, 0, 0, 1, 0])), 1), sent.hex()
     step("uplink through fprime + station framing")
 
@@ -149,7 +148,9 @@ try:
     assert faults[0]["body"]["plugin"] == "faulty", faults
     assert get("/api/v1/status")["plugins"]["faulty"]["fault"]
     assert call("/api/v1/notes", {"text": "Still here"})[0] == 200
-    assert get("/api/v1/notes")[-1] == "Still here" and gds.poll() is None
+    # The answer to a publication is its number; the record is read once it is stored.
+    wait_for("the note", lambda: get("/api/v1/notes")[-1] == "Still here")
+    assert gds.poll() is None
     step(f"panic contained: {faults[0]['body']['message']!r}; the GDS keeps serving")
 finally:
     gds.terminate()

@@ -52,7 +52,7 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
         "paused": state.paused,
         "link": ctx.status.link(),
         // Where uploads are staged: the source path of each transfer starts with it.
-        "directory": shared.options(&ctx.config).ok().map(|options| options.uplink_dir()),
+        "directory": shared.options(ctx).ok().map(|options| options.uplink_dir()),
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
     })
 }
@@ -88,7 +88,7 @@ async fn upload(
     Query(upload): Query<Upload>,
     body: Body,
 ) -> Result<Json<Value>, ApiError> {
-    let options = shared.options(&ctx.config)?;
+    let options = shared.options(&ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
     // The operator's name is the name on the spacecraft only: the copy on this machine is named by the
     // identifier of the transfer, so that no text of the request reaches the file system of the GDS host.
@@ -246,7 +246,7 @@ async fn cancel(
         }
     };
     if let Some(transfer) = &removed {
-        if let Ok(options) = shared.options(&ctx.config) {
+        if let Ok(options) = shared.options(&ctx) {
             let _ = std::fs::remove_file(options.uplink_dir().join(&transfer.id));
         }
         publish(&ctx, transfer.record(KIND_UPLINK)).await;
@@ -256,7 +256,7 @@ async fn cancel(
 
 /// The downlinks of this run, and the files of the downlink directory.
 async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    let directory = shared.options(&ctx.config)?.downlink_dir();
+    let directory = shared.options(&ctx)?.downlink_dir();
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
         if let (Ok(meta), Some(name)) = (entry.metadata(), entry.file_name().to_str()) {
@@ -278,7 +278,7 @@ async fn download(
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
     let not_found = || error(StatusCode::NOT_FOUND, "not_found", "no downlinked file has this name");
-    let directory = shared.options(&ctx.config)?.downlink_dir();
+    let directory = shared.options(&ctx)?.downlink_dir();
     // The name must be a base name already: nothing is stripped from a request (FIL-3).
     if base_name(&name) != Ok(name.as_str()) {
         return Err(not_found());
