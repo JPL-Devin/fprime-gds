@@ -46,10 +46,20 @@ import struct
 from fprime_gds.common.models.serialize.numerical_types import U32Type
 from fprime_gds.constants import DATA_ENCODING
 
-from fprime_gds.common.data_types.file_data import FilePacketType
+from fprime_gds.common.data_types.file_data import (
+    CancelPacketData,
+    DataPacketData,
+    EndPacketData,
+    FilePacketType,
+    StartPacketData,
+)
 from fprime_gds.common.utils.config_manager import ConfigManager
 
 from . import encoder
+
+
+# Packets of the F Prime file protocol
+FilePacket = StartPacketData | DataPacketData | EndPacketData | CancelPacketData
 
 
 class FileEncoder(encoder.Encoder):
@@ -63,7 +73,7 @@ class FileEncoder(encoder.Encoder):
         """
         super().__init__()
 
-    def encode_api(self, data):
+    def encode_api(self, data: FilePacket | bytes) -> bytes:
         """
         Encodes file data and adds the file packet framing. This will allow the data to be sent out.
 
@@ -86,7 +96,7 @@ class FileEncoder(encoder.Encoder):
         return header + out_data
 
     @staticmethod
-    def encode_file_packet(data):
+    def encode_file_packet(data: FilePacket) -> bytes:
         """Encodes a packet of the F Prime file protocol, without framing"""
         out_data = struct.pack(">BI", int(data.packetType.value), data.seqID)
         # Packet Type determines the variables following the seqID
