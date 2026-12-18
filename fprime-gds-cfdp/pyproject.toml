@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fprime-gds-cfdp"
+version = "0.1.0"
+description = "Experimental CFDP class 1 file uplink and downlink plugin for the F Prime GDS"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["fprime-gds", "spacepackets>=0.30.0"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.entry-points.fprime_gds]
+cfdp = "fprime_gds_cfdp.cfdp:CfdpFiling"
