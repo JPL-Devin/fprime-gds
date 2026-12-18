@@ -1,10 +1,10 @@
 """
 cfdp.py:
 
-CFDP class 1 (unacknowledged) file uplink and downlink. These are drop-in replacements for the F Prime file protocol
-uplinker and downlinker that exchange CFDP PDUs (encoded and decoded by spacepackets) with a deployment running
-Svc.Ccsds.CfdpManager. Class 1 has no acknowledgements nor retransmissions, thus a transfer is three steps: a metadata
-PDU, the file data PDUs, and an EOF PDU carrying the file checksum.
+Experimental CFDP class 1 (unacknowledged) file uplink and downlink, selected by --cfdp-experimental. These are drop-in
+replacements for the F Prime file protocol uplinker and downlinker that exchange CFDP PDUs (encoded and decoded by
+spacepackets) with a deployment running Svc.Ccsds.CfdpManager. Class 1 has no acknowledgements nor retransmissions, thus
+a transfer is three steps: a metadata PDU, the file data PDUs, and an EOF PDU carrying the file checksum.
 """
 
 import itertools

@@ -43,14 +43,15 @@ commands and registering consumers to the GDS decoders. The Standard Pipeline ca
 [here](src/fprime_gds/common/pipeline/standard.py).
 
 ### File Transfer
-Files are uplinked and downlinked with the F´ file protocol by default. Pass `--file-cfdp LOCAL_EID REMOTE_EID` to use
-CFDP class 1 (unacknowledged) in both directions with a deployment running `Svc.Ccsds.CfdpManager`: `LOCAL_EID` is the
-entity id of the GDS and `REMOTE_EID` is CfdpManager's `LocalEid` parameter. Downlinks must be sent to `LOCAL_EID`: PDUs
-for other entities are discarded. Class 1 has no retransmission: an uplink is `FINISHED` once sent (`CANCELED` or `ERROR`
-otherwise), and a downlink ends as `FINISHED`, `CANCELED`, `SIZE MISMATCH`, `CHECKSUM MISMATCH`, `ERROR` (file could not
-be written), `ABANDONED` (its transaction number was reused for another file), or `TIMEOUT` (EOF not received, and no
-CFDP PDU for 20 seconds). Per-file downlink logs are not written. In this mode the file decoder forwards PDUs unparsed
-to the CFDP downlinker ([cfdp.py](src/fprime_gds/common/files/cfdp.py)). CFDP class 2 is not supported.
+Files are uplinked and downlinked with the F´ file protocol by default. CFDP support is experimental and may change:
+pass `--cfdp-experimental LOCAL_EID REMOTE_EID` to use CFDP class 1 (unacknowledged) in both directions with a
+deployment running `Svc.Ccsds.CfdpManager`. `LOCAL_EID` is the entity id of the GDS and `REMOTE_EID` is CfdpManager's
+`LocalEid` parameter. Downlinks must be sent to `LOCAL_EID`: PDUs for other entities are discarded. Class 1 has no
+retransmission: an uplink is `FINISHED` once sent (`CANCELED` or `ERROR` otherwise), and a downlink ends as `FINISHED`,
+`CANCELED`, `SIZE MISMATCH`, `CHECKSUM MISMATCH`, `ERROR` (file could not be written), `ABANDONED` (its transaction
+number was reused for another file), or `TIMEOUT` (EOF not received, and no CFDP PDU for 20 seconds). Per-file downlink
+logs are not written. In this mode the file decoder forwards PDUs unparsed to the CFDP downlinker
+([cfdp.py](src/fprime_gds/common/files/cfdp.py)). CFDP class 2 is not supported.
 
 ### GDS Integration Test API
 The Integration Test API is a tool that provides the ability to write integration-level tests for an F´ deployment using the GDS. The tool provides history searches/asserts, command sending, a detailed test log, sub-histories and convenient access to GDS data objects. The test API comes with its own [user guide](https://fprime.jpl.nasa.gov/latest/docs/user-manual/gds/gds-test-api-guide/) and is built on top of the Standard Pipeline.
