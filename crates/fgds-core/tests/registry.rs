@@ -174,3 +174,32 @@ fn missing_requirements_fail_the_check() {
     reg.register(&Needy).unwrap();
     assert!(reg.check().unwrap_err().to_string().contains("x.absent"));
 }
+
+#[test]
+fn a_plugin_that_requires_routes_nobody_registers_fails_the_check() {
+    struct Needy;
+    impl Plugin for Needy {
+        fn manifest(&self) -> Manifest {
+            Manifest { name: "needy", version: "1", requires_routes: vec!["absent"], ..Default::default() }
+        }
+        fn register(&self, _: &mut Registry) -> Result<()> {
+            Ok(())
+        }
+    }
+    struct Provider;
+    impl Plugin for Provider {
+        fn manifest(&self) -> Manifest {
+            Manifest { name: "provider", version: "1", ..Default::default() }
+        }
+        fn register(&self, reg: &mut Registry) -> Result<()> {
+            reg.add_routes(Routes { prefix: "absent", router: axum::Router::new(), access: Vec::new() })
+        }
+    }
+    let mut reg = Registry::new();
+    reg.register(&Needy).unwrap();
+    let error = reg.check().unwrap_err().to_string();
+    assert_eq!(error, "configuration: plugin \"needy\" requires the routes \"absent\", which no plugin registers");
+    // Registered after the plugin that needs them: the order of registration does not matter.
+    reg.register(&Provider).unwrap();
+    reg.check().unwrap();
+}

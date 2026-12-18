@@ -29,6 +29,8 @@ pub struct Manifest {
     pub options: Vec<OptionSpec>,
     /// Kinds another plugin must register for this one to work.
     pub requires_kinds: Vec<&'static str>,
+    /// Route prefixes (`Routes::prefix`) another plugin must register for this one to work.
+    pub requires_routes: Vec<&'static str>,
 }
 
 pub trait Plugin: Send + Sync + 'static {
@@ -196,6 +198,16 @@ pub trait Handler: Send {
     async fn run(self: Box<Self>, ctx: Context, records: RecordStream) -> Result<()>;
 }
 
+/// What a storage says about its file (STO-16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageInfo {
+    pub size_bytes: u64,
+    /// Room left on the file system of the store.
+    pub free_bytes: u64,
+    /// The room left is below what the storage was configured to warn at.
+    pub low_space: bool,
+}
+
 #[async_trait]
 pub trait Storage: Send + Sync {
     /// Open the store and begin a new run. With `cfg.read_only`, begin none and return
@@ -213,7 +225,13 @@ pub trait Storage: Send + Sync {
     async fn dictionary(&self, _run: u32) -> Result<Option<Vec<u8>>> {
         Ok(None)
     }
+    /// One page of history, in `seq` order. A storage that stops before the end of what could match
+    /// (the page is full, or it has read as many rows as it reads for one page) sets `Page::next`.
     async fn query(&self, q: &Query) -> Result<Page>;
+    /// The size of the store and the room left for it (STO-16); `None` for a storage without a file.
+    async fn info(&self) -> Result<Option<StorageInfo>> {
+        Ok(None)
+    }
     /// The latest matching record per entity (kinds with entities) or per identifier.
     async fn latest(&self, q: &Query) -> Result<Page>;
     async fn runs(&self) -> Result<Vec<RunInfo>>;

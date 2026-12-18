@@ -93,3 +93,53 @@ async fn a_subscriber_misses_no_record_when_uplink_records_join_a_backlog() {
     // The record the storage hung on is the only one not stored.
     assert!(page.records.iter().map(|r| r.seq).eq(2..=last));
 }
+
+#[tokio::test]
+async fn a_hung_storage_holds_neither_live_delivery_nor_records_in_memory() {
+    let (storage, records, status) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    storage.set(Fault::Hang);
+    publish(&records, 0).await;
+    assert!(!tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap().stored);
+    // Storage is failed and still hangs on every batch offered to it. Five queues of records are
+    // published and delivered in less than one commit time-out (100 ms a batch if they waited).
+    let started = std::time::Instant::now();
+    for n in 1..=5_000 {
+        assert_eq!(publish(&records, n).await, n + 1);
+    }
+    for expected in 2..=5_001 {
+        let record = tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap();
+        assert_eq!((record.seq, record.stored), (expected, false));
+    }
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    // What was lost is in the status: how many records, and which. The batch being offered to
+    // storage is counted when its commit is given up.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let snapshot = status.snapshot();
+    assert_eq!(snapshot["storage"]["unstored"], 5_001);
+    assert_eq!(snapshot["storage"]["gap"], json!({"first_seq": "1", "last_seq": "5001"}));
+
+    storage.set(Fault::None);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(publish(&records, 0).await, 5_002);
+    assert!(live.next().await.unwrap().stored);
+    let gap = live.next().await.unwrap();
+    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "1", "last_seq": "5001"})));
+    assert_eq!(status.snapshot()["storage"]["unstored"], 5_001, "the count is of the whole run");
+}
+
+#[tokio::test]
+async fn a_slow_storage_delays_a_record_by_no_more_than_the_commit_time_out() {
+    let (storage, records, _) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    // A full queue behind a commit that does not end: publishers wait, but only until the time-out.
+    storage.set(Fault::Hang);
+    let started = std::time::Instant::now();
+    for n in 0..3_000 {
+        publish(&records, n).await;
+    }
+    for expected in 1..=3_000 {
+        assert_eq!(live.next().await.unwrap().seq, expected);
+    }
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}

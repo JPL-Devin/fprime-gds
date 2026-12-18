@@ -8,8 +8,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, Notify};
+use tokio::time::Instant;
 
-/// Records waiting for storage. When this many wait, publishers (and so a TCP link) wait.
+/// Records waiting for storage. When this many wait, publishers (and so a TCP link) wait, for at
+/// most the commit time-out: after it storage is failed and nothing waits.
 const QUEUE: usize = 1_000;
 /// Largest batch handed to storage in one append.
 const BATCH: usize = 500;
@@ -18,6 +20,8 @@ const SUBSCRIBER_QUEUE: usize = 10_000;
 /// Default and largest page of a history query (API-7).
 pub(crate) const DEFAULT_LIMIT: u32 = 1_000;
 pub(crate) const MAX_LIMIT: u32 = 10_000;
+/// How often the size of the store and the room left are read for the status (STO-16).
+const INFO_INTERVAL: Duration = Duration::from_secs(5);
 /// Sequence numbers reserved in storage ahead of use (STO-14).
 const RESERVE_BLOCK: u64 = 1_000_000;
 
@@ -38,8 +42,8 @@ impl Default for PipelineOptions {
 
 struct State {
     next_seq: u64,
-    /// The hand-off queue, in `seq` order.
-    pending: VecDeque<Record>,
+    /// The hand-off queue, in `seq` order, with the time each record was accepted.
+    pending: VecDeque<(Instant, Record)>,
     flushes: Vec<oneshot::Sender<()>>,
     /// Storage is failed: publishers do not wait and records are broadcast unstored.
     failed: bool,
@@ -113,80 +117,128 @@ impl Records {
         self.0.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Store each batch, then broadcast it: a record is never live before it is stored,
-    /// unless storage is failed (STO-9). While storage is failed, every batch is still
-    /// offered to it, which is the retry; records it refuses are broadcast with
-    /// `stored = false` and reported as a gap when it accepts records again.
+    /// Up to `max` records from the head of the queue, with the time the first was accepted. With
+    /// nothing queued, whoever waits for a flush is told; `None` when the pipeline has stopped.
+    fn take(&self, max: usize) -> Option<(Vec<Record>, Option<Instant>)> {
+        let mut state = self.state();
+        let accepted = state.pending.front().map(|(accepted, _)| *accepted);
+        let n = state.pending.len().min(max);
+        let batch: Vec<Record> = state.pending.drain(..n).map(|(_, record)| record).collect();
+        if batch.is_empty() {
+            for done in state.flushes.drain(..) {
+                let _ = done.send(());
+            }
+            if state.closed {
+                return None;
+            }
+        }
+        Some((batch, accepted))
+    }
+
+    /// Store each batch, then broadcast it: a record is never live before it is stored, unless
+    /// storage is failed (STO-9). A record waits for storage at most the commit time-out from the
+    /// moment it was accepted, so a slow storage is a failed one, not a slower GDS.
+    ///
+    /// While storage is failed, one batch at a time is still offered to it, which is the retry, and
+    /// nothing queues behind that batch: as soon as another record arrives, the batch and every
+    /// record queued are broadcast with `stored = false`. What storage did not take is counted in
+    /// the status and reported as a gap when storage accepts a batch again.
     async fn commit_loop(self) {
         // First and last sequence number not stored.
         let mut gap: Option<(u64, u64)> = None;
+        let mut failed = false;
+        let mut info_read = Instant::now();
         loop {
-            let batch: Vec<Record> = {
-                let mut state = self.state();
-                // One queue, committed and broadcast in `seq` order: a subscriber that has seen a
-                // record has seen every record before it (API-5).
-                let n = state.pending.len().min(BATCH);
-                let batch: Vec<Record> = state.pending.drain(..n).collect();
-                if batch.is_empty() {
-                    for done in state.flushes.drain(..) {
-                        let _ = done.send(());
-                    }
-                    if state.closed {
-                        return;
-                    }
-                }
-                batch
-            };
-            if batch.is_empty() {
+            let Some((batch, accepted)) = self.take(BATCH) else { return };
+            let Some(accepted) = accepted else {
                 self.0.work.notified().await;
                 continue;
-            }
+            };
             self.0.space.notify_waiters();
             let transient = |r: &Record| self.0.kinds.get(&r.kind).is_some_and(|k| k.transient);
             let stored: Vec<Record> = batch.iter().filter(|r| !transient(r)).cloned().collect();
             let limit = self.0.options.commit_timeout;
-            let result = match tokio::time::timeout(limit, self.0.storage.append(&stored)).await {
-                Ok(result) => result,
-                Err(_) => Err(Error::other(format!("commit did not finish in {} ms", limit.as_millis()))),
+            let append = self.0.storage.append(&stored);
+            tokio::pin!(append);
+            // The records to broadcast when the commit ends; `None` once they were broadcast unstored.
+            let mut waiting = Some(batch);
+            let result = loop {
+                tokio::select! {
+                    biased;
+                    result = &mut append => break result,
+                    _ = tokio::time::sleep_until(accepted + limit) => {
+                        break Err(Error::other(format!("commit did not finish in {} ms", limit.as_millis())));
+                    }
+                    _ = self.0.work.notified(), if failed => {
+                        // Live now; whether the batch is lost is known when the commit ends.
+                        if let Some(batch) = waiting.take() {
+                            self.broadcast(batch, transient);
+                        }
+                        if let Some((more, _)) = self.take(usize::MAX) {
+                            self.lost(&mut gap, &more);
+                            self.broadcast(more, transient);
+                        }
+                    }
+                }
             };
-            match (result, stored.first().zip(stored.last())) {
-                (Ok(()), _) => {
-                    self.broadcast(batch, |_| true);
-                    if let Some((first, last)) = gap.take() {
-                        self.recovered(first, last);
+            match result {
+                Ok(()) => {
+                    self.broadcast(waiting.unwrap_or_default(), |_| true);
+                    if std::mem::take(&mut failed) {
+                        self.recovered(gap.take());
                     }
                     self.reserve_ahead().await;
+                    if info_read.elapsed() >= INFO_INTERVAL {
+                        info_read = Instant::now();
+                        self.report_storage_info().await;
+                    }
                 }
-                (Err(e), range) => {
-                    if gap.is_none() {
+                Err(e) => {
+                    if !failed {
                         tracing::error!(error = %e, "storage failed: records are delivered unstored");
                     }
+                    failed = true;
                     self.0.status.set_storage(&format!("failed: {e}"));
                     self.state().failed = true;
                     // Publishers no longer wait for room.
                     self.0.space.notify_waiters();
-                    if let Some((first, last)) = range {
-                        let lost = (
-                            gap.map_or(first.seq, |g| g.0.min(first.seq)),
-                            gap.map_or(last.seq, |g| g.1.max(last.seq)),
-                        );
-                        gap = Some(lost);
-                        self.0.status.set_storage_gap(gap);
-                    }
-                    self.broadcast(batch, transient);
+                    self.lost(&mut gap, &stored);
+                    self.broadcast(waiting.unwrap_or_default(), transient);
                 }
             }
         }
     }
 
+    /// Count records that storage did not take in the gap and the status (STO-9).
+    fn lost(&self, gap: &mut Option<(u64, u64)>, batch: &[Record]) {
+        let transient = |r: &&Record| self.0.kinds.get(&r.kind).is_some_and(|k| k.transient);
+        let lost: Vec<u64> = batch.iter().filter(|r| !transient(r)).map(|r| r.seq).collect();
+        if let Some((first, last)) = lost.first().zip(lost.last()) {
+            *gap = Some((gap.map_or(*first, |g| g.0.min(*first)), gap.map_or(*last, |g| g.1.max(*last))));
+            self.0.status.add_unstored(lost.len() as u64, *gap);
+        }
+    }
+
     /// Storage accepts records again: say so, and say what was not stored (STO-9).
-    fn recovered(&self, first: u64, last: u64) {
+    fn recovered(&self, gap: Option<(u64, u64)>) {
         self.state().failed = false;
-        tracing::error!(first_seq = first, last_seq = last, "storage recovered; these records were not stored");
         self.0.status.set_storage("ok");
-        let lost = json!({"first_seq": first.to_string(), "last_seq": last.to_string()});
-        let _ = self.enqueue(NewRecord::new(KIND_STORAGE_GAP, lost));
+        if let Some((first, last)) = gap {
+            tracing::error!(first_seq = first, last_seq = last, "storage recovered; these records were not stored");
+            let lost = json!({"first_seq": first.to_string(), "last_seq": last.to_string()});
+            let _ = self.enqueue(NewRecord::new(KIND_STORAGE_GAP, lost));
+        }
         let _ = self.enqueue(NewRecord::new(KIND_STORAGE_RECOVERED, json!({})));
+    }
+
+    /// Put the size of the store and the room left in the status, with a warning when little is left.
+    pub(crate) async fn report_storage_info(&self) {
+        let info = tokio::time::timeout(self.0.options.commit_timeout, self.0.storage.info()).await;
+        let Ok(Ok(info)) = info else { return };
+        if info.is_some_and(|i| i.low_space) {
+            self.0.status.warn("little disk space is left for the database");
+        }
+        self.0.status.set_storage_info(info);
     }
 
     /// Keep the reservation in storage ahead of the numbers handed out (STO-14).
@@ -214,7 +266,8 @@ impl Records {
     }
 
     /// Publish a record. Returns its sequence number, assigned now; storage follows.
-    /// Waits while the hand-off queue is full, which makes a TCP link wait (section 4.2).
+    /// Waits while the hand-off queue is full and storage is not failed, which makes a TCP link
+    /// wait (section 4.2).
     pub async fn publish(&self, new: NewRecord) -> Result<u64> {
         loop {
             let space = self.0.space.notified();
@@ -263,7 +316,7 @@ impl Records {
                 meta: new.meta,
                 body: new.body,
             };
-            state.pending.push_back(record);
+            state.pending.push_back((Instant::now(), record));
             seq
         };
         self.0.work.notify_one();

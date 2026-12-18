@@ -39,6 +39,9 @@ pub struct Context {
     pub uplink: Uplink,
     pub status: StatusHandle,
     pub config: PluginConfig,
+    /// The log directory of this run: where a plugin keeps the files it writes. `None` when the GDS
+    /// has no log directory or is read-only.
+    pub run_dir: Option<PathBuf>,
     pub shutdown: ShutdownToken,
 }
 
@@ -86,6 +89,7 @@ impl Core {
             read_only: config.read_only,
         };
         let records = Records::start_with(storage, &run, &registry.kinds, status.clone(), options);
+        records.report_storage_info().await;
         let raw_log = match &run_dir {
             Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(Error::Io)?),
             None => None,
@@ -135,6 +139,7 @@ impl Core {
             status: self.status.handle(plugin),
             // Checked at start, so this cannot fail for a registered plugin.
             config: self.config.plugin_config(&self.registry, plugin).unwrap_or_default(),
+            run_dir: self.run_dir.clone(),
             shutdown: ShutdownToken(self.stop.subscribe()),
         }
     }

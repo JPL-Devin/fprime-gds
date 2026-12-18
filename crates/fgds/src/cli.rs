@@ -1,5 +1,6 @@
 //! The command line: `run`, `check` and the subcommands of the plugins (section 4.9).
 
+use crate::launch::{app_arguments, App, Deployment};
 use crate::GdsBuilder;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::{ApiClient, CliEnv, Config, Core, Dictionary, Error, Registry, Result};
@@ -100,7 +101,19 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
     };
     config.check_plugins(&registry)?;
     match name {
-        "run" => serve(registry, config),
+        "run" => {
+            let mut app = sub.get_one::<String>("app").map(PathBuf::from);
+            if let Some(directory) = sub.get_one::<String>("deployment") {
+                let deployment = Deployment::find(Path::new(directory))?;
+                if config.dictionary == Path::new("") {
+                    config.dictionary = deployment.dictionary;
+                }
+                if !sub.get_flag("no-app") {
+                    app.get_or_insert(deployment.app);
+                }
+            }
+            serve(registry, config, app, sub.get_flag("open"))
+        }
         "check" => check(&registry, &config),
         _ => {
             let subcommand = registry.subcommands.iter().find(|s| s.command().get_name() == name);
@@ -165,12 +178,30 @@ fn command(registry: &Registry) -> Command {
                 .action(ArgAction::SetTrue),
         )
         .args(OPTIONS.iter().map(|(name, help)| global(name, help.to_string())))
-        .subcommand(Command::new("run").about("Start the GDS").arg(
-            Arg::new("replay").long("replay").value_name("DATABASE").help(
-                "Serve the runs of a database file without a link and without writing to it; \
-                 the dictionary is the one stored with its last run",
-            ),
-        ))
+        .subcommand(
+            Command::new("run")
+                .about("Start the GDS")
+                .arg(Arg::new("replay").long("replay").value_name("DATABASE").help(
+                    "Serve the runs of a database file without a link and without writing to it; \
+                     the dictionary is the one stored with its last run",
+                ))
+                .arg(Arg::new("deployment").long("deployment").value_name("DIRECTORY").conflicts_with("replay").help(
+                    "Build artefact directory of a deployment (or the directory holding build-artifacts): \
+                     its dictionary is used and its application is started, unless --dictionary or --app name others",
+                ))
+                .arg(Arg::new("app").long("app").value_name("PATH").conflicts_with("replay").help(
+                    "Flight application to start once the link listens, and to stop with the GDS; \
+                     its output goes to app.log in the log directory of the run",
+                ))
+                .arg(
+                    Arg::new("no-app")
+                        .long("no-app")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("app")
+                        .help("With --deployment: use its dictionary only"),
+                )
+                .arg(Arg::new("open").long("open").action(ArgAction::SetTrue).help("Open the page in the browser")),
+        )
         .subcommand(Command::new("check").about("Load configuration, dictionary and plugins; print what would start"));
     for manifest in &registry.manifests {
         for spec in &manifest.options {
@@ -304,7 +335,7 @@ fn check(registry: &Registry, config: &Config) -> Result<ExitCode> {
 }
 
 /// `fgds run`: the start order of section 4.4, then serve until interrupted.
-fn serve(registry: Registry, config: Config) -> Result<ExitCode> {
+fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -> Result<ExitCode> {
     // No colours: the lines hold no escape sequence, of the program or of the data.
     tracing_subscriber::fmt().with_ansi(false).with_writer(|| VisibleStderr).init();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
@@ -319,9 +350,33 @@ fn serve(registry: Registry, config: Config) -> Result<ExitCode> {
         let core = Arc::new(Core::start(registry, config, dictionary).await?);
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
         fgds_core::err!("listening on http://{}{what}", listener.local_addr().map_err(Error::Io)?);
+        let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
         core.start_link()?;
+        // The link listens: the application finds it at its first attempt.
+        let app = match app {
+            Some(path) => {
+                let address = core.config.plugin_config(&core.registry, "comm-tcp")?.get("address").unwrap_or_default();
+                let arguments = app_arguments(&core.config.comm, &address);
+                match App::start(&path, &arguments, core.run_dir.as_deref()) {
+                    Ok(app) => Some(app),
+                    Err(e) => {
+                        core.stop().await?;
+                        return Err(e);
+                    }
+                }
+            }
+            None => None,
+        };
+        if open {
+            crate::launch::open_browser(&url);
+        }
         let served = fgds_shell::serve(core.clone(), listener, interrupted()).await;
-        core.stop().await?;
+        // The link first, so the records of the last packets are kept; then the application.
+        let stopped = core.stop().await;
+        if let Some(app) = app {
+            app.stop().await;
+        }
+        stopped?;
         served.map(|()| ExitCode::SUCCESS)
     })
 }

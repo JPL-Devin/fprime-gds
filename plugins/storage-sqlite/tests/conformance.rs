@@ -145,3 +145,113 @@ async fn a_large_history_is_paged_without_reading_it_all() {
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
     assert_eq!(storage.latest(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
 }
+
+#[tokio::test]
+async fn a_filter_that_matches_little_reads_a_bounded_number_of_rows_a_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let kinds = vec![KindSpec { text_fields: &["/text"], ..KindSpec::new("t.sample", "") }];
+    let run = storage.open(&StorageConfig { kinds, ..config(&dir) }).await.unwrap();
+    // More rows than one page reads; only the last matches.
+    let total = 100_050;
+    let small = |n: u64| Record {
+        seq: run.first_seq + n,
+        run: run.run,
+        ground_time: Timestamp(n as i64),
+        kind: "t.sample".into(),
+        flight_time: None,
+        id: None,
+        entity: None,
+        stored: true,
+        raw: Default::default(),
+        meta: Default::default(),
+        body: serde_json::json!({"text": if n + 1 == total { "needle" } else { "hay" }}),
+    };
+    for start in (0..total).step_by(10_000) {
+        let batch: Vec<Record> = (start..total.min(start + 10_000)).map(small).collect();
+        storage.append(&batch).await.unwrap();
+    }
+    let needle = |after_seq| Query { text: Some("needle".into()), limit: 10, after_seq, ..Default::default() };
+    // The first page stops after 100,000 rows: nothing found yet, and a cursor to go on from.
+    let first = storage.query(&needle(None)).await.unwrap();
+    assert_eq!((first.records.len(), first.next), (0, Some(run.first_seq + 99_999)));
+    let second = storage.query(&needle(first.next)).await.unwrap();
+    assert_eq!((second.records.len(), second.next), (1, None));
+    assert_eq!(second.records[0].seq, run.first_seq + total - 1);
+}
+
+#[tokio::test]
+async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gds.db");
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let batch: Vec<Record> = (0..2_000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    // Pages of the middle of the file, overwritten: the header and the schema are intact.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let middle = bytes.len() / 2 / 4096 * 4096;
+    bytes[middle..middle + 8 * 4096].fill(0xA5);
+    std::fs::write(&path, &bytes).unwrap();
+    for read_only in [false, true] {
+        let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err();
+        assert!(matches!(refused, Error::Config(_)), "{refused}");
+        let refused = refused.to_string();
+        assert!(refused.contains("gds.db: the database is damaged") && refused.contains("left as it is"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "neither repaired nor replaced");
+    }
+}
+
+#[tokio::test]
+async fn the_status_of_the_store_is_its_size_and_the_room_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let mut cfg = config(&dir);
+    let run = storage.open(&cfg).await.unwrap();
+    let empty = storage.info().await.unwrap().unwrap();
+    let batch: Vec<Record> = (0..2_000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    let filled = storage.info().await.unwrap().unwrap();
+    assert!(filled.size_bytes > empty.size_bytes + 100_000, "{empty:?} {filled:?}");
+    assert!(filled.free_bytes > 0 && !filled.low_space, "{filled:?}");
+    storage.close().await.unwrap();
+
+    // More room asked for than any disk has: the status says that little is left.
+    cfg.options.set("min-free-mb", "17592186044416");
+    let storage = make();
+    storage.open(&cfg).await.unwrap();
+    assert!(storage.info().await.unwrap().unwrap().low_space);
+}
+
+#[tokio::test]
+async fn keep_runs_deletes_the_older_runs_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(&dir);
+    let mut firsts = Vec::new();
+    for _ in 0..3 {
+        let storage = make();
+        let run = storage.open(&cfg).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        storage.close().await.unwrap();
+        firsts.push(run.first_seq);
+    }
+    let all = Query { all_runs: true, limit: 10, ..Default::default() };
+    cfg.options.set("keep-runs", "2");
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    // Run 4 starts: it and run 3 are kept, with their records and dictionaries.
+    assert_eq!(storage.runs().await.unwrap().iter().map(|r| r.run).collect::<Vec<_>>(), [3, 4]);
+    let seqs: Vec<u64> = storage.query(&all).await.unwrap().records.iter().map(|r| r.seq).collect();
+    assert_eq!(seqs, [firsts[2]]);
+    assert!(storage.dictionary(3).await.unwrap().is_some());
+    assert!(run.first_seq > firsts[2], "sequence numbers are not used again");
+    storage.close().await.unwrap();
+
+    for refused in ["0", "x"] {
+        cfg.options.set("keep-runs", refused);
+        let error = make().open(&cfg).await.unwrap_err().to_string();
+        assert!(error.contains("[plugins.storage-sqlite] keep-runs"), "{error}");
+    }
+}

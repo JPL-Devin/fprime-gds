@@ -12,11 +12,13 @@ import subprocess
 INVALID = {
     "storage-memory-max-records": ["x", "-1", "1.5", ""],
     "comm-tcp-address": ["x", ":5", "host:", "host:70000", "host:x", ""],
-    "comm-tcp-keepalive-interval": ["x", "-1", "nan", "inf", ""],
+    "storage-sqlite-keep-runs": ["x", "0", "-1", "1.5", ""],
+    "storage-sqlite-min-free-mb": ["x", "-1", "1.5", ""],
     "comm-uart-device": [""],
     "comm-uart-baud": ["x", "7", "0", "-9600", "9600.5", ""],
     "comm-udp-address": ["x", ":5", "host:0", "host:70000", ""],
     "comm-udp-recv-port": ["x", "0", "70000", "-1", ""],
+    "comm-udp-recv-address": ["x", "1.2.3", "host:5", ""],
     "framing-ccsds-scid": ["x", "0", "1024", "-1", "0x400", ""],
     "framing-ccsds-vcid": ["x", "64", "99", "-1", ""],
     "framing-ccsds-frame-size": ["x", "0", "8", "-1", "1.5", ""],
@@ -33,7 +35,8 @@ INVALID = {
 }
 # Values that must stay accepted, so that the refusals above are not a refusal of everything.
 VALID = {
-    "storage-memory-max-records": "0", "comm-tcp-address": "127.0.0.1:0", "comm-tcp-keepalive-interval": "0",
+    "storage-memory-max-records": "0", "comm-tcp-address": "127.0.0.1:0", "storage-sqlite-keep-runs": "1",
+    "storage-sqlite-min-free-mb": "0", "comm-udp-recv-address": "0.0.0.0",
     "comm-uart-device": "/dev/ttyUSB7", "comm-uart-baud": "9600", "comm-udp-address": "localhost:50000",
     "comm-udp-recv-port": "50001", "framing-ccsds-scid": "0x44", "framing-ccsds-vcid": "0",
     "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048", "files-directory": "/tmp/fgds-not-made/files", "files-chunk-size": "997",
@@ -80,7 +83,7 @@ def main():
                 assert done.returncode != 0 and done.stderr.startswith("error: "), (option, value, done)
             assert check.stderr == started.stderr, (option, value, check.stderr, started.stderr)
             # The message names the option, by its name in the plugin.
-            plugin_name = max((p for p in ("storage-memory", "comm-tcp", "comm-uart", "comm-udp", "framing-ccsds", "framing-fprime", "files", "data-products")
+            plugin_name = max((p for p in ("storage-memory", "storage-sqlite", "comm-tcp", "comm-uart", "comm-udp", "framing-ccsds", "framing-fprime", "files", "data-products")
                                if option.startswith(p + "-")), key=len)
             assert plugin_name in check.stderr and option[len(plugin_name) + 1:].replace("-", " ") in check.stderr.replace("-", " "), \
                 (option, value, check.stderr)

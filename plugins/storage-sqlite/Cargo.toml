@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
+nix = { version = "0.30", default-features = false, features = ["fs"] }
 rusqlite = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

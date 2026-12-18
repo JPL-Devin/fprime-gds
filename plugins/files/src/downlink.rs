@@ -39,6 +39,7 @@ impl Handler for DownlinkHandler {
     }
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
+        self.options.in_run(&ctx);
         let mut shutdown = ctx.shutdown.clone();
         loop {
             let deadline = self.active.as_ref().map(|a| a.last_packet + self.options.timeout);

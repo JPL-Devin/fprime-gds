@@ -1,5 +1,5 @@
 //! Link adapter `udp`: datagrams both ways, as `fprime-gds --communication-selection udp`. Frames go to the
-//! flight software at `address`; its datagrams are received on `recv-port`, bound on every interface.
+//! flight software at `address`; its datagrams are received on `recv-port` of `recv-address`, this machine only by default.
 
 use async_trait::async_trait;
 use bytes::BytesMut;
@@ -29,6 +29,13 @@ impl Plugin for UdpPlugin {
                     default: Some("50001"),
                     secret: false,
                 },
+                OptionSpec {
+                    name: "recv-address",
+                    help: "Local address on which the udp adapter receives. The default takes flight software on this \
+                           machine only; 0.0.0.0 takes it from any machine",
+                    default: Some("127.0.0.1"),
+                    secret: false,
+                },
             ],
             ..Default::default()
         }
@@ -41,6 +48,7 @@ impl Plugin for UdpPlugin {
             if address.ends_with(":0") {
                 return Err(Error::other(format!("comm-udp address: {address:?} names no port to send to")));
             }
+            recv_address(cfg)?;
             port(cfg).map(|_| ())
         }));
         reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(cfg)?))))
@@ -64,10 +72,17 @@ impl Udp {
             socket.set_nonblocking(true)?;
             Ok(Arc::new(UdpSocket::from_std(socket)?))
         };
-        let receive = socket(("0.0.0.0", port)).map_err(|e| Error::other(format!("udp port {port}: {e}")))?;
+        let at = recv_address(cfg)?;
+        let receive = socket((&at.to_string(), port)).map_err(|e| Error::other(format!("udp {at}:{port}: {e}")))?;
         let send = socket(("0.0.0.0", 0)).map_err(|e| Error::other(format!("udp: {e}")))?;
         Ok(Udp { address, receive, send })
     }
+}
+
+fn recv_address(cfg: &PluginConfig) -> Result<std::net::Ipv4Addr> {
+    // Without the option (a registry built by hand): this machine only.
+    let text = cfg.get("recv-address").unwrap_or_else(|| "127.0.0.1".into());
+    text.parse().map_err(|_| Error::other(format!("comm-udp recv-address: {text:?} is not an IPv4 address")))
 }
 
 fn port(cfg: &PluginConfig) -> Result<u16> {

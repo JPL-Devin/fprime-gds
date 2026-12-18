@@ -1,3 +1,4 @@
+use crate::StorageInfo;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,8 @@ struct Data {
     link_error: Option<String>,
     storage: String,
     gap: Option<(u64, u64)>,
+    unstored: u64,
+    storage_info: Option<StorageInfo>,
     warnings: Vec<String>,
     counters: BTreeMap<String, u64>,
     plugins: BTreeMap<String, PluginStatus>,
@@ -54,9 +57,18 @@ impl Status {
         self.with(|d| d.storage = state.to_string());
     }
 
-    /// The sequence numbers lost while storage is failed (STO-9).
-    pub fn set_storage_gap(&self, gap: Option<(u64, u64)>) {
-        self.with(|d| d.gap = gap);
+    /// `n` more records were delivered without being stored; `gap` is the range lost since storage
+    /// failed (STO-9). The range stays until the next failure, the count is of the whole run.
+    pub fn add_unstored(&self, n: u64, gap: Option<(u64, u64)>) {
+        self.with(|d| {
+            d.unstored += n;
+            d.gap = gap;
+        });
+    }
+
+    /// The size of the database and the room left for it (STO-16).
+    pub fn set_storage_info(&self, info: Option<StorageInfo>) {
+        self.with(|d| d.storage_info = info);
     }
 
     /// A condition the operator should know about, shown until the GDS stops.
@@ -92,6 +104,10 @@ impl Status {
                 "storage": {
                     "state": d.storage,
                     "gap": d.gap.map(|(first, last)| json!({"first_seq": first.to_string(), "last_seq": last.to_string()})),
+                    "unstored": d.unstored,
+                    "size_bytes": d.storage_info.map(|i| i.size_bytes),
+                    "free_bytes": d.storage_info.map(|i| i.free_bytes),
+                    "low_space": d.storage_info.is_some_and(|i| i.low_space),
                 },
                 "warnings": d.warnings,
                 "counters": d.counters,

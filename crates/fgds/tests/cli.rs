@@ -42,10 +42,29 @@ fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
 #[test]
 fn a_plugin_can_be_disabled_in_the_configuration() {
     let dir = scratch("disabled");
-    std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"events\"]\n").unwrap();
+    std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"charts\"]\n").unwrap();
     let (output, stdout, _) = fgds(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir);
     assert!(output.status.success());
-    assert!(!stdout.contains("events 0.1.0") && stdout.contains("channels 0.1.0"));
+    assert!(!stdout.contains("charts 0.1.0") && stdout.contains("channels 0.1.0"));
+}
+
+#[test]
+fn disabling_a_plugin_that_another_needs_is_refused_naming_both() {
+    let dir = scratch("needed");
+    std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"events\"]\n").unwrap();
+    let (output, _, stderr) = fgds(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("plugin \"online\" requires record kind \"fprime.event\", which no plugin registers"),
+        "{stderr}"
+    );
+    // With every plugin that needs it disabled as well, the GDS starts.
+    std::fs::write(
+        dir.join("off.toml"),
+        "disabled_plugins = [\"events\", \"files\", \"sequences\", \"online\", \"repl\"]\n",
+    )
+    .unwrap();
+    assert!(fgds(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir).0.status.success());
 }
 
 #[test]

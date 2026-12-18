@@ -22,6 +22,8 @@ pub fn gds() -> fgds::GdsBuilder {
     fgds::Gds::builder()
         .with_defaults()
         .without("channels")
+        // charts needs the channel records: the GDS refuses to start with one and not the other.
+        .without("charts")
         .with(StationFramingPlugin)
         .with(CameraPlugin)
         .with(NotesPlugin)

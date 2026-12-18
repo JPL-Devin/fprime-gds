@@ -79,7 +79,7 @@ database), and the data decoded from the bytes received (events, channels, files
 | 13 | `UiBundle.files: &'static dyn EmbeddedFiles` with rust-embed | `EmbeddedFiles` is a one-method trait; `StaticFiles(&[(path, bytes)])` built with `include_bytes!` implements it | Three small files; rust-embed can implement the same trait later |
 | 14 | Memory storage is the plugin `storage-memory` | The type lives in `fgds_core::testing` (the fake context needs it without a plugin dependency); the plugin registers it under `memory` | Avoids a dependency from the core's test doubles on a plugin crate |
 | 15 | `GET /api/v1/dictionary?run=`, `records?run=` | `run` is accepted; memory storage holds the current run only | One run per process without a database |
-| 16 | Start order (4.4) includes child applications; read-only mode; the `panic = "abort"` warning | Not built | Not in this slice |
+| 16 | Start order (4.4) includes child applications; the `panic = "abort"` warning | One child application (`fgds run --app`, `--deployment`), started after the adapter, not before the framing profile: the application connects to the listener at its first attempt. No `panic = "abort"` warning | Flight software is a TCP client of the GDS |
 | 17 | Record API filters "plus field filters" (4.7) | `filter=<field>:<op>:<value>` (ops `eq ne lt le gt ge contains`), also `before_seq`, `from`, `to` | The design gives no syntax |
 | 18 | Stream messages not specified | `{"type":"record","record":{..}}`, and `{"type":"lagged","last_seq":".."}` before closing a slow client | API-6 needs the last `seq` to be sent |
 
@@ -157,7 +157,6 @@ Section 4.11 of the design was rewritten to match; this lists what was decided o
 What is left as it is in `fgds repl` and `fgds tui`:
 
 - **Section 5 and a cargo feature for `fgds tui` (finding 10).** Decided at the re-review of `c381880f`: `rustyline`, `ratatui`, `crossterm`, `nix` and `unicode-width` are accepted in section 5 of the design without a cargo feature.
-- **`cargo deny` is not in `scripts/check.sh` (re-review, finding 4).** It is not installed in the check environment and `cargo install cargo-deny` needs the network; once installed, `cargo deny --offline check licenses` still stops, because it asks for the crates of every target (`windows-sys` and others are not downloaded on Linux). Run once by hand with the network and the list MIT, Apache-2.0, BSL-1.0, it rejects 21 packages; those looked at are of the base, not of `repl` (the `icu_*` family, Unicode-3.0, through `reqwest`; `matchit` through `axum`), so a `deny.toml` needs a licence list for the whole workspace, which is a decision of the integration.
 - **Terminals other than xterm** are not tested. Screens below 3 rows or 20 columns are drawn without a panic (unit test and `tests/tui/faults.py`) and are of no use.
 - **A typed line of `fgds repl` longer than the terminal is wide** still leaves its first rows on the screen when an event is printed above it ([repl.md](../repl.md#limits)).
 - **Signals outside the handled set** (SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGUSR1, SIGUSR2), such as SIGVTALRM, SIGPROF and SIGXCPU, end the process without putting the terminal back (third review, finding 3: accepted, documented in [repl.md](../repl.md) and [tui.md](../tui.md)).
@@ -165,23 +164,84 @@ What is left as it is in `fgds repl` and `fgds tui`:
 - **SIGKILL and SIGSTOP** cannot be handled: the terminal is left as it was at that moment (`reset` puts it back).
 - **Names of the dictionary that hold a character the escaping rule changes** are listed escaped and are not offered by Tab completion, so that completion never puts in the line a text that is not the name.
 
+## Robustness and operations
+
+What was decided when the gaps S1, S2, S7 and S8 of the robustness review and the storage items were closed.
+[operations.md](../operations.md) is the description for an operator.
+
+- **Storage that hangs (S1, STO-9).** A record waits for storage at most the commit time-out (2 s) from the
+  moment it was accepted, whatever the number of batches before it. While storage is failed one batch at a time
+  is offered to it, and nothing queues behind that batch: as soon as another record arrives, the batch and
+  every record queued are broadcast with `stored = false`. The queue is therefore bounded by its 1,000 records
+  in normal operation and holds nothing while storage is failed; no record is dropped from live delivery.
+  `storage.unstored` in the status counts the records not written, beside `storage.gap`. A batch that was
+  broadcast unstored and that storage took after all is not counted; clients saw it with `stored = false`.
+- **A commit abandoned at the time-out** may still be running in the storage. `storage-sqlite` refuses the next
+  append while it is ("the previous write has not finished") instead of queueing behind it.
+- **History queries (S2).** A query with a field or text filter reads at most 100,000 rows; the page then ends
+  with a cursor, possibly with fewer records than the limit or none. `Page.next` means "there may be more",
+  not "the page is full". `storage-sqlite` has 4 read connections; a query takes one that is free.
+- **Link listeners (S7).** `comm-tcp` listens on `127.0.0.1:50000` (was `0.0.0.0:50000`) and `comm-udp` has
+  `recv-address`, default `127.0.0.1` (was every interface): as for the API (SEC-1), another address is an
+  explicit option.
+- **Keep-alive (S7).** The Python TCP adapter (`fprime_gds.common.communication.adapters.ip`,
+  `KEEPALIVE_DATA = b"sitting well"`, every 0.5 s, on by default) writes that text to find out that a TCP
+  client has left, since it does not otherwise notice until it sends. It is not part of a protocol: flight software
+  discards it as bytes outside a frame. `comm-tcp` no longer writes it and has no `keepalive-interval` option;
+  a peer that left is seen by the read side, and `TCP_NODELAY` and the reconnect are unchanged.
+- **Run directory (S7).** `Context.run_dir` is the log directory of the run. The files plugin puts its files in
+  `<run directory>/files/` unless `--files-directory` is given; `/tmp/<user>/fprime-downlink` is used only by
+  a GDS with no log directory.
+- **Plugin needs (S8).** `Manifest.requires_routes` joins `requires_kinds`; both are checked by
+  `Registry::check`, so by `fgds run` and `fgds check`. Declared: `charts`, `online`, `repl`, `sequences`,
+  `files`. A need is what the plugin cannot work without: `online` and `repl` show channels but run without
+  them. Consequence: a configuration that disables `events`, `channels`, `commands` or `files` must disable
+  the plugins that need them, and is told which.
+- **Durability (STO-11).** `synchronous = FULL` (was the SQLite default for a write-ahead log, `NORMAL`, under
+  which a power loss can lose the last commits). The pipeline commits batches, so the cost is one
+  synchronisation a batch: measured on the development machine (ext4, release build, 200 commits each),
+  0.33 ms against 0.06 ms for a commit of one record and 2.8 ms against 2.7 ms for one of 500. A commit starts
+  as soon as a record waits, so a kill loses what was accepted during one commit: `tests/storage` killed the
+  GDS under 200 commands a second three times and no answered command was missing; its bound is now 100
+  commands (was 1,500 records).
+  A synchronised commit takes a millisecond or more, so the time between the answer to a publication (a
+  command sent, for example: the answer is the sequence number) and the moment a query returns the record is
+  longer than it was. It was never zero: a client that needs the record waits for it on the stream. Two
+  checks that read the record at once (`tests/ref`, `examples/custom-gds`) now wait for it.
+- **Integrity (STO-15).** `PRAGMA quick_check(1)` at open, writable or read-only. `integrity_check` also
+  compares the indexes with the table and takes several times longer on a large file.
+- **Migration (STO-6).** `MIGRATIONS` in `plugins/storage-sqlite/src/lib.rs` holds one SQL step per schema
+  version after the first, and the schema version is `1 + MIGRATIONS.len()`. It is empty today.
+- **Retention (4.6).** `keep-runs`, applied at start. Deleting while the GDS runs and a size limit were left
+  out: the free-space warning tells the operator before the disk is full.
+- **Size and free space (STO-16).** `Storage::info()`, default `None`; the pipeline reads it at start and every
+  5 s. Free space is `statvfs` of the directory of the database (`nix`, already a dependency of `repl`).
+- **One command (4.4).** `fgds run --deployment/--app/--no-app/--open` in `crates/fgds/src/launch.rs`. The
+  search of the deployment is that of `fprime-gds` reduced to the build artefact layout; `--root` and the
+  `settings.ini` lookup are not built. The browser is opened with the `open` crate. The application has 2 s to
+  end before it is killed (LNK-14 says 5 s for the whole stop).
+- **`cargo deny` (MNT-5).** `deny.toml`; `scripts/check.sh` runs `cargo deny check` and the workflow installs
+  it. Its first run reported RUSTSEC-2026-0459 (bundled SQLite) and three advisories of `serde_json`:
+  `rusqlite` went from 0.32 to 0.41, which needs Rust 1.89 (`rust-version` in `Cargo.toml`), and `serde`,
+  `serde_json` and `pin-project-lite` were updated in `Cargo.lock`. The check needs the network (the advisory
+  database).
+- **New dependencies.** `open` (browser), `nix` features `signal` (`fgds`: terminate the application) and
+  `fs` (`storage-sqlite`: free space), `proptest` (tests of `fgds` only).
+
 ## Not built
 
 Not built for storage:
 
 | Requirement | What is missing |
 |---|---|
-| STO-6 | No migration: there is one schema version. A newer one is refused by name; nothing is copied to `<file>.bak` |
-| STO-15 | No integrity check at open. A file that is not a database is refused by name and left as it is |
-| STO-16 | Database size and free disk space are not in the status |
+| STO-6 | The migration path is built and tested with steps made for the test; there is one schema version, so no fixture file of a released schema yet |
 | STO-7 | The UI does not offer a choice of run; the API does |
-| 4.6 | No retention or size limit; the database grows until the disk is full, which is then a storage failure (STO-9) |
+| 4.6 | Retention is by run (`keep-runs`), at start; there is no size limit, and a disk that fills is a storage failure (STO-9) with a warning before it (STO-16) |
 
 Others:
 
 | Requirement | What is missing | Milestone |
 |---|---|---|
-| MNT-5 | `cargo deny` is not run by `scripts/check.sh` | M2 |
 | MNT-9 | No macOS job in the workflow | M2 |
 | LNK-17, LNK-18 | Text logs per kind and the GDS log file | M2 |
 | SEC-5 | Remote address of the client on sent-command records (a free-text client name is stored) | M3, with tokens |
@@ -189,4 +249,4 @@ Others:
 | 4.4 | Startup does not log the configuration, dictionary version and plugin list | M2 |
 | LNK-22 | The `tcp-server` listener stays open while the link is disabled | M2 |
 | LNK-14 | A second interrupt does not shorten the stop | M2 |
-| MNT-6 | No fuzz target for the dictionary loader and the deframer (hostile-input unit tests only) | M2 |
+| MNT-6 | No `cargo fuzz` target. Property tests (`crates/fgds/tests/hostile.rs`, `proptest`) give generated bytes to every framing layer and decoder of the stock binary; the dictionary loader has hostile-input unit tests only | M2 |

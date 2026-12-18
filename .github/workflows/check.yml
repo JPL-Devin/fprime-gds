@@ -27,5 +27,8 @@ jobs:
           target/fprime/fprime-venv/bin/pip install -r target/fprime/requirements.txt
       - name: Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
       - name: Check
         run: FPRIME=$PWD/target/fprime COMPARE=1 scripts/check.sh

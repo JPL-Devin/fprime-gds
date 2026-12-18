@@ -60,8 +60,9 @@ try:
     start = int(get("/cursor")["seq"])
 
     sent = [post("/commands", {"name": name, "args": args}) for name, args in scenario.COMMANDS[:2]]
+    # A command is answered when its record has a number; the record is read once it is stored.
+    scenario.wait_for("the records of the commands", lambda: len(records(f"kind=fprime.command&after_seq={start}")) == 2)
     opcodes = [r["id"] for r in records(f"kind=fprime.command&after_seq={start}")]
-    assert len(opcodes) == 2, opcodes
     scenario.wait_for("the commands to complete", lambda: len([
         r for r in records(f"kind=fprime.event&after_seq={start}") if r["body"]["name"].endswith("OpCodeCompleted")]) == 2)
     step(f"CMD_NO_OP and CMD_NO_OP_STRING(\"hello\") sent through the API as records {[s['seq'] for s in sent]}")

@@ -26,7 +26,13 @@ pub struct ReplPlugin;
 
 impl Plugin for ReplPlugin {
     fn manifest(&self) -> Manifest {
-        Manifest { name: "repl", version: env!("CARGO_PKG_VERSION"), ..Default::default() }
+        Manifest {
+            name: "repl",
+            version: env!("CARGO_PKG_VERSION"),
+            requires_kinds: vec!["fprime.event", "fprime.command"],
+            requires_routes: vec!["commands"],
+            ..Default::default()
+        }
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {

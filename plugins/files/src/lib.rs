@@ -36,8 +36,7 @@ pub const KIND_PROBLEM: &str = "fprime.file.problem";
 const NAME: &str = "files";
 
 /// `directory`: where the files are kept when the option `directory` is not given;
-/// `None` is the places of the Python GDS: `<user>/fprime-uplink` and `<user>/fprime-downlink` in the
-/// temporary directory of the machine.
+/// `None` is `files` in the log directory of the run.
 #[derive(Debug, Clone, Default)]
 pub struct FilesPlugin {
     pub directory: Option<PathBuf>,
@@ -89,6 +88,13 @@ impl Options {
         })
     }
 
+    /// Without a directory of their own, the files of a run are kept with its logs: `<run>/files`.
+    pub fn in_run(&mut self, ctx: &Context) {
+        if self.directory.is_none() {
+            self.directory = ctx.run_dir.as_ref().map(|run| run.join("files"));
+        }
+    }
+
     pub fn uplink_dir(&self) -> PathBuf {
         self.place("uplink")
     }
@@ -97,8 +103,8 @@ impl Options {
         self.place("downlink")
     }
 
-    /// Without the option `directory`, where the Python GDS keeps the files: the path of the staged copy
-    /// is the source path of the start packet, so it is the same bytes for the same user.
+    /// A GDS without a log directory and without the option `directory` keeps the files where the
+    /// Python GDS does: `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
     fn place(&self, kind: &str) -> PathBuf {
         match &self.directory {
             Some(directory) => directory.join(kind),
@@ -315,8 +321,15 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn options(&self, config: &PluginConfig) -> Result<Options> {
+    /// The options as given, before the run directory is known.
+    fn read(&self, config: &PluginConfig) -> Result<Options> {
         Options::read(config, &self.default_directory)
+    }
+
+    pub fn options(&self, ctx: &Context) -> Result<Options> {
+        let mut options = self.read(&ctx.config)?;
+        options.in_run(ctx);
+        Ok(options)
     }
 
     pub fn new_id(&self, prefix: &str) -> String {
@@ -362,10 +375,12 @@ impl Plugin for FilesPlugin {
         Manifest {
             name: NAME,
             version: env!("CARGO_PKG_VERSION"),
+            // The events of the flight software end an uplink.
+            requires_kinds: vec!["fprime.event"],
             options: vec![
                 option(
                     "directory",
-                    "Directory of uplink and downlink files (default: <user>/fprime-uplink and <user>/fprime-downlink in the temporary directory, as the Python GDS)",
+                    "Directory of uplink and downlink files (default: files in the log directory of the run)",
                     None,
                 ),
                 option("chunk-size", "Bytes of file data per uplink packet", Some("256")),
@@ -412,18 +427,18 @@ impl Plugin for FilesPlugin {
         });
         let for_check = shared.clone();
         reg.add_option_check(Arc::new(move |config, startup| {
-            let options = for_check.options(config)?;
+            let options = for_check.read(config)?;
             chunk_fits(options.chunk, startup.max_packet, startup.packet_limit.clone(), startup.dictionary)
                 .map_err(|e| Error::Config(format!("[plugins.files] {e}")))
         }));
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {
-            let options = for_handler.options(config)?;
+            let options = for_handler.read(config)?;
             Ok(Box::new(uplink::UplinkHandler { shared: for_handler.clone(), options, unconfirmed: Vec::new() }))
         }))?;
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {
-            let options = for_handler.options(config)?;
+            let options = for_handler.read(config)?;
             Ok(Box::new(downlink::DownlinkHandler::new(for_handler.clone(), options)))
         }))?;
         reg.add_routes(routes::routes(shared))?;
@@ -442,6 +457,28 @@ impl Plugin for FilesPlugin {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn without_a_directory_the_files_of_a_run_are_in_its_log_directory() {
+        use fgds_core::testing::{empty_dictionary, FakeGds};
+        let logs = std::env::temp_dir().join(format!("fgds-files-run-{}", std::process::id()));
+        let config = fgds_core::Config { logs: Some(logs.clone()), ..FakeGds::config() };
+        let gds = FakeGds::start_with(&[], empty_dictionary(), config).await.unwrap();
+        let ctx = gds.context("files");
+        let run = ctx.run_dir.clone().expect("a plugin is told the log directory of the run");
+        assert!(run.starts_with(&logs) && run.is_dir(), "{run:?}");
+
+        let mut options = super::Options::read(&ctx.config, &None).unwrap();
+        options.in_run(&ctx);
+        assert_eq!(options.downlink_dir(), run.join("files/downlink"));
+        assert_eq!(options.uplink_dir(), run.join("files/uplink"));
+        // A directory that was given is kept.
+        let mut given = super::Options::read(&ctx.config, &Some("/given".into())).unwrap();
+        given.in_run(&ctx);
+        assert_eq!(given.downlink_dir(), std::path::Path::new("/given/downlink"));
+        gds.core.stop().await.unwrap();
+        std::fs::remove_dir_all(logs).unwrap();
+    }
+
     #[test]
     fn an_upload_name_is_what_follows_the_last_slash() {
         for (name, base) in
