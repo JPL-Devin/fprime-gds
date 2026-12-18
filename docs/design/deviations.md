@@ -21,7 +21,10 @@ database), and the data decoded from the bytes received (events, channels, files
 - `fgds repl` is an interactive prompt on a running GDS ([repl.md](../repl.md)); `fgds tui` is the same prompt on
   a screen of three panes ([tui.md](../tui.md)). `fprime-cli` has neither.
 - Records are stored (SQLite): a page that is loaded again, or a second window, shows the history.
-- Not built: the Dashboard tab, the polling and buffer settings of the Advanced tab, `fprime-comm-bridge`, the
+- The page shows any stored run read only (run selector), has one table component for every tab, counts what
+  was received of each record kind and lists the decode problems with their reason ([web-page.md](../web-page.md)).
+- Not built: the Dashboard tab, the polling and buffer settings of the Advanced tab (nothing is polled;
+  [web-page.md](../web-page.md)), `fprime-comm-bridge`, the
   `udp-fast` adapter, `--communication-selection none`.
 
 **Stricter than the Python tools**

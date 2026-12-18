@@ -1,8 +1,10 @@
 // The Uplink tab: stage files, choose a destination, begin the uplink and control the queue (FIL-1, FIL-4).
-import { FilesTab, html, styles, row, cells } from "./common.js";
+import { FilesTab, html, columns, rowClass } from "./common.js";
+
+// A file chosen and not yet sent to the GDS, in the columns of a transfer.
+const staged = (file, destination, packets) => ({ file, destination, packets, source: file.name, state: "NOT STARTED", size: 0, done: 0, staged: true });
 
 class FgdsUplink extends FilesTab {
-  static styles = styles;
   kind = "fprime.file.uplink";
   path = "/files/uplink";
 
@@ -17,7 +19,7 @@ class FgdsUplink extends FilesTab {
   // As the Python page: the row keeps the Destination Folder text of the moment the file was added.
   stage(input) {
     const destination = this.renderRoot.querySelector("#directory").value.trim();
-    this.staged = [...this.staged, ...Array.from(input.files, (file) => ({ file, destination, packets: [] }))];
+    this.staged = [...this.staged, ...Array.from(input.files, (file) => staged(file, destination, []))];
     input.value = "";
   }
 
@@ -32,7 +34,8 @@ class FgdsUplink extends FilesTab {
   savePackets() {
     const numbers = this.packetNumbers(this.renderRoot.querySelector("#packetList").value);
     if (numbers === null) return;
-    this.editing.packets = numbers;
+    // A row of the table is not changed: the file is staged again with its packets.
+    this.staged = this.staged.map((item) => (item === this.editing ? staged(item.file, item.destination, numbers) : item));
     this.editing = null;
   }
 
@@ -69,24 +72,29 @@ class FgdsUplink extends FilesTab {
     const data = this.data || { files: [], paused: false, link: "" };
     const post = (path) => () => this.act(() => this.gds.api.post("/files/uplink" + path, {}));
     const active = (t) => t.state === "queued" || t.state === "transferring";
+    const button = (label, click, name = "") => html`<button class="action secondary ${name}" @click=${click}>${label}</button>`;
+    const control = (t) => (t.staged
+      ? html`${button("Remove", () => { this.staged = this.staged.filter((item) => item !== t); })}
+          ${button("Select Packets", () => { this.packetError = ""; this.editing = t; }, "select-packets")}`
+      : active(t) ? button(t.state === "queued" ? "Remove" : "Cancel", post("/" + encodeURIComponent(t.id) + "/cancel")) : "");
     return html`
       <h2>File Uplink</h2>
-      <div class="controls">
+      <div class="toolbar">
         <label>Destination Folder <input id="directory" title="Destination folder path on the spacecraft where files will be uploaded" placeholder="/path/to/destination/folder"></label>
-        <label class="button" title="Select files to upload">Add Files
+        <label class="action secondary" title="Select files to upload">Add Files
           <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}></label>
-        <button id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
+        <button class="action" id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
         ${data.paused || !data.files.length
-          ? html`<button id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
-          : html`<button id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
-        <button id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
+          ? html`<button class="action secondary" id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
+          : html`<button class="action secondary" id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
+        <button class="action secondary" id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
       </div>
-      <div class="controls">
-        <span>Queue: <b>${data.paused ? "paused" : "running"}</b>, link: ${data.link}</span>
-        <span class="error">${this.error}</span>
+      <div class="toolbar">
+        <span>Queue: <strong>${data.paused ? "paused" : "running"}</strong>, link: ${data.link}</span>
+        <span class="error-text">${this.error}</span>
       </div>
       ${(this.notices || []).map((notice) => html`<p class="note uplink-notice">${notice}</p>`)}
-      ${this.refused.map((item, n) => html`<p class="error uplink-refused">REFUSED, not uplinked: ${item.name}: ${item.reason}
+      ${this.refused.map((item, n) => html`<p class="error-text uplink-refused">REFUSED, not uplinked: ${item.name}: ${item.reason}
         <button title="Remove this line" @click=${() => { this.refused = this.refused.filter((_, i) => i !== n); }}>Dismiss</button></p>`)}
       ${this.editing ? html`<div class="packets" id="packet-selection">
         <h3>Uplink File Packet List</h3>
@@ -94,27 +102,12 @@ class FgdsUplink extends FilesTab {
         <label for="packetList">Enumerate specific file packets to uplink in a comma-separated list</label>
         <textarea id="packetList" placeholder="List specific packets to uplink: 1, 5, 9..." .value=${this.editing.packets.join(", ")}
           @input=${(e) => this.packetNumbers(e.target.value)}></textarea>
-        <span class="error">${this.packetError}</span>
-        <button id="packets-save" title="Save" ?disabled=${this.packetError !== ""} @click=${() => this.savePackets()}>Save</button>
+        <span class="error-text">${this.packetError}</span>
+        <button class="action" id="packets-save" title="Save" ?disabled=${this.packetError !== ""} @click=${() => this.savePackets()}>Save</button>
       </div>` : ""}
-      <div class="controls">${this.filterField()}</div>
-      <table id="transfers">
-        ${this.head(["Start Time", "End Time", "Source", "Destination", "State", "Control", "Progress"])}
-        ${this.arrange([
-          ...this.staged.map((item, n) => ({ item, n })),
-          ...data.files.slice().reverse().map((t) => ({ t })),
-        ], (entry) => (entry.t ? cells(entry.t) : ["", "", entry.item.file.name, entry.item.destination, "NOT STARTED", "", "0%"]))
-          .map(({ item, n, t }) => (item ? html`<tr class="staged">
-          <td></td><td></td><td>${item.file.name}${item.packets.length ? ` [${item.packets.join(", ")}]` : ""}</td>
-          <td>${item.destination}</td><td>NOT STARTED</td>
-          <td><button @click=${() => { this.staged = this.staged.filter((_, i) => i !== n); }}>Remove</button>
-            <button class="select-packets" @click=${() => { this.packetError = ""; this.editing = item; }}>Select Packets</button></td>
-          <td>0%</td>
-        </tr>` : row(t, active(t)
-          ? html`<button @click=${post("/" + encodeURIComponent(t.id) + "/cancel")}>
-              ${t.state === "queued" ? "Remove" : "Cancel"}</button>`
-          : "")))}
-      </table>`;
+      <gds-table id="uplink-table" name="uplink" .columns=${columns(control)}
+        .rows=${[...this.staged, ...data.files.slice().reverse()]}
+        .rowClass=${(t) => (t.staged ? "staged" : rowClass(t))}></gds-table>`;
   }
 }
 

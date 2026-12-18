@@ -197,17 +197,21 @@ function convert(type, state) {
   }
 }
 
+// The type of an argument as an operator reads it: `U8`, `string (at most 40 bytes)`, the name of an enum.
+function hint(type) {
+  return type.kind === "string" && type.max ? `string (at most ${type.max} bytes)` : type.alias || type.name;
+}
+
 class CommandsTab extends LitElement {
   static properties = {
     filter: { state: true }, selected: { state: true }, values: { state: true }, was: { state: true },
-    message: { state: true }, sending: { state: true }, version: { state: true }, historyFilter: { state: true },
+    message: { state: true }, sending: { state: true }, version: { state: true },
     parameters: { state: true }, lineError: { state: true }, unknown: { state: true },
   };
 
   constructor() {
     super();
     this.filter = "";
-    this.historyFilter = "";
     this.parameters = true; // "Show Parameter Commands" of the Python GDS page, ticked at start
     this.lineError = "";
     this.unknown = "";
@@ -218,7 +222,7 @@ class CommandsTab extends LitElement {
     this.was = false; // whether a send was tried: an input that holds nothing is then marked
     this.message = null;
     this.sending = false;
-    this.history = [];
+    this.history = []; // newest first
     this.version = 0;
   }
 
@@ -237,8 +241,21 @@ class CommandsTab extends LitElement {
     // with CMD_NO_OP is selected at start, or else the first command.
     const first = listed.find((c) => c.name.split(".").pop().startsWith("CMD_NO_OP")) || listed[0];
     if (first) this.show(first);
+    const format = this.gds.format;
+    const opcode = (r) => r.id ?? (this.commands.find((c) => c.name === r.body.name) || {}).opcode;
+    this.columns = [
+      { key: "ground", title: "Ground time", class: "nowrap mono", text: (r) => format.groundTime(r.ground_time) },
+      { key: "opcode", title: "Opcode", class: "nowrap mono", text: (r) => format.hexId(opcode(r)) },
+      { key: "string", title: "Command String", text: (r) => [r.body.name, this.argumentText(r)].filter((part) => part !== "").join(", ") },
+      { key: "outcome", title: "Outcome", text: (r) => `${r.body.outcome}${r.body.reason ? `: ${r.body.reason}` : ""}` },
+      { key: "actions", title: "", fixed: true, class: "nowrap", cell: (r) => html`
+        <button class="action secondary" type="button" data-action="load" title="Put this command and its arguments in the form"
+          @click=${() => this.loadRecord(r)}>Load</button>
+        <button class="action secondary" type="button" data-action="resend" title="Send this command again as it was sent"
+          ?disabled=${!this.gds.run.live} @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>` },
+    ];
     this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => {
-      this.history.push(...records);
+      this.history.unshift(...records.slice().reverse());
       this.version += 1;
     });
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
@@ -441,18 +458,20 @@ class CommandsTab extends LitElement {
     // Marked once a send was tried: an input that holds nothing.
     const problem = scalar && this.was && missing(type, state);
     const set = (e) => { this.lineRefused = false; this.setAt(path, e.target.value); };
+    // What the dictionary says of the argument: its type, then its description.
+    const tip = [hint(type), description].filter(Boolean).join(": ");
     // The name, with the index or the member, then the description.
     const row = (field) => html`<div class="arg-row top"><label class="arg-name">${`${key}: ${description}`.trim()}</label>${field}</div>`;
     switch (type.kind) {
       case "enum":
-        return row(html`<select data-arg=${key} class=${problem ? "invalid" : ""} @change=${set}>
+        return row(html`<select data-arg=${key} title=${tip} class=${problem ? "invalid" : ""} @change=${set}>
           ${state !== undefined && state !== "" && !type.constants.some((c) => c.name === state)
             // A text of the Command String that is no constant stays shown, as in the input of the Python page.
             ? html`<option value=${state} .selected=${true}>${state}</option>` : nothing}
           ${type.constants.map((c) => html`<option value=${c.name} .selected=${c.name === state}>${c.name}</option>`)}
         </select>`);
       case "bool":
-        return row(html`<select data-arg=${key} class=${problem ? "invalid" : ""} @change=${set}>
+        return row(html`<select data-arg=${key} title=${tip} class=${problem ? "invalid" : ""} @change=${set}>
           ${state === "true" || state === "false" ? nothing
             // Nothing chosen (after `Clear Arguments`), or a text of the Command String that is neither.
             : html`<option value=${state ?? ""} .selected=${true}>${state ?? ""}</option>`}
@@ -479,10 +498,10 @@ class CommandsTab extends LitElement {
         if (type.kind === "float") {
           // A number input, as in the Python GDS page. While the text is not yet a number ("1e", "-") the
           // input reports an empty value: `updated` then leaves the field alone, so the typing goes on.
-          return row(html`<input type="number" step="any" data-arg=${key} class=${problem ? "invalid" : ""}
+          return row(html`<input type="number" step="any" data-arg=${key} title=${tip} class=${problem ? "invalid" : ""}
             .wanted=${state ?? ""} placeholder=${key} @input=${set}>`);
         }
-        return row(html`<input type="text" data-arg=${key}
+        return row(html`<input type="text" data-arg=${key} title=${tip}
           class=${problem ? "invalid" : ""} .value=${state ?? ""} placeholder=${key} @input=${set}>`);
     }
   }
@@ -496,7 +515,6 @@ class CommandsTab extends LitElement {
   }
 
   render() {
-    const format = this.gds.format;
     const needle = this.filter.toLowerCase();
     const command = this.selected;
     // As the Python page: without the box, the commands that set and save parameters are left out, but for
@@ -508,10 +526,6 @@ class CommandsTab extends LitElement {
       && (!needle || c.name.toLowerCase().includes(needle)));
     const line = command ? [command.name, ...command.params.map((p) => lineText(p.type, this.values[p.name]))].join(", ") : this.unknown;
     this.line = line;
-    const history = this.history
-      .filter((r) => format.matches([format.groundTime(r.ground_time),
-        [r.body.name, this.argumentText(r)].filter((part) => part !== "").join(", ")], this.historyFilter))
-      .slice().reverse();
     return html`
       <div class="commanding">
         <div class="command-list">
@@ -533,7 +547,7 @@ class CommandsTab extends LitElement {
             ${command.params.length ? html`<div><label>Arguments</label></div>` : nothing}
             ${command.params.map((p) => this.input(p.type, this.values[p.name], [p.name], p.name, p.annotation))}
             <div class="toolbar">
-              <button class="action" id="command-send" type="submit" ?disabled=${this.sending} @mousedown=${() => this.pressed()}>Send Command</button>
+              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gds.run.live} @mousedown=${() => this.pressed()}>Send Command</button>
               <button class="action secondary" type="button" id="command-clear" @click=${() => this.clear()}>Clear Arguments</button>
             </div>` : this.unknown ? html`<h2>Sending Command: <span id="command-name">${this.unknown}</span></h2>
               <div class="error-text" id="command-unknown">${this.unknown} is not a command.</div>
@@ -549,28 +563,8 @@ class CommandsTab extends LitElement {
         @keydown=${(e) => { if (e.key === "Enter") this.entered(e.target); }} @blur=${(e) => this.entered(e.target)}>
       ${this.lineError ? html`<div class="error-text" id="command-string-error">${this.lineError}</div>` : nothing}
       <h3>Command history</h3>
-      <div class="toolbar">
-        <label>Filters: <input type="search" id="history-filter" .value=${this.historyFilter}
-          @input=${(e) => { this.historyFilter = e.target.value; }}></label>
-        <span class="muted">${history.length} of ${this.history.length} commands; a row can be loaded into the form or sent again.</span>
-      </div>
-      <table class="gds" id="command-history">
-        <thead><tr><th>Ground time</th><th>Opcode</th><th>Command String</th><th>Outcome</th><th></th></tr></thead>
-        <tbody>
-          ${history.map((r) => html`<tr class="outcome-${r.body.outcome}" data-seq=${r.seq}>
-            <td class="nowrap mono" data-col="ground">${format.groundTime(r.ground_time)}</td>
-            <td class="nowrap mono" data-col="opcode">${format.hexId(r.id ?? (this.commands.find((c) => c.name === r.body.name) || {}).opcode)}</td>
-            <td class="text" data-col="string">${[r.body.name, this.argumentText(r)].filter((part) => part !== "").join(", ")}</td>
-            <td data-col="outcome">${r.body.outcome}${r.body.reason ? `: ${r.body.reason}` : ""}</td>
-            <td class="nowrap">
-              <button class="action secondary" type="button" data-action="load"
-                @click=${() => this.loadRecord(r)}>Load</button>
-              <button class="action secondary" type="button" data-action="resend"
-                @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>
-            </td>
-          </tr>`)}
-        </tbody>
-      </table>`;
+      <gds-table id="command-history" name="history" latest="first" .columns=${this.columns} .rows=${this.history} .version=${this.version}
+        .rowClass=${(r) => `outcome-${r.body.outcome}`} .rowId=${(r) => r.seq}></gds-table>`;
   }
 }
 customElements.define("commands-tab", CommandsTab);

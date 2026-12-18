@@ -6,15 +6,23 @@
   <title>F Prime GDS</title>
   <link rel="stylesheet" href="/ui/shell.css">
   <script type="module" src="/ui/shell.js"></script>
+  <script type="module" src="/ui/table.js"></script>
 </head>
 <body>
   <header id="navbar">
     <span class="brand">F&acute; GDS</span>
     <nav id="tabs" role="tablist"></nav>
-    <button id="new-window" type="button" title="Open this page in a new window">&#x29C9;</button>
-    <span id="data-flow" data-flow="off" title="No data for 5 seconds"></span>
+    <div id="tools">
+      <select id="run-select" title="The run shown: the live one, or a stored one"></select>
+      <span id="health"></span>
+      <span id="data-flow" data-flow="off" title="No data for 5 seconds"></span>
+      <button id="theme" type="button"></button>
+      <button id="new-window" type="button" title="Open this page in a new window">&#x29C9;</button>
+    </div>
     <div id="counters"></div>
   </header>
+  <div id="stored-run" hidden>A stored run is shown, read only: nothing new arrives and no command is sent from this page.
+    Uplink, Downlink, Logs and Sequences show the live GDS.</div>
   <main id="tab"></main>
   <footer id="status" role="status"></footer>
 </body>

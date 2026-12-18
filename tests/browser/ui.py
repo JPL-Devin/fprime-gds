@@ -6,11 +6,14 @@ Usage: ui.py <fgds binary> <browser-gds binary> <Ref binary> <dictionary> <direc
 The stock binary is what every check runs, except the one of a tab that fails: that tab is in browser-gds.
 """
 import base64
+import csv
 import json
 import urllib.parse
+import zlib
 import os
 import re
 import shutil
+import socket
 import struct
 import time
 import subprocess
@@ -69,8 +72,9 @@ def stock(browser, gds):
         show(page, tab)
         page.wait_for_selector(f"{ELEMENTS[tab]} {content[tab]}", state="attached")
         assert page.locator(".error-panel").count() == 0
-    expect(page.locator("#status")).to_contain_text("connected")
-    step(f"each tab loads and shows data: {', '.join(TABS.values())}; the status bar reports the link connected")
+    expect(page.locator("#link-state")).to_contain_text("connected")
+    expect(page.locator("#gds-state")).to_contain_text("running")
+    step(f"each tab loads and shows data: {', '.join(TABS.values())}; the header reports the GDS running and the link connected")
 
     # Events and channels are followed from the moment their tab is first shown.
     show(page, "channels")
@@ -85,7 +89,7 @@ def stock(browser, gds):
     assert page.is_checked("#channels-display-last-received")
     page.uncheck("#channels-display-last-received")
     show(page, "channels")
-    newest = "Math.max(...[...document.querySelectorAll('#channels-table tbody tr')].map((row) => Number(row.dataset.seq)))"
+    newest = "Math.max(...[...document.querySelectorAll('#channels-table tbody tr')].map((row) => Number(row.dataset.row)))"
     seen = page.evaluate(newest)
     page.wait_for_function(f"() => {newest} > {seen}")
     show(page, "advanced")
@@ -216,6 +220,14 @@ def stock(browser, gds):
     step("a Boolean nobody touched has no value and nothing is sent; chosen, RemoveFile is sent with its bytes; "
          "`CHOICES, [ONE]` sends [ONE, ONE] on a new form and [ONE, TWO] after [ONE, TWO] was sent, its bytes")
     choose(page, "CdhCore.events.SET_EVENT_FILTER")
+    # The tooltip of an argument: its type, then what the dictionary says of it.
+    described = {c["name"]: c for c in gds.get("/dictionary")["commands"]}["CdhCore.events.SET_EVENT_FILTER"]["formalParams"][0]
+    tip = page.get_attribute("select[data-arg=filterLevel]", "title")
+    assert tip == f"{described['type']['name']}: {described['annotation']}", tip
+    choose(page, NO_OP_STRING)
+    assert page.get_attribute("[data-arg=arg1]", "title").startswith("string (at most 40 bytes): "), page.get_attribute("[data-arg=arg1]", "title")
+    choose(page, "CdhCore.events.SET_EVENT_FILTER")
+    step(f"Commanding: the tooltip of an argument is its type and its description in the dictionary ({tip!r})")
     options = page.eval_on_selector("select[data-arg=filterLevel]", "(s) => [...s.options].map((o) => o.value)")
     assert "WARNING_HI" in options and "ACTIVITY_LO" in options, options
     page.select_option("select[data-arg=filterLevel]", "ACTIVITY_LO")
@@ -400,21 +412,52 @@ def stock(browser, gds):
     show(page, "events")
     api = [r["seq"] for r in gds.get("/records?kind=fprime.event&limit=10000")["records"]]
     page.wait_for_function(f"() => document.querySelectorAll('#events-table tbody tr').length === {len(api)}")
-    shown = page.eval_on_selector_all("#events-table tbody tr", "all => all.map((row) => row.dataset.seq)")
+    shown = page.eval_on_selector_all("#events-table tbody tr", "all => all.map((row) => row.dataset.row)")
     assert sorted(shown, key=int) == api, "the Events tab repeats or misses a record"
     step(f"Events tab: {len(api)} events, the same as the record API, none repeated or missing")
 
     # Pause holds the table; resume shows what arrived meanwhile.
-    page.click("#events-pause")
+    page.click("#events-follow")
     gds.post("/commands", {"name": "CdhCore.cmdDisp.CMD_NO_OP", "args": []})
     scenario.wait_for("the events", lambda: len(gds.get("/records?kind=fprime.event&limit=10000")["records"]) >= len(api) + 2)
     assert page.locator("#events-table tbody tr").count() == len(api)
-    page.click("#events-pause")
+    page.click("#events-follow")
     page.wait_for_function(f"() => document.querySelectorAll('#events-table tbody tr').length >= {len(api) + 2}")
     page.fill("#events-filter", "NoOpStringReceived")
     assert {r["name"].split(".")[-1] for r in rows(page, "#events-table")} == {"NoOpStringReceived"}
     page.fill("#events-filter", "")
     step("Events tab: pause holds the table, resume shows the events that arrived, the filter narrows it")
+
+    # The severity boxes and the component list keep the events of those severities and of that component.
+    severities = lambda: {r["severity"] for r in rows(page, "#events-table")}
+    assert {"COMMAND", "ACTIVITY_HI"} <= severities()
+    page.uncheck("input[data-severity=COMMAND]")
+    assert "COMMAND" not in severities() and "ACTIVITY_HI" in severities()
+    assert page.locator("#events-table tr.sev-COMMAND").count() == 0
+    expect(page.locator("#events-count")).to_contain_text("filtered from")
+    page.check("input[data-severity=COMMAND]")
+    page.select_option("#events-component", "CdhCore.cmdDisp")
+    names = [r["name"] for r in rows(page, "#events-table")]
+    assert names and all(name.startswith("CdhCore.cmdDisp.") for name in names), names
+    page.select_option("#events-component", "")
+    step("Events tab: a severity box that is cleared hides the events of that severity; the component list keeps one component")
+
+    # Channels: the component list; the age of each value; an array opens into its members.
+    show(page, "channels")
+    page.select_option("#channels-component", "ComCcsds.comQueue")
+    queue = rows(page, "#channels-table")
+    assert queue and all(r["name"].startswith("ComCcsds.comQueue.") for r in queue), queue
+    assert all(re.fullmatch(r"\d+ (s|min)", r["age"]) for r in queue), queue
+    depth = page.locator("#channels-table tbody tr", has=page.locator("td[data-col=name]", has_text="comQueueDepth"))
+    assert not depth.locator(".members").is_visible()
+    depth.locator("summary").click()
+    # The table is drawn again every second: the array stays open.
+    page.wait_for_timeout(2500)
+    keys = depth.locator(".members .key").all_text_contents()
+    assert depth.locator(".members").is_visible() and keys[:2] == ["0", "1"], keys
+    page.select_option("#channels-component", "")
+    step(f"Channels tab: the component list keeps one component; each value has its age ({queue[0]['age']}); "
+         f"an array opens into its {len(keys)} members and stays open while values arrive")
 
     # As the tables of the Python GDS page: a click on a header sorts by the text of that column, ascending,
     # then descending, then as received; each column has a box that hides it.
@@ -425,7 +468,7 @@ def stock(browser, gds):
                              ("channels", "channels-table", ["time", "ground", "id", "name", "value"])):
         show(page, tab)
         if tab == "events":
-            page.click("#events-pause")
+            page.click("#events-follow")
         for key in keys:
             received = column(table, key)
             page.click(f"#{table} th[data-col={key}]")
@@ -444,13 +487,15 @@ def stock(browser, gds):
             page.click(f"#{table} th[data-col={key}]")
             if tab == "events":
                 assert column(table, key) == received, f"{tab} {key}: the order received is not back"
+            page.click(f"#{tab}-columns summary")
             page.uncheck(f"#{tab}-{key}")
-            assert not page.locator(f"#{table} th[data-col={key}]").is_visible()
-            assert not page.locator(f"#{table} tbody td[data-col={key}]").first.is_visible()
+            assert page.locator(f"#{table} th[data-col={key}]").count() == 0
+            assert page.locator(f"#{table} tbody td[data-col={key}]").count() == 0
             page.check(f"#{tab}-{key}")
+            page.click(f"#{tab}-columns summary")
             assert page.locator(f"#{table} th[data-col={key}]").is_visible()
         if tab == "events":
-            page.click("#events-pause")
+            page.click("#events-follow")
     step("Events and Channels tables: each column sorts by a click on its header (ascending, descending, as received) "
          "and is hidden and shown by its box")
 
@@ -463,12 +508,12 @@ def stock(browser, gds):
     assert [page.locator(f"#{i}").count() for i in ("view-clear", "view-save", "view-load", "view-done")] == [1] * 4
     page.fill("#channels-filter", "CommandsDispatched")
     page.locator("#channels-table tbody .in-view").first.check()
-    page.fill("#channels-filter", "BD_Cycles")
+    page.fill("#channels-filter", "rateGroup1Comp.RgCycleSlips")
     page.check("#view-all")
     assert page.get_attribute("#view-save", "href").endswith(
-        urllib.parse.quote("CdhCore.cmdDisp.CommandsDispatched\nRef.blockDrv.BD_Cycles", safe=""))
+        urllib.parse.quote("CdhCore.cmdDisp.CommandsDispatched\nRef.rateGroup1Comp.RgCycleSlips", safe=""))
     page.click("#view-done")
-    assert [r["name"] for r in rows(page, "#channels-table")] == ["CdhCore.cmdDisp.CommandsDispatched", "Ref.blockDrv.BD_Cycles"]
+    assert [r["name"] for r in rows(page, "#channels-table")] == ["CdhCore.cmdDisp.CommandsDispatched", "Ref.rateGroup1Comp.RgCycleSlips"]
     page.click("#view-edit")
     page.click("#view-clear")
     page.click("#view-done")
@@ -573,7 +618,7 @@ def files_and_products(page, gds):
     uplink.locator("tr.staged .select-packets").click()
     expect(uplink.locator("#packet-selection h3")).to_have_text("Uplink File Packet List")
     uplink.locator("#packetList").fill("1, 0")
-    expect(uplink.locator("#packet-selection .error")).to_have_text("Specify packet numbers as comma-separated list")
+    expect(uplink.locator("#packet-selection .error-text")).to_have_text("Specify packet numbers as comma-separated list")
     assert uplink.locator("#packets-save").is_disabled()
     uplink.locator("#packetList").fill("2, 1")
     uplink.locator("#packets-save").click()
@@ -628,9 +673,9 @@ def files_and_products(page, gds):
     assert order == ["up7.bin", "./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin", "./up2.bin", "up.bin"], order
     # The filter field and the sorting headers of the tables of the Python page.
     destinations = lambda: [row.locator("td").nth(3).text_content() for row in uplink.locator("tr:has(td)").all()]
-    uplink.locator("#filter").fill("DIR/")
+    uplink.locator("#uplink-filter").fill("DIR/")
     assert destinations() == ["./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin"], destinations()
-    uplink.locator("#filter").fill("")
+    uplink.locator("#uplink-filter").fill("")
     uplink.locator("th", has_text="Destination").click()
     ascending = page.evaluate("(texts) => texts.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))", order)
     assert ascending != order and destinations() == ascending, destinations()
@@ -745,15 +790,15 @@ def files_and_products(page, gds):
     part = downlink.locator("tr", has_text="part.bin").first.locator("td").all_text_contents()
     assert http_date.match(part[0]) and http_date.match(part[1]) and part[4] == "finished" and part[5] == "Download" and part[7] == "", part
     assert re.search(r"\(\d+%\)", part[6]) and "(100%)" not in part[6], part
-    sources = lambda: downlink.locator("#transfers tr:has(td) td:nth-child(3)").all_text_contents()
+    sources = lambda: downlink.locator("#downlink-table tr:has(td) td:nth-child(3)").all_text_contents()
     listed = sources()
-    downlink.locator("#filter").fill("part")
-    assert sources() and all("part" in text for text in downlink.locator("#transfers tr:has(td)").all_text_contents()), sources()
-    downlink.locator("#filter").fill("")
-    downlink.locator("#transfers th", has_text="Source").click()
+    downlink.locator("#downlink-filter").fill("part")
+    assert sources() and all("part" in text for text in downlink.locator("#downlink-table tr:has(td)").all_text_contents()), sources()
+    downlink.locator("#downlink-filter").fill("")
+    downlink.locator("#downlink-table th", has_text="Source").click()
     assert sorted(sources()) == sorted(listed) and sources()[0] == min(listed), sources()
     for _ in range(2):
-        downlink.locator("#transfers th", has_text="Source").click()
+        downlink.locator("#downlink-table th", has_text="Source").click()
     assert sources() == listed, sources()
     step("Downlink tab: the filter field and the sorting headers, as the Uplink tab")
     with page.expect_download() as download:
@@ -911,7 +956,7 @@ def charts_and_sequences(page, gds, problems):
     owner = lambda entry: max((c for c in channels if entry == c["name"] or entry.startswith(c["name"] + ".")),
                               key=lambda c: len(c["name"]))["id"]
     identifiers = [owner(entry) for entry in offered]
-    assert len(offered) == 187 and identifiers == sorted(identifiers), (len(offered), offered[:5])
+    assert len(offered) == 175 and identifiers == sorted(identifiers), (len(offered), offered[:5])
     assert {"ComCcsds.comQueue.comQueueDepth.0", "ComCcsds.comQueue.comQueueDepth.1", COUNTER} <= set(offered), offered
     before = [r for r in gds.records("fprime.channel") if r["body"]["name"] == COUNTER]
     assert before, "the counter has samples before the chart"
@@ -952,7 +997,7 @@ def charts_and_sequences(page, gds, problems):
     expect(canvas).to_have_count(1)
     assert charts.locator(".chart-channel").first.input_value() == "ComCcsds.comQueue.comQueueDepth.1"
     # Load: one chart per known name of the file, each selection list showing the channel its chart plots.
-    listed = ["Ref.blockDrv.BD_Cycles", COUNTER, "Not.a.Channel", "Ref.typeDemo.ChoiceCh", "CdhCore.version.FrameworkVersion"]
+    listed = ["Ref.rateGroup1Comp.RgCycleSlips", COUNTER, "Not.a.Channel", "Ref.typeDemo.ChoiceCh", "CdhCore.version.FrameworkVersion"]
     with open(f"{gds.out}/charts.txt", "w") as file:
         file.write("\n".join(listed) + "\n")
     charts.locator("#chart-load").set_input_files(f"{gds.out}/charts.txt")
@@ -1107,6 +1152,222 @@ def broken(browser, gds):
     page.close()
 
 
+def frame(payload):
+    """A packet in the F Prime framing."""
+    head = b"\xde\xad\xbe\xef" + struct.pack(">I", len(payload))
+    return head + payload + struct.pack(">I", zlib.crc32(head + payload))
+
+
+def event(identifier, seconds):
+    """The packet of an event without arguments."""
+    return frame(struct.pack(">HIHBII", 2, identifier, 0, 0, seconds, 0))
+
+
+PROBLEMS = bytes(range(1, 200)) + frame(struct.pack(">HI", 2, 0x7FFFFFFF) + bytes(11)) + frame(struct.pack(">H", 99) + b"abc")
+MANY = 120000
+flight = lambda seconds: f"{seconds}.000000"  # as the page writes a time without a base
+
+
+def tables(browser):
+    """The shared table with 120,000 events, the header, the theme, a stored run and the problems of the Advanced tab.
+
+    No Ref: the test is the flight side of the link, so that it sends what it needs.
+    """
+    out = f"{OUT}/tables"
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    no_op = next(e for e in json.load(open(DICTIONARY))["events"] if e["name"] == "CdhCore.cmdDisp.NoOpReceived")
+    start = lambda: harness.Gds(BINARY, DICTIONARY, out, framing="fprime", extra=["--database", f"{out}/runs.db"])
+
+    # Run 1: three events and three problems, then the GDS stops.
+    gds = start()
+    with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+        link.sendall(b"".join(event(no_op["id"], n) for n in range(3)) + PROBLEMS)
+        scenario.wait_for("run 1", lambda: len(gds.get("/records?kind=fprime.event")["records"]) == 3)
+    gds.stop()
+
+    # Run 2, the live one.
+    gds = start()
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        link.sendall(b"".join(event(no_op["id"], n) for n in range(MANY)))
+        scenario.wait_for("the events", lambda: gds.get("/status")["counters"].get("kind.fprime.event") == MANY, 120)
+        problems = []
+        page = harness.open_page(browser, gds.url, problems)
+
+        # The header: the GDS and the link; the theme, kept by the browser.
+        expect(page.locator("#gds-state .badge")).to_have_text("running")
+        expect(page.locator("#link-state .badge")).to_have_text("connected")
+        background = "() => getComputedStyle(document.body).backgroundColor"
+        assert page.evaluate(background) == "rgb(255, 255, 255)"
+        page.click("#theme")
+        assert page.evaluate(background) == "rgb(22, 25, 29)"
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        assert page.evaluate(background) == "rgb(22, 25, 29)" and page.get_attribute("html", "data-theme") == "dark"
+        show(page, "events")
+        page.wait_for_function("() => document.querySelector('events-tab').dataset.history === 'loaded'", timeout=120000)
+        page.screenshot(path=f"{OUT}/events-dark.png")
+        page.click("#theme")
+        assert page.evaluate(background) == "rgb(255, 255, 255)"
+        step("header: GDS running, link connected; the dark theme is still there after the page is loaded again")
+
+        # 120,000 events: only a page of them is in the document, and every action answers at once.
+        def timed(action, position):
+            began = time.monotonic()
+            action()
+            expect(page.locator("#events-position")).to_have_text(position)
+            return time.monotonic() - began
+        position = lambda: page.locator("#events-position").text_content()
+        times = lambda: [r["time"] for r in rows(page, "#events-table")]
+        assert position() == f"{MANY - 199}–{MANY} of {MANY}", position()
+        assert page.locator("#events-table tbody tr").count() == 200
+        assert page.get_attribute("#events-follow", "aria-pressed") == "true"
+        slowest = max(
+            timed(lambda: page.click("#events-first"), f"1–200 of {MANY}"),
+            timed(lambda: page.click("#events-next"), f"201–400 of {MANY}"),
+            timed(lambda: page.click("#events-previous"), f"1–200 of {MANY}"),
+            timed(lambda: page.click("#events-last"), f"{MANY - 199}–{MANY} of {MANY}"),
+            timed(lambda: page.select_option("#events-rows", "50"), f"{MANY - 199}–{MANY - 150} of {MANY}"),
+            timed(lambda: page.click("#events-last"), f"{MANY - 49}–{MANY} of {MANY}"),
+            timed(lambda: page.fill("#events-filter", f"{flight(MANY - 2)} -or- {flight(MANY - 1)}"), "1–2 of 2"),
+            timed(lambda: page.fill("#events-filter", ""), f"{MANY - 49}–{MANY} of {MANY}"),
+        )
+        assert page.get_attribute("#events-follow", "aria-pressed") == "false"  # a page was asked for: the table is held
+        page.click("#events-table th[data-col=time]")
+        page.click("#events-table th[data-col=time]")
+        expect(page.locator("#events-table tbody tr:first-child td[data-col=time]")).to_contain_text(flight(MANY - 1))
+        page.click("#events-table th[data-col=time]")
+        assert slowest < 2, slowest
+        # Held, the table does not move when events arrive; it says how many wait. Following again shows them.
+        link.sendall(event(no_op["id"], MANY) + event(no_op["id"], MANY + 1))
+        expect(page.locator("#events-follow")).to_have_text("Follow latest (2 new)")
+        assert position() == f"1–50 of {MANY}", position()  # sorted, the table went to its top and stays there
+        page.click("#events-follow")
+        expect(page.locator("#events-position")).to_have_text(f"{MANY - 47}–{MANY + 2} of {MANY + 2}")
+        assert times()[-1] == flight(MANY + 1), times()[-1]
+        step(f"Events tab with {MANY} events: 200 rows in the document; first, next, previous, last, the page size and the "
+             f"filter each answer in under 2 s (slowest {slowest:.2f} s); the table sorts; held, it counts what arrives")
+
+        # Export CSV: the rows the filters keep, in the columns shown.
+        page.fill("#events-filter", f"{flight(MANY - 2)} -or- {flight(MANY - 1)}")
+        page.click("#events-columns summary")
+        page.uncheck("#events-ground")
+        page.click("#events-columns summary")
+        with page.expect_download() as download:
+            page.click("#events-export")
+        assert download.value.suggested_filename == "events.csv"
+        with open(download.value.path(), newline="") as file:
+            exported = list(csv.reader(file))
+        assert exported[0] == ["Event Time", "Event Id", "Event Name", "Event Severity", "Event Description"], exported[0]
+        assert len(exported) == 3 and exported[1][2:] == ["CdhCore.cmdDisp.NoOpReceived", "ACTIVITY_HI", "Received a NO-OP command"]
+        page.click("#events-columns summary")
+        page.check("#events-ground")
+        page.click("#events-columns summary")
+        page.fill("#events-filter", "")
+        step("Events tab, Export CSV: a header and the 2 rows the filter keeps, without the column that is hidden")
+
+        # The other tables are the same table.
+        show(page, "dictionary")
+        page.fill("#dictionary-filter", "CMD_NO_OP")
+        listed = [r["name"] for r in rows(page, "#dictionary-table")]
+        assert listed == ["CdhCore.cmdDisp.CMD_NO_OP", "CdhCore.cmdDisp.CMD_NO_OP_STRING"], listed
+        page.click("#dictionary-table th[data-col=name]")
+        page.click("#dictionary-table th[data-col=name]")
+        assert [r["name"] for r in rows(page, "#dictionary-table")] == listed[::-1]
+        with page.expect_download() as download:
+            page.click("#dictionary-export")
+        assert open(download.value.path(), newline="").read().count("\r\n") == 3
+        page.fill("#dictionary-filter", "")
+        show(page, "logs")
+        page.select_option("#logs-select", "fprime.event")
+        # The page keeps the last 20,000 lines of a log.
+        expect(page.locator("#logs-position")).to_have_text("19801–20000 of 20000", timeout=60000)
+        page.wait_for_function("() => document.querySelector('logs-tab').dataset.loaded === 'fprime.event'", timeout=60000)
+        assert page.get_attribute("#logs-follow", "aria-pressed") == "true"
+        page.fill("#logs-filter", flight(MANY - 1))
+        expect(page.locator("#logs-text tbody tr")).to_have_count(1)
+        page.fill("#logs-filter", "")
+        for table in ("command-history", "uplink-table", "downlink-table"):
+            show(page, {"command-history": "commands", "uplink-table": "uplink", "downlink-table": "downlink"}[table])
+            name = page.get_attribute(f"#{table}", "name")
+            assert [page.locator(f"gds-table#{table} #{name}-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
+        step("Dictionaries, Logs, Commanding history, Uplink and Downlink are the same table: filter, sort, pages, columns, export")
+
+        # Advanced: what was received of each kind, and the problems, which Clear hides for good.
+        show(page, "advanced")
+        link.sendall(PROBLEMS)
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(3)
+        found = rows(page, "#advanced-problems")
+        assert [(r["kind"], r["problem"], r["packet"], r["bytes"]) for r in found] == [
+            ("raw.discarded", "no start word", "", "199"),
+            ("gds.decode_error", "event 2147483647 is not in the dictionary", "2", "17"),
+            ("gds.unknown_packet", "no decoder matches", "99", "5")], found
+        page.wait_for_function(f"""() => [...document.querySelectorAll('#advanced-kinds tbody tr')].some((row) =>
+            row.querySelector('[data-col=kind]').textContent === 'fprime.event'
+            && row.querySelector('[data-col=received]').textContent === '{MANY + 2}')""")
+        # The counts come with the status, which the page reads every second.
+        page.wait_for_function("""() => [...document.querySelectorAll('#advanced-kinds tbody tr')].some((row) =>
+            row.querySelector('[data-col=kind]').textContent === 'gds.unknown_packet'
+            && row.querySelector('[data-col=received]').textContent === '1')""")
+        received = {r["kind"]: r["received"] for r in rows(page, "#advanced-kinds")}
+        assert (received["gds.decode_error"], received["gds.unknown_packet"], received["raw.discarded"]) == ("1", "1", "1"), received
+        assert page.locator("#advanced-link [data-field=storage]").text_content() == "ok"
+        page.click("#problems-clear")
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "advanced")
+        page.wait_for_selector("#advanced-kinds tbody tr")
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+        link.sendall(frame(struct.pack(">H", 98)))
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(1)
+        assert len(gds.get("/records?kind=gds.unknown_packet")["records"]) == 2  # the GDS keeps its records
+        page.screenshot(path=f"{OUT}/advanced-problems.png")
+        step("Advanced: the received count of each record kind; a discarded read, a decode error and an unknown packet are "
+             "listed; Clear hides them, also after the page is loaded again; the next problem is shown")
+
+        # A stored run: its records and its dictionary, read only.
+        assert page.locator("#run-select option").all_text_contents()[0].strip() == "Run 2 (live)"
+        assert not page.locator("#stored-run").is_visible()
+        page.select_option("#run-select", "1")
+        page.wait_for_selector("body[data-ready=true]")
+        assert page.url == f"{gds.url}/?run=1#Advanced", page.url
+        expect(page.locator("#stored-run")).to_be_visible()
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(3)
+        assert page.is_disabled("#link-disable")
+        show(page, "events")
+        expect(page.locator("#events-table tbody tr")).to_have_count(3)
+        link.sendall(event(no_op["id"], 7))
+        show(page, "commands")
+        assert page.is_disabled("#command-send")
+        show(page, "events")
+        assert page.locator("#events-table tbody tr").count() == 3  # nothing of the live run
+        page.screenshot(path=f"{OUT}/stored-run.png")
+        page.select_option("#run-select", "2")
+        page.wait_for_selector("body[data-ready=true]")
+        assert page.url == f"{gds.url}/#Events" and not page.locator("#stored-run").is_visible()
+        show(page, "commands")
+        assert page.is_enabled("#command-send")
+        late = browser.new_page()
+        late.goto(f"{gds.url}/?run=9")
+        expect(late.locator(".error-panel")).to_contain_text("the database holds no run 9")
+        late.close()
+        step("run selector: run 1 shows its 3 events and its 3 problems, read only, and nothing of the live run; "
+             "run 2 (live) sends again; a run the database does not hold is named")
+
+        # The link goes down: the header says so.
+        link.close()
+        expect(page.locator("#link-state .badge")).to_have_text("disconnected", timeout=10000)
+        expect(page.locator("#link-state .badge")).to_have_class("badge bad")
+        assert not problems, problems
+        step(f"header: the link is shown {page.locator('#link-state .badge').text_content()} once the flight side is gone")
+        page.close()
+    finally:
+        link.close()
+        gds.stop()
+
+
 def run(binary, check):
     out = f"{OUT}/{check.__name__}"
     shutil.rmtree(out, ignore_errors=True)
@@ -1131,5 +1392,6 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     run(BINARY, stock)
     run(BROKEN_BINARY, broken)
+    tables(browser)
     browser.close()
 print("browser ui: all checks passed")

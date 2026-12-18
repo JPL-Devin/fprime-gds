@@ -1,4 +1,4 @@
-// The Dictionaries tab: what the dictionary of the run defines, with a search.
+// The Dictionaries tab: what the dictionary of the run defines, a table per section.
 import { LitElement, html } from "/ui/lit.js";
 
 // A description on one line, as the Python GDS page shows it (HTML folds the line breaks of the dictionary).
@@ -58,22 +58,33 @@ function definition(type, f) {
 }
 
 class DictionaryTab extends LitElement {
-  static properties = { section: { state: true }, text: { state: true } };
+  static properties = { section: { state: true } };
 
   constructor() {
     super();
     this.section = "commands";
-    this.text = "";
+    this.tables = new Map(); // by section: its columns and its rows, made once
   }
 
   createRenderRoot() { return this; }
+
+  table(section) {
+    if (!this.tables.has(section.id)) {
+      this.tables.set(section.id, {
+        columns: section.columns.map((title, i) => ({
+          key: title.toLowerCase(), title, class: i < 2 ? "nowrap" : "text", text: (row) => row[i],
+        })),
+        rows: (section.source(this.gds.dictionary) || []).map((item) => section.row(item, this.gds.format)),
+      });
+    }
+    return this.tables.get(section.id);
+  }
 
   render() {
     const dictionary = this.gds.dictionary;
     const meta = dictionary.metadata || {};
     const section = SECTIONS.find((s) => s.id === this.section);
-    const all = (section.source(dictionary) || []).map((item) => section.row(item, this.gds.format));
-    const rows = all.filter((row) => this.gds.format.matches(row, this.text));
+    const { columns, rows } = this.table(section);
     return html`
       <dl class="facts" id="dictionary-version">
         <dt>Deployment</dt><dd>${meta.deploymentName || ""}</dd>
@@ -86,16 +97,8 @@ class DictionaryTab extends LitElement {
         ${SECTIONS.map((s) => html`<button role="tab" data-section=${s.id} aria-selected=${String(s.id === this.section)}
           @click=${() => { this.section = s.id; }}>${s.title} (${(s.source(dictionary) || []).length})</button>`)}
       </div>
-      <h2>${SECTIONS.find((s) => s.id === this.section).title} Dictionary</h2>
-      <div class="toolbar">
-        <label>Filters: <input type="search" id="dictionary-search" .value=${this.text}
-          @input=${(e) => { this.text = e.target.value; }}></label>
-        <span class="muted" id="dictionary-count">${rows.length} of ${all.length}</span>
-      </div>
-      <table class="gds" id="dictionary-table">
-        <thead><tr>${section.columns.map((c) => html`<th>${c}</th>`)}</tr></thead>
-        <tbody>${rows.map((row) => html`<tr>${row.map((cell, i) => html`<td class=${i < 2 ? "nowrap" : "text"}>${cell}</td>`)}</tr>`)}</tbody>
-      </table>`;
+      <h2>${section.title} Dictionary</h2>
+      <gds-table id="dictionary-table" name="dictionary" .columns=${columns} .rows=${rows}></gds-table>`;
   }
 }
 customElements.define("dictionary-tab", DictionaryTab);

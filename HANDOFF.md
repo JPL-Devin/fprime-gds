@@ -117,12 +117,11 @@ Access control, the stall watchdog, the load test, project rules checked before 
 
 ## Open work on the page
 Controls of the Python page that fgds does not have. None changes bytes sent to `Ref`.
-- Paging buttons (`First` `<` `>` `Last`), position field and scroll lock of the tables (Commanding history, Events, Channels, Uplink, Downlink, Dictionaries); sorting of the Commanding history and Dictionaries tables.
-- Light/dark switch.
 - Sequences: `Build` panel, editor with completion.
-- Composite channel values as an expandable table.
 - Dashboard tab (milestone M6).
-- Advanced tab: polling intervals, `event_buffer_size`, `command_buffer_size`, `response_object_limit`, `compact_commanding`, the statistics tables and the error list with `Clear Errors` (`channels_display_last_received` is built).
+
+The tables, the header (run selector, GDS and link state, theme) and the Advanced tab are described in `docs/web-page.md`,
+with the settings of the Python page that were dropped and why.
 
 ## Checks of the page
 `tests/browser/run.sh` (part of `scripts/check.sh`) runs `ui.py`: the page of fgds in a browser, against `Ref`.

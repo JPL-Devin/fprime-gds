@@ -353,7 +353,6 @@ static UI: StaticFiles = StaticFiles(&[
     ("uplink.js", include_bytes!("../ui/uplink.js")),
     ("downlink.js", include_bytes!("../ui/downlink.js")),
     ("common.js", include_bytes!("../ui/common.js")),
-    ("lit-core.min.js", include_bytes!("../ui/lit-core.min.js")),
 ]);
 
 impl Plugin for FilesPlugin {

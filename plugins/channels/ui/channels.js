@@ -23,15 +23,15 @@ function beyond(limits, value) {
 
 class ChannelsTab extends LitElement {
   static properties = {
-    text: { state: true }, packet: { state: true }, all: { state: true }, version: { state: true },
+    packet: { state: true }, component: { state: true }, all: { state: true }, version: { state: true },
     editing: { state: true }, view: { state: true },
   };
 
   constructor() {
     super();
     this.latest = new Map(); // channel identifier -> record
-    this.text = "";
     this.packet = "";
+    this.component = "";
     this.all = false;
     this.version = 0;
     this.editing = false;
@@ -45,11 +45,23 @@ class ChannelsTab extends LitElement {
     const dictionary = this.gds.dictionary;
     this.definitions = (dictionary.telemetryChannels || []).slice().sort((a, b) => a.id - b.id);
     this.view = this.gds.settings.get("channels.view", []);
-    this.columns = this.gds.columns("channels", [["time", "Last Sample Time"], ["ground", "Ground time"], ["id", "Channel Id"],
-      ["name", "Channel Name"], ["value", "Channel Value"]], () => { this.version += 1; });
+    const format = this.gds.format;
+    // A row is a channel `d` with its latest sample `r`, if it has one.
+    this.columns = [
+      { key: "time", title: "Last Sample Time", class: "nowrap mono", text: ({ r }) => (r ? format.flightTime(r.flight_time) : "") },
+      { key: "ground", title: "Ground time", class: "nowrap mono", text: ({ r }) => (r ? format.groundTime(r.ground_time) : "") },
+      // How long ago the GDS received the sample shown: a channel that stopped arriving grows old.
+      { key: "age", title: "Age", class: "nowrap mono", text: ({ r }) => (r ? format.age(r.ground_time) : ""),
+        rank: ({ r }) => (r ? -Date.parse(r.ground_time) : -Infinity) },
+      { key: "id", title: "Channel Id", class: "nowrap mono", text: ({ d }) => format.hexId(d.id) },
+      { key: "name", title: "Channel Name", class: "nowrap", text: ({ d }) => d.name },
+      { key: "value", title: "Channel Value", text: (row) => format.value(this.shown(row)),
+        cell: (row) => html`<gds-value .value=${this.shown(row)}></gds-value>` },
+    ];
     this.packets = (dictionary.telemetryPacketSets || [])
       .flatMap((set) => set.members.map((p) => ({ name: `${set.name}.${p.name}`, id: p.id, members: new Set(p.members) })));
     this.start();
+    this.clock = setInterval(() => { this.version += 1; }, 1000); // the ages
   }
 
   async start() {
@@ -82,93 +94,80 @@ class ChannelsTab extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.stop) this.stop();
+    clearInterval(this.clock);
   }
 
-  // What the Python GDS page shows. With a format string: the formatted text. Without:
-  // an array or a structure member by member, each leaf as formatted text; a scalar is
-  // the value itself, which the page writes (a float as `String(number)`).
-  shown(record, definition) {
-    const body = record.body;
-    if (definition.format) return body.display_text;
-    return body.display_members !== undefined ? this.gds.format.composite(body.display_members) : this.gds.format.value(body.value);
+  // The value of a row. With a format string: the formatted text. Without: an array or a structure
+  // with each leaf as formatted text, or the scalar itself.
+  shown({ d, r }) {
+    if (!r) return "";
+    if (d.format) return r.body.display_text;
+    return r.body.display_members !== undefined ? r.body.display_members : r.body.value;
+  }
+
+  // The column of "Edit View": a box per channel, and one in the header for every channel listed.
+  boxes() {
+    const listed = () => this.querySelector("gds-table").view.map(({ d }) => d.name);
+    return {
+      key: "view", fixed: true,
+      title: html`<input type="checkbox" id="view-all" .checked=${this.view.length === this.definitions.length}
+        @input=${(e) => this.setView(e.target.checked
+          ? [...new Set([...this.view, ...listed()])]
+          : this.view.filter((name) => !listed().includes(name)))}>`,
+      cell: ({ d }) => html`<input type="checkbox" class="in-view" .checked=${this.view.includes(d.name)}
+        @input=${(e) => this.setView(e.target.checked ? [...this.view, d.name] : this.view.filter((name) => name !== d.name))}>`,
+    };
+  }
+
+  edit(on) {
+    this.editing = on;
+    this.querySelector("gds-table").text = "";
   }
 
   render() {
     const format = this.gds.format;
     const packet = this.packets.find((p) => p.name === this.packet);
-    const columns = this.columns;
-    // What the Python GDS page holds for each column of a channel: its filter and its sorting read these.
-    const held = (d, key) => {
-      const r = this.latest.get(d.id);
-      return ({
-        time: r ? format.flightTime(r.flight_time) : "", ground: r ? format.groundTime(r.ground_time) : "",
-        id: format.hexId(d.id), name: d.name,
-        // The Python GDS page sorts by `String()` of the value: an array is its members joined by commas, a
-        // structure is `[object Object]`.
-        value: r ? (d.format ? r.body.display_text : r.body.display_members !== undefined ? r.body.display_members : r.body.value) : "",
-      })[key];
-    };
-    const rows = columns.sort(this.definitions.filter((d) => {
-      const record = this.latest.get(d.id);
+    const components = [...new Set(this.definitions.map((d) => format.component(d.name)))].sort();
+    const rows = this.definitions.filter((d) => {
       // "Edit View" of the Python GDS page: while editing every channel is listed; with a view, its channels
       // are listed whether they have a value or not, and no others.
       if (this.editing) { /* every channel */ }
       else if (this.view.length) { if (!this.view.includes(d.name)) return false; }
-      else if (!record && !this.all) return false;
-      if (packet && !packet.members.has(d.name)) return false;
-      return format.matches(["time", "id", "name", "value"].map((key) => held(d, key)), this.text);
-    }), held);
+      else if (!this.latest.has(d.id) && !this.all) return false;
+      if (this.component && format.component(d.name) !== this.component) return false;
+      return !packet || packet.members.has(d.name);
+    }).map((d) => ({ d, r: this.latest.get(d.id) }));
     return html`
       <h2>Channels</h2>
-      <div class="toolbar">
-        <label>Filters: <input type="search" id="channels-filter" placeholder="name, id, value" .value=${this.text}
-          @input=${(e) => { this.text = e.target.value; }}></label>
-        <label>Telemetry packet
-          <select id="channels-packet" @change=${(e) => { this.packet = e.target.value; }}>
-            <option value="">all channels</option>
-            ${this.packets.map((p) => html`<option value=${p.name}>${p.name} (${p.id})</option>`)}
-          </select>
-        </label>
-        <label><input type="checkbox" id="channels-all" .checked=${this.all}
-          @change=${(e) => { this.all = e.target.checked; }}>Channels without a value</label>
-        ${columns.chooser()}
-        ${this.editing ? html`
-          <button class="action secondary" id="view-clear" @click=${() => this.setView([])}>Clear</button>
-          <a class="action secondary" id="view-save" download="current-view.txt"
-            href=${"data:text/plain;charset=utf-8," + encodeURIComponent(this.view.join("\n"))}>Save</a>
-          <label class="action secondary">Load<input type="file" id="view-load" hidden @input=${async (e) => {
-            this.setView((await e.target.files[0].text()).split(/\s/).map((name) => name.trim()));
-            e.target.value = "";
-          }}></label>
-          <button class="action" id="view-done" @click=${() => { this.editing = false; this.text = ""; }}>Done</button>`
-        : html`<button class="action" id="view-edit" @click=${() => { this.editing = true; this.text = ""; }}>Edit View</button>`}
-        <button class="action secondary" id="channels-clear" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>
-        <span class="muted" id="channels-count">${rows.length} of ${this.definitions.length} channels</span>
-      </div>
-      <table class="gds" id="channels-table">
-        <thead>${columns.head(this.editing ? html`<th><input type="checkbox" id="view-all"
-          .checked=${this.view.length === this.definitions.length}
-          @input=${(e) => this.setView(e.target.checked
-            ? [...new Set([...this.view, ...rows.map((d) => d.name)])]
-            : this.view.filter((name) => !rows.some((d) => d.name === name)))}></th>` : "")}</thead>
-        <tbody>
-          ${rows.map((d) => {
-            const r = this.latest.get(d.id);
-            const limit = r ? beyond(d.limits, r.body.value) : "";
-            return html`<tr class=${limit ? `limit-${limit}` : ""} data-id=${d.id} data-seq=${r ? r.seq : ""}>
-              ${this.editing ? html`<td><input type="checkbox" class="in-view" .checked=${this.view.includes(d.name)}
-                @input=${(e) => this.setView(e.target.checked ? [...this.view, d.name] : this.view.filter((name) => name !== d.name))}></td>` : ""}
-              <td class="nowrap mono" data-col="time" ?hidden=${!columns.shows("time")} data-seconds=${r && r.flight_time ? r.flight_time.seconds : ""}
-                data-microseconds=${r && r.flight_time ? r.flight_time.microseconds : ""}
-                data-base=${r && r.flight_time ? r.flight_time.base : ""}>${r ? format.flightTime(r.flight_time) : ""}</td>
-              <td class="nowrap mono" data-col="ground" ?hidden=${!columns.shows("ground")}>${r ? format.groundTime(r.ground_time) : ""}</td>
-              <td class="nowrap mono" data-col="id" ?hidden=${!columns.shows("id")}>${format.hexId(d.id)}</td>
-              <td class="nowrap" data-col="name" ?hidden=${!columns.shows("name")}>${d.name}</td>
-              <td class="text" data-col="value" ?hidden=${!columns.shows("value")}>${r ? this.shown(r, d) : ""}</td>
-            </tr>`;
-          })}
-        </tbody>
-      </table>`;
+      <gds-table id="channels-table" name="channels" .columns=${this.editing ? [this.boxes(), ...this.columns] : this.columns} .rows=${rows}
+        .rowClass=${({ d, r }) => { const limit = r ? beyond(d.limits, r.body.value) : ""; return limit ? `limit-${limit}` : ""; }}
+        .rowId=${({ r }) => (r ? r.seq : "")}
+        .controls=${html`
+          <label>Component
+            <select id="channels-component" @change=${(e) => { this.component = e.target.value; }}>
+              <option value="">all</option>
+              ${components.map((c) => html`<option value=${c}>${c}</option>`)}
+            </select>
+          </label>
+          <label>Telemetry packet
+            <select id="channels-packet" @change=${(e) => { this.packet = e.target.value; }}>
+              <option value="">all channels</option>
+              ${this.packets.map((p) => html`<option value=${p.name}>${p.name} (${p.id})</option>`)}
+            </select>
+          </label>
+          <label><input type="checkbox" id="channels-all" .checked=${this.all}
+            @change=${(e) => { this.all = e.target.checked; }}>Channels without a value</label>
+          ${this.editing ? html`
+            <button class="action secondary" id="view-clear" @click=${() => this.setView([])}>Clear</button>
+            <a class="action secondary" id="view-save" download="current-view.txt"
+              href=${"data:text/plain;charset=utf-8," + encodeURIComponent(this.view.join("\n"))}>Save</a>
+            <label class="action secondary">Load<input type="file" id="view-load" hidden @input=${async (e) => {
+              this.setView((await e.target.files[0].text()).split(/\s/).map((name) => name.trim()));
+              e.target.value = "";
+            }}></label>
+            <button class="action" id="view-done" @click=${() => this.edit(false)}>Done</button>`
+          : html`<button class="action" id="view-edit" @click=${() => this.edit(true)}>Edit View</button>`}
+          <button class="action secondary" id="channels-clear" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>`}></gds-table>`;
   }
 }
 customElements.define("channels-tab", ChannelsTab);

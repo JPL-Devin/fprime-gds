@@ -26,7 +26,8 @@ function params(query = {}) {
   for (const kind of query.kinds || []) out.append("kind", kind);
   if (query.afterSeq !== undefined) out.set("after_seq", query.afterSeq);
   if (query.beforeSeq !== undefined) out.set("before_seq", query.beforeSeq);
-  if (query.run !== undefined) out.set("run", query.run);
+  // A stored run is read with its number; the live run is the one the GDS writes.
+  if (!gds.run.live) out.set("run", gds.run.number);
   if (query.limit !== undefined) out.set("limit", query.limit);
   if (query.text) out.set("text", query.text);
   for (const filter of query.filters || []) out.append("filter", filter);
@@ -34,6 +35,9 @@ function params(query = {}) {
 }
 
 const PAGE = 5000;
+
+let leaving = false;
+addEventListener("pagehide", () => { leaving = true; });
 
 const records = {
   // Replay from `afterSeq`, then live. Returns a function that ends the subscription.
@@ -45,6 +49,8 @@ const records = {
     let ended = false;
     let socket;
     const open = () => {
+      // A stored run has no live records: its tabs read it through `follow` and `query`.
+      if (!gds.run.live) return;
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${params({ ...query, afterSeq: last })}`);
       socket.onmessage = (message) => {
         const data = JSON.parse(message.data);
@@ -62,10 +68,10 @@ const records = {
       socket.onclose = () => { if (!ended) setTimeout(open, 1000); };
     };
     open();
-    return () => { ended = true; socket.close(); };
+    return () => { ended = true; if (socket) socket.close(); };
   },
   query(query) { return api.get("/records?" + params(query)); },
-  latest(kind) { return api.get("/records/latest?kind=" + encodeURIComponent(kind)); },
+  latest(kind) { return api.get("/records/latest?" + params({ kinds: [kind] })); },
 
   // History then live, each record once and in order: the stored records are read page
   // by page through the record API, then the stream is opened after the last one read, so
@@ -77,13 +83,14 @@ const records = {
     let socket = null;
     let timer = null;
     const deliver = (list) => {
-      const fresh = list.filter((r) => BigInt(r.seq) > last);
+      // The stream replays what is after a record whatever its run: only the run shown is delivered.
+      const fresh = list.filter((r) => BigInt(r.seq) > last && r.run === gds.run.number);
       if (!fresh.length || stopped) return;
       last = BigInt(fresh[fresh.length - 1].seq);
       callback(fresh);
     };
     const open = () => {
-      if (stopped) return;
+      if (stopped || !gds.run.live) return;
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       const q = params({ kinds: query.kinds, afterSeq: last.toString() });
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${q}`);
@@ -106,7 +113,8 @@ const records = {
       }
       open();
     };
-    const done = history().catch((error) => { console.error("history", error); open(); });
+    // A page that is being left has its requests cut: that is not an error.
+    const done = history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
     const stop = () => {
       stopped = true;
       clearTimeout(timer);
@@ -123,9 +131,9 @@ const pad = (n, width) => String(n).padStart(width, "0");
 
 const format = {
   // The filter of the tables of the Python GDS page (`filter` in its `utils.js`): the text is cut at spaces,
-  // every word must be in the column texts joined by spaces, case ignored; `a -or- b` takes either. Quotes
-  // are characters like any other.
-  matches(cells, text) {
+  // every word must be in the line (the column texts joined by spaces), case ignored; `a -or- b` takes either.
+  // Quotes are characters like any other. Returns the test of a line.
+  filter(text) {
     const all = [];
     let either = false;
     for (const word of text.toLowerCase().split(" ")) {
@@ -133,8 +141,10 @@ const format = {
       else if (either && all.length) { all[all.length - 1].push(word); either = false; }
       else { all.push([word]); either = false; }
     }
-    const row = cells.map(String).join(" ").toLowerCase();
-    return all.every((words) => words.some((word) => row.includes(word)));
+    return (line) => {
+      const row = line.toLowerCase();
+      return all.every((words) => words.some((word) => row.includes(word)));
+    };
   },
   // Flight time, always with the six digits of its microseconds: a calendar time when the time base is
   // the workstation clock (2), seconds otherwise.
@@ -146,11 +156,6 @@ const format = {
     }
     return `${time.seconds}.${micros}`;
   },
-  // An array or a structure as the Python GDS page writes it: the members as JSON over several
-  // lines, which a table cell shows on one line (`[ "0", "2" ]`).
-  composite(value) {
-    return typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : format.value(value);
-  },
   groundTime(iso) { return iso || ""; },
   hexId(id) { return id === null || id === undefined ? "" : "0x" + BigInt(id).toString(16); },
   // A decoded value as one line of text: arrays as [a, b], structures as {name: value}.
@@ -161,6 +166,14 @@ const format = {
       return "{" + Object.entries(value).map(([k, v]) => `${k}: ${format.value(v)}`).join(", ") + "}";
     }
     return String(value);
+  },
+  // The time since an ISO time, in the largest unit that fits: "4 s", "12 min", "3 h", "2 d".
+  age(iso, now = Date.now()) {
+    const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+    if (seconds < 120) return `${seconds} s`;
+    if (seconds < 7200) return `${Math.floor(seconds / 60)} min`;
+    if (seconds < 172800) return `${Math.floor(seconds / 3600)} h`;
+    return `${Math.floor(seconds / 86400)} d`;
   },
   component(name) {
     const at = String(name).lastIndexOf(".");
@@ -243,9 +256,13 @@ function renderStatus() {
     + (counters["kind.raw.discarded"] || 0) + (counters["kind.gds.plugin_fault"] || 0);
   // As the line at the foot of the Python GDS page: `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
   const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
+  // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
   render(html`
-    ${item("GDS", badge(status.error ? "unreachable" : "running", !status.error))}
-    ${item("Link", html`<span id="link-state">${badge(link, link === "connected")}</span> ${s && s.link.peer ? s.link.peer : ""}`)}
+    <span id="gds-state" title="The GDS answers this page">GDS ${badge(status.error ? "unreachable" : "running", !status.error)}</span>
+    <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")}</span>
+  `, document.querySelector("#health"));
+  render(html`
+    ${item("Link peer", (s && s.link.peer) || "none")}
     ${item("Storage", s ? badge(s.storage.state, s.storage.state === "ok") : "")}
     ${item("Run", s ? s.run : "")}
     ${item("Records", s ? s.cursor : "")}
@@ -272,50 +289,22 @@ const settings = {
   },
 };
 
-// The columns of a table, as the tables of the Python GDS page: a click on a header sorts by the text of that
-// column (ascending, then descending, then the order of arrival again), and each column can be hidden (kept in
-// the browser). `titles` is a list of [key, title]; `changed` is called when the table must be drawn again.
-function columns(name, titles, changed) {
-  const hidden = new Set(settings.get(`${name}.hidden`, settings.get(`${name}.ground`, true) ? [] : ["ground"]));
-  const sort = { key: null, ascending: true };
-  const shows = (key) => !hidden.has(key);
-  const click = (key) => {
-    if (sort.key !== key) Object.assign(sort, { key, ascending: true });
-    else if (sort.ascending) sort.ascending = false;
-    else Object.assign(sort, { key: null, ascending: true });
-    changed();
-  };
-  const toggle = (key, on) => {
-    if (on) hidden.delete(key); else hidden.add(key);
-    settings.set(`${name}.hidden`, [...hidden]);
-    changed();
-  };
-  return {
-    shows,
-    sorted: () => sort.key,
-    // One box per column.
-    chooser: () => html`<span class="columns" id="${name}-columns">Columns ${titles.map(([key, title]) => html`<label>
-      <input type="checkbox" id="${name}-${key}" .checked=${shows(key)} @change=${(e) => toggle(key, e.target.checked)}>${title}</label>`)}</span>`,
-    head: (first = "") => html`<tr>${first}${titles.map(([key, title]) => html`<th class="sortable" data-col=${key} ?hidden=${!shows(key)}
-      @click=${() => click(key)}>${title}${sort.key === key ? html` <span class="sort">${sort.ascending ? "\u25BE" : "\u25B4"}</span>` : ""}</th>`)}</tr>`,
-    // `rows` in the order asked for; `text(row, key)` is what the column shows.
-    sort: (rows, text) => {
-      if (sort.key === null) return rows;
-      const keyed = rows.map((row) => ({ row, key: String(text(row, sort.key)) }));
-      keyed.sort((a, b) => (sort.ascending ? 1 : -1) * a.key.localeCompare(b.key, undefined, { numeric: true }));
-      return keyed.map((k) => k.row);
-    },
-  };
-}
-
-export const gds = { api, records, format, status, settings, session, columns, dictionary: null, types: null, version: null, tabs: [] };
+export const gds = { api, records, format, status, settings, session, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
 window.gds = gds;
 
 // ---- shared elements ------------------------------------------------------------------
 
 // <gds-value>: a decoded value, shown as text whatever it contains.
+// An array or a structure is one line that opens into its members, each under its index or its name.
 class GdsValue extends HTMLElement {
-  set value(value) { this.textContent = format.value(value); }
+  set value(value) {
+    const composite = typeof value === "object" && value !== null;
+    render(composite ? html`<details><summary>${format.value(value)}</summary>${members(value)}</details>` : format.value(value), this);
+  }
+}
+function members(value) {
+  return html`<div class="members">${Object.entries(value).map(([key, member]) => html`<span class="key">${key}</span>
+    ${typeof member === "object" && member !== null ? members(member) : html`<span>${format.value(member)}</span>`}`)}</div>`;
 }
 customElements.define("gds-value", GdsValue);
 
@@ -422,10 +411,41 @@ function pageError(error) {
 window.addEventListener("error", (event) => pageError(event.error));
 window.addEventListener("unhandledrejection", (event) => pageError(event.reason));
 
+// The light and the dark look; the choice is kept in the browser.
+function theme(name) {
+  document.documentElement.dataset.theme = name;
+  settings.set("theme", name);
+  const button = document.querySelector("#theme");
+  button.textContent = name === "dark" ? "Light" : "Dark";
+  button.title = `Switch to the ${name === "dark" ? "light" : "dark"} theme`;
+  button.onclick = () => theme(name === "dark" ? "light" : "dark");
+}
+
+// The run shown: the live one, or with `?run=<number>` in the address a stored one, which is read only.
+// Choosing another loads the page again, so every tab starts from the records and the dictionary of that run.
+function runSelector(runs, live) {
+  const select = document.querySelector("#run-select");
+  render(runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${r.run === gds.run.number}>
+    Run ${r.run}${r.run === live ? " (live)" : ` – ${r.started.slice(0, 19).replace("T", " ")}`}</option>`), select);
+  select.onchange = () => {
+    const address = new URL(location.href);
+    if (Number(select.value) === live) address.searchParams.delete("run"); else address.searchParams.set("run", select.value);
+    location.assign(address);
+  };
+  document.querySelector("#stored-run").hidden = gds.run.live;
+}
+
 async function start() {
   const nav = document.querySelector("#tabs");
+  theme(settings.get("theme", "light"));
   try {
-    [gds.dictionary, gds.version] = await Promise.all([api.get("/dictionary"), api.get("/version")]);
+    const [current, runs] = await Promise.all([api.get("/status"), api.get("/runs")]);
+    const asked = new URLSearchParams(location.search).get("run");
+    const number = asked === null ? current.run : Number(asked);
+    if (!runs.some((r) => r.run === number)) throw new Error(`the database holds no run ${asked}`);
+    gds.run = { number, live: number === current.run };
+    runSelector(runs, current.run);
+    [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
     gds.types = typeResolver(gds.dictionary);
   } catch (error) {
     document.querySelector("#tab").append(errorPanel({ id: "shell", title: "GDS", module: "/api/v1" }, error));

@@ -8,20 +8,13 @@ const OPCODE = /Opcode (0x[0-9a-fA-F]+)/;
 const KEEP = 200000; // events kept in the page; older ones stay in the record API
 
 class EventsTab extends LitElement {
-  static properties = {
-    text: { state: true }, severities: { state: true }, component: { state: true },
-    paused: { state: true }, limit: { state: true }, version: { state: true },
-  };
+  static properties = { severities: { state: true }, component: { state: true }, version: { state: true } };
 
   constructor() {
     super();
     this.events = [];
-    this.frozen = null;
-    this.text = "";
     this.component = "";
     this.severities = new Set(SEVERITIES);
-    this.paused = false;
-    this.limit = 500;
     this.version = 0;
   }
 
@@ -29,14 +22,20 @@ class EventsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.limit = this.gds.settings.get("events.rows", 500);
-    this.columns = this.gds.columns("events", [["time", "Event Time"], ["ground", "Ground time"], ["id", "Event Id"],
-      ["name", "Event Name"], ["severity", "Event Severity"], ["text", "Event Description"]], () => { this.version += 1; });
+    const format = this.gds.format;
     this.commands = new Map((this.gds.dictionary.commands || []).map((c) => [c.opcode, c.name]));
+    this.columns = [
+      { key: "time", title: "Event Time", class: "nowrap mono", text: (r) => format.flightTime(r.flight_time) },
+      { key: "ground", title: "Ground time", class: "nowrap mono", text: (r) => format.groundTime(r.ground_time) },
+      { key: "id", title: "Event Id", class: "nowrap mono", text: (r) => format.hexId(r.id) },
+      { key: "name", title: "Event Name", class: "nowrap", text: (r) => r.body.name },
+      { key: "severity", title: "Event Severity", class: "nowrap", text: (r) => r.body.severity },
+      { key: "text", title: "Event Description", text: (r) => this.flat(r), cell: (r) => this.message(r) },
+    ];
     this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => {
       this.events.push(...records);
       if (this.events.length > KEEP) this.events.splice(0, this.events.length - KEEP);
-      if (!this.paused) this.version += 1;
+      this.version += 1;
     });
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
   }
@@ -44,15 +43,6 @@ class EventsTab extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.stop) this.stop();
-  }
-
-  accepts(record) {
-    const body = record.body;
-    if (!this.severities.has(body.severity)) return false;
-    if (this.component && this.gds.format.component(body.name) !== this.component) return false;
-    const format = this.gds.format;
-    return format.matches([format.flightTime(record.flight_time), format.hexId(record.id), body.name, body.severity,
-      this.flat(record)], this.text);
   }
 
   // The message as one text, the mnemonic in place of the opcode: the filter and the sorting read it.
@@ -71,21 +61,16 @@ class EventsTab extends LitElement {
     return [text.slice(0, found.index), name, text.slice(found.index + found[0].length), found[0]];
   }
 
+  // The message; the opcode and the arguments of the event are in its tooltip.
   message(record) {
     const [before, name, after, opcode] = this.parts(record);
-    return name === undefined ? before : html`${before}<span title=${opcode}>${name}</span>${after}`;
-  }
-
-  togglePause() {
-    this.paused = !this.paused;
-    this.frozen = this.paused ? this.events.slice() : null;
-    this.version += 1;
+    const args = this.gds.format.value(record.body.args);
+    return name === undefined ? html`<span title=${args}>${before}</span>` : html`<span title=${`${opcode} ${args}`}>${before}${name}${after}</span>`;
   }
 
   // As "Clear All" of the Python GDS page: the events of the page are dropped; the GDS keeps its records.
   clear() {
     this.events.splice(0, this.events.length);
-    if (this.frozen) this.frozen = [];
     this.version += 1;
   }
 
@@ -97,58 +82,23 @@ class EventsTab extends LitElement {
 
   render() {
     const format = this.gds.format;
-    const source = this.frozen || this.events;
     const components = [...new Set((this.gds.dictionary.events || []).map((e) => format.component(e.name)))].sort();
-    const matching = source.filter((r) => this.accepts(r));
-    const columns = this.columns;
-    const flat = (r) => this.flat(r);
-    const sorted = columns.sort(matching, (r, key) => ({
-      time: format.flightTime(r.flight_time), ground: format.groundTime(r.ground_time), id: format.hexId(r.id),
-      name: r.body.name, severity: r.body.severity, text: flat(r),
-    })[key]);
-    const shown = this.limit ? (columns.sorted() ? sorted.slice(0, this.limit) : sorted.slice(-this.limit)) : sorted;
+    const every = this.severities.size === SEVERITIES.length && !this.component;
+    const accept = (r) => this.severities.has(r.body.severity) && (!this.component || format.component(r.body.name) === this.component);
     return html`
       <h2>Events</h2>
-      <div class="toolbar">
-        <label>Filters: <input type="search" id="events-filter" placeholder="name, text, id" .value=${this.text}
-          @input=${(e) => { this.text = e.target.value; }}></label>
-        <label>Component
-          <select id="events-component" @change=${(e) => { this.component = e.target.value; }}>
-            <option value="">all</option>
-            ${components.map((c) => html`<option value=${c}>${c}</option>`)}
-          </select>
-        </label>
-        ${SEVERITIES.map((s) => html`<label><input type="checkbox" data-severity=${s} .checked=${this.severities.has(s)}
-          @change=${(e) => this.toggleSeverity(s, e.target.checked)}>${s}</label>`)}
-        <label>Rows
-          <select id="events-rows" @change=${(e) => {
-            this.limit = Number(e.target.value);
-            this.gds.settings.set("events.rows", this.limit);
-          }}>
-            ${[100, 500, 5000, 0].map((n) => html`<option value=${n} ?selected=${n === this.limit}>${n || "all"}</option>`)}
-          </select>
-        </label>
-        ${columns.chooser()}
-        <button class="action secondary" id="events-pause" @click=${() => this.togglePause()}>
-          ${this.paused ? `Resume (${this.events.length - this.frozen.length} new)` : "Pause"}</button>
-        <button class="action secondary" id="events-clear" @click=${() => this.clear()}>Clear All</button>
-        <span class="muted" id="events-count">${shown.length} of ${matching.length} shown, ${source.length} received</span>
-      </div>
-      <table class="gds" id="events-table">
-        <thead>${columns.head()}</thead>
-        <tbody>
-          ${shown.map((r) => html`<tr class="sev-${r.body.severity}" data-seq=${r.seq}>
-            <td class="nowrap mono" data-col="time" ?hidden=${!columns.shows("time")} data-seconds=${r.flight_time ? r.flight_time.seconds : ""}
-              data-microseconds=${r.flight_time ? r.flight_time.microseconds : ""}
-              data-base=${r.flight_time ? r.flight_time.base : ""}>${format.flightTime(r.flight_time)}</td>
-            <td class="nowrap mono" data-col="ground" ?hidden=${!columns.shows("ground")}>${format.groundTime(r.ground_time)}</td>
-            <td class="nowrap mono" data-col="id" ?hidden=${!columns.shows("id")}>${format.hexId(r.id)}</td>
-            <td class="nowrap" data-col="name" ?hidden=${!columns.shows("name")}>${r.body.name}</td>
-            <td class="nowrap" data-col="severity" ?hidden=${!columns.shows("severity")}>${r.body.severity}</td>
-            <td class="text" data-col="text" ?hidden=${!columns.shows("text")} title=${format.value(r.body.args)}>${this.message(r)}</td>
-          </tr>`)}
-        </tbody>
-      </table>`;
+      <gds-table id="events-table" name="events" latest="last" .columns=${this.columns} .rows=${this.events} .version=${this.version}
+        .accept=${every ? null : accept} .rowClass=${(r) => `sev-${r.body.severity}`} .rowId=${(r) => r.seq}
+        .controls=${html`
+          <label>Component
+            <select id="events-component" @change=${(e) => { this.component = e.target.value; }}>
+              <option value="">all</option>
+              ${components.map((c) => html`<option value=${c}>${c}</option>`)}
+            </select>
+          </label>
+          <span class="severities">${SEVERITIES.map((s) => html`<label class="sev-${s}"><input type="checkbox" data-severity=${s}
+            .checked=${this.severities.has(s)} @change=${(e) => this.toggleSeverity(s, e.target.checked)}>${s}</label>`)}</span>
+          <button class="action secondary" id="events-clear" @click=${() => this.clear()}>Clear All</button>`}></gds-table>`;
   }
 }
 customElements.define("events-tab", EventsTab);

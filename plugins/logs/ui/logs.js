@@ -4,19 +4,17 @@ import { LitElement, html } from "/ui/lit.js";
 
 const KEEP = 20000; // lines kept in the page; the download holds a page from the server
 const PERIOD = 1000;
+const COLUMNS = [{ key: "line", title: "Line", class: "mono pre", text: (line) => line.text }];
 
 class LogsTab extends LitElement {
   static properties = {
-    logs: { state: true }, selected: { state: true }, text: { state: true }, following: { state: true },
-    version: { state: true }, problem: { state: true },
+    logs: { state: true }, selected: { state: true }, version: { state: true }, problem: { state: true },
   };
 
   constructor() {
     super();
     this.logs = [];
     this.selected = "";
-    this.text = "";
-    this.following = true;
     this.lines = [];
     this.after = "0";
     this.version = 0;
@@ -34,7 +32,7 @@ class LogsTab extends LitElement {
       return;
     }
     this.choose(this.logs.length ? this.logs[0].name : "");
-    this.timer = setInterval(() => { if (this.following) this.read(); }, PERIOD);
+    this.timer = setInterval(() => this.read(), PERIOD);
   }
 
   disconnectedCallback() {
@@ -44,7 +42,7 @@ class LogsTab extends LitElement {
 
   choose(name) {
     this.selected = name;
-    this.lines = [];
+    this.lines = []; // a new array: the table then shows the log chosen from its start
     this.after = "0";
     this.generation = (this.generation || 0) + 1;
     delete this.dataset.loaded;
@@ -76,33 +74,19 @@ class LogsTab extends LitElement {
     }
   }
 
-  updated() {
-    const view = this.querySelector("pre.log");
-    if (view && this.following) view.scrollIntoView({ block: "end" });
-  }
-
   render() {
-    const needle = this.text.toLowerCase();
-    const lines = needle ? this.lines.filter((l) => l.text.toLowerCase().includes(needle)) : this.lines;
     const log = this.logs.find((l) => l.name === this.selected);
     return html`
-      <div class="toolbar">
-        <label>Available Logs
-          <select id="logs-select" @change=${(e) => this.choose(e.target.value)}>
-            ${this.logs.map((l) => html`<option value=${l.name} ?selected=${l.name === this.selected}>${l.name}</option>`)}
-          </select>
-        </label>
-        <label>Filter <input type="search" id="logs-filter" .value=${this.text}
-          @input=${(e) => { this.text = e.target.value; }}></label>
-        <label><input type="checkbox" id="logs-follow" .checked=${this.following}
-          @change=${(e) => { this.following = e.target.checked; }}>Scroll Log Output</label>
-        <a id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text&limit=10000`}
-          download=${`${this.selected}.log`}>Download</a>
-        <span class="muted" id="logs-count">${lines.length} of ${this.lines.length} lines</span>
-        <span class="error-text">${this.problem}</span>
-      </div>
-      <div class="muted">${log ? log.description : ""}</div>
-      <pre class="log mono" id="logs-text">${lines.length ? lines.map((l) => l.text).join("\n") : "(no lines)"}</pre>`;
+      <gds-table id="logs-text" name="logs" latest="last" .columns=${COLUMNS} .rows=${this.lines} .version=${this.version}
+        .controls=${html`
+          <label>Available Logs
+            <select id="logs-select" @change=${(e) => this.choose(e.target.value)}>
+              ${this.logs.map((l) => html`<option value=${l.name} ?selected=${l.name === this.selected}>${l.name}</option>`)}
+            </select>
+          </label>
+          <a class="action secondary" id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text&limit=10000`}
+            download=${`${this.selected}.log`} title=${log ? log.description : ""}>Download</a>
+          <span class="error-text">${this.problem}</span>`}></gds-table>`;
   }
 }
 customElements.define("logs-tab", LogsTab);
