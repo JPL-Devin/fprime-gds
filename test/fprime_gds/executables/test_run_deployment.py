@@ -1,4 +1,5 @@
 import platform
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,14 @@ class TestRunDeployment(unittest.TestCase):
             self.create_fake_deployment_structure(temporary_directory)
             with mock.patch("sys.argv", ["main", "-g", "html", "-d", str(Path(temporary_directory) / platform.system() / "Test")]):
                 run_deployment.parse_args()
+
+    def test_helper_processes_ignore_packages_in_current_directory(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            shadow = Path(temporary_directory) / "fprime_gds"
+            shadow.mkdir()
+            (shadow / "__init__.py").write_text("raise ImportError('imported from the current directory')")
+            command = run_deployment.BASE_MODULE_ARGUMENTS + ["fprime_gds.executables.tcpserver", "--help"]
+            subprocess.run(command, cwd=temporary_directory, check=True, capture_output=True)
 
     def test_launch_app_runs_from_app_directory(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

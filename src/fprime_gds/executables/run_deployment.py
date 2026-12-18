@@ -8,7 +8,9 @@ import sys
 import copy
 import functools
 import webbrowser
+from pathlib import Path
 
+import fprime_gds.flask
 from fprime_gds.executables.cli import (
     BinaryDeployment,
     ConfigDrivenParser,
@@ -21,10 +23,21 @@ from fprime_gds.executables.cli import (
 )
 from fprime_gds.common.communication.adapters.ip import IpAdapter
 from fprime_gds.common.communication.adapters.tcp_fast import TcpFastServerAdapter
-from fprime_gds.executables.utils import AppWrapperException, run_wrapped_application
+from fprime_gds.executables.utils import (
+    NO_CWD_IMPORTS,
+    AppWrapperException,
+    run_wrapped_application,
+)
 from fprime_gds.plugin.system import Plugins
 
-BASE_MODULE_ARGUMENTS = [sys.executable, "-u", "-m"]
+# Equivalent of "python -u -m <module>" without the current directory on the import path
+BASE_MODULE_ARGUMENTS = [
+    sys.executable,
+    "-u",
+    "-c",
+    NO_CWD_IMPORTS
+    + "import runpy\nrunpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)",
+]
 
 
 def app_connection(parsed_args):
@@ -128,7 +141,8 @@ def launch_html(parsed_args):
     flask_env = os.environ.copy()
     flask_env.update(
         {
-            "FLASK_APP": "fprime_gds.flask.app",
+            # A file path, as flask puts the current directory on the import path for a module name
+            "FLASK_APP": str(Path(fprime_gds.flask.__file__).with_name("app.py")),
             "STANDARD_PIPELINE_ARGUMENTS": "|".join(reproduced_arguments),
             "SERVE_LOGS": "YES",
         }
