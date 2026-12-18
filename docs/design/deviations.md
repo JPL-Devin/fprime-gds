@@ -25,6 +25,9 @@ database), and the data decoded from the bytes received (events, channels, files
   was received of each record kind and lists the decode problems with their reason ([web-page.md](../web-page.md)).
 - Not built: the Dashboard tab, the polling and buffer settings of the Advanced tab (nothing is polled;
   [web-page.md](../web-page.md)), `fprime-comm-bridge`, the
+- The Dashboard tab reads a new definition format, JSON that names widgets ([dashboard.md](../dashboard.md));
+  the XML dashboards of `fprime-gds` are not read.
+- Not built: the polling and buffer settings of the Advanced tab, `fprime-comm-bridge`, the
   `udp-fast` adapter, `--communication-selection none`.
 
 **Stricter than the Python tools**
@@ -85,6 +88,7 @@ database), and the data decoded from the bytes received (events, channels, files
 | 16 | Start order (4.4) includes child applications; read-only mode; the `panic = "abort"` warning | Not built | Not in this slice |
 | 17 | Record API filters "plus field filters" (4.7) | `filter=<field>:<op>:<value>` (ops `eq ne lt le gt ge contains`), also `before_seq`, `from`, `to` | The design gives no syntax |
 | 18 | Stream messages not specified | `{"type":"record","record":{..}}`, and `{"type":"lagged","last_seq":".."}` before closing a slow client | API-6 needs the last `seq` to be sent |
+| 19 | `gds.widgets.register({id, title, element})` offers a widget to the Dashboard (4.8) | A widget type `name` is the custom element `gds-widget-name`; the Dashboard makes it from the definition file and gives it `gds` and `options` ([dashboard.md](../dashboard.md)) | The registry of the browser is the registry: no shell change, no load order between modules, and a type that is absent is detected the same way |
 
 ## Dependencies outside section 5
 

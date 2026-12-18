@@ -32,6 +32,35 @@ export function entries(type, prefix) {
   return walk(type, prefix).sort();
 }
 
+// The number a sample holds for an entry of its channel; null when it holds none.
+function number(record, entry) {
+  const keys = entry.slice(record.body.name.length + 1);
+  const value = keys ? keys.split(".").reduce((v, k) => (v === null || v === undefined ? v : v[k]), record.body.value)
+    : record.body.value;
+  const y = typeof value === "string" ? Number(value) : value;
+  return typeof y !== "number" || Number.isNaN(y) ? null : y;
+}
+
+const flightMillis = (record) => record.flight_time.seconds * 1000 + record.flight_time.microseconds / 1000;
+
+function lineChart(canvas, label, data) {
+  const clock = (ms) => new Date(ms).toLocaleTimeString();
+  return new globalThis.Chart(canvas, {
+    type: "line",
+    data: { datasets: [{ label, data, backgroundColor: "rgba(54, 162, 235, 0.5)", borderColor: "rgb(54, 162, 235)" }] },
+    options: {
+      animation: false,
+      parsing: false,
+      maintainAspectRatio: false,
+      interaction: { intersect: false },
+      scales: {
+        x: { type: "linear", ticks: { callback: clock, autoSkip: true, maxRotation: 0, maxTicksLimit: 8 } },
+        y: { title: { display: true, text: "Value" } },
+      },
+    },
+  });
+}
+
 class ChartsTab extends LitElement {
   static properties = { charts: { state: true }, help: { state: true }, locked: { state: true }, unknown: { state: true }, uncharted: { state: true } };
 
@@ -81,13 +110,9 @@ class ChartsTab extends LitElement {
     if (!paths || !record.flight_time) return;
     for (const chart of this.charts) {
       if (!paths.includes(chart.selected)) continue;
-      const keys = chart.selected.slice(record.body.name.length + 1);
-      const value = keys ? keys.split(".").reduce((v, k) => (v === null || v === undefined ? v : v[k]), record.body.value)
-        : record.body.value;
-      const y = typeof value === "string" ? Number(value) : value;
-      if (typeof y !== "number" || Number.isNaN(y)) continue;
-      const flight = record.flight_time.seconds * 1000 + record.flight_time.microseconds / 1000;
-      const x = chart.mode === "ert" ? Date.parse(record.ground_time) : flight;
+      const y = number(record, chart.selected);
+      if (y === null) continue;
+      const x = chart.mode === "ert" ? Date.parse(record.ground_time) : flightMillis(record);
       this.data.get(chart.id).push({ x, y });
       this.show(chart);
     }
@@ -257,14 +282,29 @@ class ChartsTab extends LitElement {
     this.charts = this.charts.filter((c) => c !== chart);
   }
 
+  download(blob, name) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
   // The file of the Python GDS page: the channel of each chart, one per line.
   save() {
     const text = this.charts.map((c) => c.selected).filter(Boolean).join("\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    link.download = "current-charts.txt";
-    link.click();
-    URL.revokeObjectURL(link.href);
+    this.download(new Blob([text], { type: "text/plain" }), "current-charts.txt");
+  }
+
+  // The samples the chart holds, one per line: the time of its axis (UTC) and the value.
+  exportData(chart) {
+    const lines = this.data.get(chart.id).map((point) => `${new Date(point.x).toISOString()},${point.y}`);
+    this.download(new Blob([["time,value", ...lines, ""].join("\n")], { type: "text/csv" }), `${chart.selected}.csv`);
+  }
+
+  // The picture of the chart as it is shown.
+  exportImage(chart) {
+    this.drawn.get(chart.id).canvas.toBlob((blob) => this.download(blob, `${chart.selected}.png`));
   }
 
   async load(event) {
@@ -291,25 +331,7 @@ class ChartsTab extends LitElement {
       Object.assign(canvas.parentElement.style, { height: "16rem", position: "relative", resize: "both", overflow: "hidden" });
       const data = this.data.get(chart.id) || [];
       this.data.set(chart.id, data);
-      const clock = (ms) => new Date(ms).toLocaleTimeString();
-      this.drawn.set(chart.id, new globalThis.Chart(canvas, {
-        type: "line",
-        data: {
-          datasets: [{
-            label: chart.selected, data, backgroundColor: "rgba(54, 162, 235, 0.5)", borderColor: "rgb(54, 162, 235)",
-          }],
-        },
-        options: {
-          animation: false,
-          parsing: false,
-          maintainAspectRatio: false,
-          interaction: { intersect: false },
-          scales: {
-            x: { type: "linear", ticks: { callback: clock, autoSkip: true, maxRotation: 0, maxTicksLimit: 8 } },
-            y: { title: { display: true, text: "Value" } },
-          },
-        },
-      }));
+      this.drawn.set(chart.id, lineChart(canvas, chart.selected, data));
       canvas.addEventListener("wheel", (event) => this.wheel(this.charts.find((c) => c.id === chart.id), event), { passive: false });
       canvas.addEventListener("pointerdown", (event) => this.press(this.charts.find((c) => c.id === chart.id), event));
       canvas.dataset.points = "0";
@@ -412,6 +434,10 @@ class ChartsTab extends LitElement {
             <button class="chart-pause" ?disabled=${!chart.selected}
               @click=${() => this.pause(chart)}>${chart.paused ? "Resume" : "Pause"}</button>
             <button class="chart-reset" ?disabled=${!chart.selected} @click=${() => this.reset(chart)}>Reset Zoom</button>
+            <button class="chart-export-data" ?disabled=${!chart.selected} title="Save the samples of the chart as CSV"
+              @click=${() => this.exportData(chart)}>Export Data</button>
+            <button class="chart-export-image" ?disabled=${!chart.selected} title="Save the picture of the chart as PNG"
+              @click=${() => this.exportImage(chart)}>Export Image</button>
           </div>
           ${chart.selected ? html`<div class="chart-area"><canvas data-chart=${chart.id}></canvas></div>` : ""}
           </div>
@@ -420,5 +446,54 @@ class ChartsTab extends LitElement {
 }
 
 customElements.define("charts-tab", ChartsTab);
+
+// The widget type `chart` of the Dashboard tab (docs/dashboard.md): {"type": "chart", "channel": "name",
+// "title": "...", "window": 60}. One entry of the Charts tab, plotted from the moment the widget is shown
+// over the last `window` seconds.
+class ChartWidget extends HTMLElement {
+  connectedCallback() {
+    const { channel, title, window } = this.options;
+    const channels = this.gds.dictionary.telemetryChannels || [];
+    const owner = channels.find((c) => entries(this.gds.types.resolve(c.type), c.name).includes(channel));
+    if (!owner) {
+      const problem = document.createElement("div");
+      problem.className = "widget-problem";
+      problem.textContent = `No such numeric channel in the dictionary: ${JSON.stringify(channel)}`;
+      this.replaceChildren(problem);
+      return;
+    }
+    const heading = document.createElement("div");
+    heading.className = "widget-title";
+    heading.textContent = typeof title === "string" && title ? title : channel;
+    const area = document.createElement("div");
+    area.className = "widget-chart";
+    const canvas = area.appendChild(document.createElement("canvas"));
+    this.replaceChildren(heading, area);
+    const span = (typeof window === "number" && window > 0 ? window : SHOWN / 1000) * 1000;
+    const data = [];
+    this.chart = lineChart(canvas, channel, data);
+    const draw = () => {
+      const now = Date.now();
+      const kept = data.findIndex((point) => point.x >= now - span);
+      data.splice(0, kept < 0 ? data.length : kept);
+      Object.assign(this.chart.options.scales.x, { min: now - span, max: now });
+      this.chart.update("none");
+      canvas.dataset.points = String(data.length);
+    };
+    this.stop = this.gds.records.subscribe({ kinds: [KIND] }, (record) => {
+      const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
+      if (y !== null) data.push({ x: flightMillis(record), y });
+    });
+    this.timer = setInterval(draw, 1000);
+    draw();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this.timer);
+    if (this.stop) this.stop();
+    if (this.chart) this.chart.destroy();
+  }
+}
+customElements.define("gds-widget-chart", ChartWidget);
 
 export default { id: "charts", title: "Charts", element: "charts-tab" };

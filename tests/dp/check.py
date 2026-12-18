@@ -227,18 +227,29 @@ def check_server():
         assert status == 422 and json.loads(body)["error"]["code"] == "decode_failed", body
         assert get(f"/api/v1/data-products/{bad['hash']}")["error"]["message"]
         assert get("/api/v1/data-products/0000", raw=True)[0] == 404
-        step("export holds the values of the fprime-dp JSON (also without decompression); a product that does not decode gives its error")
+        # The file itself: the bytes that were indexed, also of a product that does not decode.
+        for product, content in ((whole, open(os.path.join(DATA, "DpDemoUncompressed.fdp"), "rb").read()), (bad["hash"], bytes(damaged))):
+            status, body, headers = get(f"/api/v1/data-products/{product}/raw", raw=True)
+            assert status == 200 and body == content, (product, status, len(body))
+            assert headers["content-type"] == "application/octet-stream", headers
+            assert headers["content-disposition"].startswith("attachment; filename="), headers
+        assert get("/api/v1/data-products/0000/raw", raw=True)[0] == 404
+        step("export holds the values of the fprime-dp JSON (also without decompression); a product that does not decode gives its error; "
+             "raw gives the bytes of the file")
 
         os.remove(os.path.join(watched, "compressed.fdp"))
         wait_for("the removed product to be missing", lambda: products()[packed]["missing"])
         status, body, _ = get(f"/api/v1/data-products/{packed}/export", raw=True)
         assert status == 404 and json.loads(body)["error"]["code"] == "missing", body
         assert get(f"/api/v1/data-products/{packed}")["error"]["code"] == "missing"
+        status, body, _ = get(f"/api/v1/data-products/{packed}/raw", raw=True)
+        assert status == 404 and json.loads(body)["error"]["code"] == "missing", body
         # Changed behind the index: the entry no longer names this content, so it is not read.
         os.remove(os.path.join(watched, "copy", "same.fdp"))
         with open(os.path.join(watched, "Dp_00002576_00000010_00000020.fdp"), "ab") as handle:
             handle.write(b"x")
         assert get(f"/api/v1/data-products/{whole}/export", raw=True)[0] == 404
+        assert get(f"/api/v1/data-products/{whole}/raw", raw=True)[0] == 404
         wait_for("the changed file to be indexed again", lambda: products()[whole]["missing"] and len(products()) == 5)
         step("a removed product and a changed file are listed as missing and are not read")
     finally:

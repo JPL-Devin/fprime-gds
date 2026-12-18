@@ -1,8 +1,9 @@
-// The Data Products tab: the indexed products with their header fields, the decoded
-// records of the selected one, and its JSON export (DP-2..5).
+// The Data Products tab: the indexed products with their header fields, the decoded header
+// and records of the selected one, and its file and JSON export to save (DP-2..5).
 import { LitElement, html, css, nothing } from "./lit-core.min.js";
 
 const KIND = "fprime.data_product";
+const SHOWN = 500; // records drawn at once; the others are reached with the filter or `Show all`
 const COLUMNS = [
   ["container", "Container"],
   ["container_id", "Id"],
@@ -46,22 +47,27 @@ class DataProductsTab extends LitElement {
     selected: { state: true },
     detail: { state: true },
     failure: { state: true },
+    recordFilter: { state: true },
+    all: { state: true },
   };
 
+  // Colours are the variables of the page shell (they reach into the shadow tree), with a fallback each.
   static styles = css`
     :host { display: block; font: 13px/1.4 system-ui, sans-serif; }
     table { border-collapse: collapse; width: 100%; }
-    th, td { border: 1px solid #c8ccd0; padding: 2px 6px; text-align: left; vertical-align: top; }
-    th { background: #eef0f2; }
-    th input { width: 100%; box-sizing: border-box; font: inherit; }
-    tbody tr { cursor: pointer; }
-    tr[aria-selected="true"] { background: #dbe7f5; }
-    .bad { color: #a40000; }
+    th, td { border: 1px solid var(--border, #c8ccd0); padding: 2px 6px; text-align: left; vertical-align: top; }
+    th { background: var(--surface-muted, rgba(128, 128, 128, 0.15)); }
+    input { font: inherit; color: inherit; background: var(--surface, transparent); border: 1px solid var(--border, #c8ccd0); }
+    th input { width: 100%; box-sizing: border-box; }
+    .products tbody tr { cursor: pointer; }
+    tr[aria-selected="true"] { background: var(--selected, rgba(13, 110, 253, 0.15)); }
+    .bad { color: var(--danger, #c92a2a); }
     .panel { margin-top: 12px; }
     h2 { font-size: 14px; margin: 12px 0 4px; }
-    .tree td:first-child { white-space: pre; font-family: ui-monospace, monospace; }
-    .tree td { font-family: ui-monospace, monospace; }
-    a.export { margin-left: 12px; }
+    .tree td, .records td { font-family: ui-monospace, monospace; }
+    .tree td:first-child, .records td.value { white-space: pre-wrap; }
+    .records td.number { text-align: right; width: 1%; white-space: nowrap; }
+    a { margin-left: 12px; color: var(--accent, #0d6efd); }
   `;
 
   constructor() {
@@ -71,6 +77,8 @@ class DataProductsTab extends LitElement {
     this.selected = null;
     this.detail = null;
     this.failure = null;
+    this.recordFilter = "";
+    this.all = false;
   }
 
   connectedCallback() {
@@ -88,6 +96,7 @@ class DataProductsTab extends LitElement {
   }
 
   async select(hash) {
+    if (this.selected !== hash) Object.assign(this, { recordFilter: "", all: false });
     this.selected = hash;
     this.detail = null;
     this.failure = null;
@@ -131,21 +140,45 @@ class DataProductsTab extends LitElement {
     if (this.failure) return html`<div class="panel bad">${this.failure}</div>`;
     if (!this.detail) return html`<div class="panel">Decoding...</div>`;
     const { product, decoded, error } = this.detail;
-    const tree = (value) => html`<table class="tree"><tbody>${rows(value, null, -1, []).map(([depth, label, text]) =>
-      html`<tr><td>${"  ".repeat(depth)}${label}</td><td>${text}</td></tr>`)}</tbody></table>`;
+    const lines = (value) => rows(value, null, -1, []);
+    const address = `/api/v1/data-products/${encodeURIComponent(product.hash)}`;
     return html`
       <div class="panel">
         <h2>${product.name}
-          ${decoded ? html`<a class="export" download href="/api/v1/data-products/${encodeURIComponent(product.hash)}/export">Export JSON</a>` : nothing}
+          ${product.missing ? nothing : html`<a class="raw" download href="${address}/raw">Download file</a>`}
+          ${decoded ? html`<a class="export" download href="${address}/export">Export JSON</a>` : nothing}
         </h2>
         ${product.error ? html`<p class="bad">Validation: ${product.error}</p>` : nothing}
         ${error ? html`<p class="bad">${error.code === "missing" ? "Missing" : "Not decoded"}: ${error.message}</p>` : nothing}
         ${decoded ? html`
-          <h2>Header</h2>${tree(decoded.Header)}
-          <h2>Records (${decoded.Records.length})</h2>
-          ${decoded.Records.map((record, index) => html`
-            <h2>${index}: ${record.Record.record_name} (${record.Record.record_id})</h2>${tree(record.Data)}`)}` : nothing}
+          <h2>Header</h2>
+          <table class="tree"><tbody>${lines(decoded.Header).map(([depth, label, text]) =>
+            html`<tr><td>${"  ".repeat(depth)}${label}</td><td>${text}</td></tr>`)}</tbody></table>
+          ${this.renderRecords(decoded.Records, lines)}` : nothing}
       </div>`;
+  }
+
+  // One row per record: its place in the product, its name and identifier, and its value (a structure
+  // or an array one member per line).
+  renderRecords(records, lines) {
+    const wanted = this.recordFilter.toLowerCase();
+    const listed = records.map((record, index) => ({
+      index, name: record.Record.record_name, id: record.Record.record_id,
+      value: lines(record.Data).map(([depth, label, text]) => `${"  ".repeat(depth)}${label}${label && text ? ": " : ""}${text}`).join("\n"),
+    })).filter((r) => `${r.name}\n${r.id}\n${r.value}`.toLowerCase().includes(wanted));
+    const shown = this.all ? listed : listed.slice(0, SHOWN);
+    return html`
+      <h2>Records (${records.length})
+        <input class="record-filter" aria-label="Filter records" placeholder="filter records" .value=${this.recordFilter}
+          @input=${(event) => { this.recordFilter = event.target.value; }}>
+      </h2>
+      <table class="records">
+        <thead><tr><th>#</th><th>Record</th><th>Id</th><th>Value</th></tr></thead>
+        <tbody>${shown.map((r) => html`<tr>
+          <td class="number">${r.index}</td><td>${r.name}</td><td class="number">${r.id}</td><td class="value">${r.value}</td></tr>`)}</tbody>
+      </table>
+      ${shown.length < listed.length ? html`<p>${shown.length} of ${listed.length} records shown.
+        <button class="all" @click=${() => { this.all = true; }}>Show all</button></p>` : nothing}`;
   }
 }
 customElements.define("data-products-tab", DataProductsTab);
