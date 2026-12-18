@@ -1,4 +1,4 @@
-"""pytest plugin: the `fprime_test_api` fixture over a running `fgds`.
+"""pytest plugin: the `fgds_api` fixture over a running `fgds`, also named `fprime_test_api`.
 
 Options: `--fgds-url` (default `http://127.0.0.1:5000`, or `$FGDS_URL`),
 `--fgds-logs` (directory of the test log) and `--dictionary` (path reported
@@ -64,7 +64,7 @@ def pytest_addoption(parser):
 
 
 @pytest.fixture(scope="session")
-def fprime_test_api_session(request):
+def fgds_api_session(request):
     option = request.config.getoption
     api = TestApi(option("--fgds-url"), logpath=option("--fgds-logs"), dictionary_path=option("--dictionary", None),
                   deployment_config=option("--deployment-config", None))
@@ -76,6 +76,18 @@ def fprime_test_api_session(request):
 
 
 @pytest.fixture(scope="function")
-def fprime_test_api(fprime_test_api_session, request):
-    fprime_test_api_session.start_test_case(request.node.name, next(SEQUENCE_COUNTER))
-    return fprime_test_api_session
+def fgds_api(fgds_api_session, request):
+    """The `TestApi` of the session, its histories cleared for this test."""
+    fgds_api_session.start_test_case(request.node.name, next(SEQUENCE_COUNTER))
+    return fgds_api_session
+
+
+@pytest.fixture(scope="session")
+def fprime_test_api_session(fgds_api_session):
+    return fgds_api_session
+
+
+@pytest.fixture(scope="function")
+def fprime_test_api(fgds_api):
+    """`fgds_api` under the name of the fixture of the Python GDS."""
+    return fgds_api

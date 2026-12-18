@@ -268,7 +268,7 @@ async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<J
     files.sort();
     let files: Vec<_> = files.iter().map(|(name, size)| json!({"name": name, "size": size})).collect();
     let transfers: Vec<_> = shared.state().downlinks.iter().map(Transfer::to_json).collect();
-    Ok(Json(json!({"transfers": transfers, "files": files})))
+    Ok(Json(json!({"directory": directory.display().to_string(), "transfers": transfers, "files": files})))
 }
 
 /// A downlinked file, as an attachment the browser does not interpret (UI-6).

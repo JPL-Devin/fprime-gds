@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, TextIO, Union
 
 from . import predicates
 from .client import Client, Lagged
@@ -23,19 +24,30 @@ from .data import KINDS, ChData, CmdData, EventData, EventSeverity, Time
 
 __test__ = False
 
+Path = Union[str, "os.PathLike[str]"]
+Predicate = Callable[[Any], bool]
+# Where a search starts: an index, a flight time, a predicate marking the first item, `TestApi.NOW`, or everything.
+Start = Union[int, Time, Predicate, str, None]
+
 
 class History:
     """Items of one type received by this client, ordered by flight time.
 
     Items with equal times keep their order of arrival. `arrivals` keeps every
-    item in order of arrival, for searches that wait for new items.
+    item in order of arrival, for searches that wait for new items. With
+    `filter_pred`, only the items satisfying it are kept.
     """
 
-    def __init__(self, changed, by_time=True):
-        self.changed, self.by_time = changed, by_time
-        self.items, self.keys, self.arrivals = [], [], []
+    def __init__(self, changed: threading.Condition, by_time: bool = True, filter_pred: Optional[Predicate] = None) -> None:
+        self.changed, self.by_time, self.filter_pred = changed, by_time, filter_pred
+        self.items: List[Any] = []
+        self.keys: List[Any] = []
+        self.arrivals: List[Any] = []
+        self._retrieved = 0
 
-    def add(self, item):
+    def add(self, item: Any) -> None:
+        if self.filter_pred is not None and not self.filter_pred(item):
+            return
         with self.changed:
             if self.by_time:
                 at = bisect.bisect_right(self.keys, item.get_time()._key())
@@ -46,95 +58,163 @@ class History:
             self.arrivals.append(item)
             self.changed.notify_all()
 
-    def size(self):
+    def size(self) -> int:
         with self.changed:
             return len(self.items)
 
-    def retrieve(self, start=None):
-        """Items from `start` on: an index, a predicate marking the first item, or all."""
+    __len__ = size
+
+    def __getitem__(self, index: Any) -> Any:
         with self.changed:
+            return self.items[index]
+
+    def retrieve(self, start: Start = None) -> List[Any]:
+        """Items from `start` on: an index, a flight time, a predicate marking the first item, or all."""
+        with self.changed:
+            self._retrieved = len(self.arrivals)
             return self._from(start)
+
+    def retrieve_new(self) -> List[Any]:
+        """Items that arrived since the last `retrieve` or `retrieve_new`, in order of arrival."""
+        with self.changed:
+            new = self.arrivals[self._retrieved:]
+            self._retrieved = len(self.arrivals)
+            return new
 
     def _from(self, start):
         if start is None:
             return list(self.items)
-        if predicates.is_predicate(start):
+        if isinstance(start, Time) or predicates.is_predicate(start):
+            reached = start if predicates.is_predicate(start) else lambda item: item.get_time() >= start
             for index, item in enumerate(self.items):
-                if start(item):
+                if reached(item):
                     return self.items[index:]
             return []
         return self.items[start:]
 
-    def clear(self, start=None):
-        """Forget everything, or everything before the first item satisfying `start`."""
+    def clear(self, start: Start = None) -> None:
+        """Forget everything, or everything before `start` (as for `retrieve`)."""
         with self.changed:
             kept = [] if start is None else self._from(start)
             self.items = kept
             self.keys = [item.get_time()._key() for item in kept] if self.by_time else []
             self.arrivals = list(kept)
+            self._retrieved = len(kept)
 
 
 class Dictionaries:
     """Names and identifiers of the dictionary the server loaded."""
 
-    def __init__(self, client, dictionary_path=None):
-        self._client, self._path = client, dictionary_path
+    def __init__(self, client: Client, dictionary_path: Optional[Path] = None) -> None:
+        self._path = dictionary_path
         self.command_name = {d["name"]: d for d in client.definitions("commands")}
         self.command_id = {d["opcode"]: d for d in self.command_name.values()}
         self.event_name = {d["name"]: d for d in client.definitions("events")}
         self.event_id = {d["id"]: d for d in self.event_name.values()}
         self.channel_name = {d["name"]: d for d in client.definitions("channels")}
         self.channel_id = {d["id"]: d for d in self.channel_name.values()}
+        self._dictionary = client.dictionary()
+        self._definitions = {d["qualifiedName"]: d for d in self._dictionary.get("typeDefinitions", [])}
+        self._types: Dict[Any, Any] = {("fprime.channel", d["id"]): d["type"] for d in self._dictionary.get("telemetryChannels", [])}
+        self._types.update({("fprime.event", d["id"]): {p["name"]: p["type"] for p in d["formalParams"]}
+                            for d in self._dictionary.get("events", [])})
+
+    def exact(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """The record with its 64-bit integers as `int`: the API gives them as text, for pages that hold numbers as doubles."""
+        types, body = self._types.get((record["kind"], record["id"])), record.get("body") or {}
+        if record["kind"] == "fprime.channel" and types:
+            body["value"] = self._exact(types, body.get("value"))
+        elif types and isinstance(body.get("args"), dict):
+            body["args"] = {name: self._exact(types[name], value) if name in types else value for name, value in body["args"].items()}
+        return record
+
+    def _exact(self, kind: Dict[str, Any], value: Any) -> Any:
+        if kind["kind"] == "integer":
+            return int(value) if isinstance(value, str) else value
+        definition = self._definitions.get(kind["name"], {}) if kind["kind"] == "qualifiedIdentifier" else {}
+        if definition.get("kind") == "alias":
+            return self._exact(definition["type"], value)
+        if definition.get("kind") == "array" and isinstance(value, list):
+            return [self._exact(definition["elementType"], item) for item in value]
+        if definition.get("kind") == "struct" and isinstance(value, dict):
+            members = definition["members"]
+            return {name: item if name not in members
+                    else [self._exact(members[name]["type"], one) for one in item] if "size" in members[name]
+                    else self._exact(members[name]["type"], item)
+                    for name, item in value.items()}
+        return value
 
     @property
     def dictionary_path(self):
         """A file holding the dictionary: the given path, or a copy fetched from the server."""
         if self._path is None:
             with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="fgds-dictionary-", delete=False) as out:
-                json.dump(self._client.dictionary(), out)
+                json.dump(self._dictionary, out)
                 self._path = out.name
         return self._path
+
+
+class Pipeline:
+    """What test files read from `fprime_test_api.pipeline` of the Python GDS."""
+
+    def __init__(self, api):
+        self._api = api
+
+    @property
+    def dictionaries(self) -> Dictionaries:
+        return self._api.dictionaries
+
+    @property
+    def down_store(self) -> str:
+        """Directory the GDS writes downlinked files to: a path on the machine of the GDS."""
+        return self._api.client.get("files/downlink")["directory"]
 
 
 class TestApi:
     """Send commands, await and assert events and telemetry against a running `fgds`."""
 
+    __test__ = False  # not a pytest test class
     NOW = "NOW"
 
-    def __init__(self, client=None, logpath=None, dictionary_path=None, deployment_config=None):
+    # Set by `setup()`.
+    _dictionaries: Dictionaries
+    _last_seq: int
+    _case_seq: int
+
+    def __init__(self, client: Union[Client, str, None] = None, logpath: Optional[Path] = None, dictionary_path: Optional[Path] = None, deployment_config: Optional[Path] = None) -> None:
         self.deployment_config = deployment_config
-        self._sequence_tempdirs = []
+        self._sequence_tempdirs: List[str] = []
         self.client = client if isinstance(client, Client) else Client(client) if client else Client()
         self.logpath, self._dictionary_path = logpath, dictionary_path
-        self._log_file = None
+        self._log_file: Optional[TextIO] = None
         self._changed = threading.Condition()
         self.event_history = History(self._changed)
         self.telemetry_history = History(self._changed)
         self.command_history = History(self._changed, by_time=False)
-        self._histories = {EventData: self.event_history, ChData: self.telemetry_history, CmdData: self.command_history}
+        self._histories = {EventData: [self.event_history], ChData: [self.telemetry_history], CmdData: [self.command_history]}
+        self.event_log_filter = self.get_event_pred()
+        self.pipeline = Pipeline(self)
         self.latest_time = Time()
-        self._dictionaries = None
         self._stop = threading.Event()
-        self._reader = None
+        self._reader: Optional[threading.Thread] = None
         self._reader_error = None
-        self._last_seq = None
         self._stream = None
 
     # Life cycle.
 
-    def setup(self):
+    def setup(self) -> "TestApi":
         if self.logpath is not None:
             os.makedirs(self.logpath, exist_ok=True)
             name = datetime.datetime.now().strftime("test-%Y%m%d-%H%M%S-%f.log")
             self._log_file = open(os.path.join(self.logpath, name), "w", encoding="utf-8")
         self._dictionaries = Dictionaries(self.client, self._dictionary_path)
-        self._last_seq = self.client.cursor()
+        self._last_seq = self._case_seq = self.client.cursor()
         self.__log(f"Connected to {self.client.api}; reading records after {self._last_seq}")
         self._reader = threading.Thread(target=self._read, name="fgds-records", daemon=True)
         self._reader.start()
         return self
 
-    def teardown(self):
+    def teardown(self) -> None:
         for directory in self._sequence_tempdirs:
             shutil.rmtree(directory, ignore_errors=True)
         self._sequence_tempdirs = []
@@ -163,9 +243,10 @@ class TestApi:
                     if seq <= self._last_seq:
                         continue
                     self._last_seq = seq
-                    item = KINDS[record["kind"]](record)
-                    self._histories[type(item)].add(item)
-                    if isinstance(item, EventData):
+                    item = KINDS[record["kind"]](self._dictionaries.exact(record))
+                    for history in list(self._histories[type(item)]):
+                        history.add(item)
+                    if isinstance(item, EventData) and self.event_log_filter(item):
                         self.__log(f"Received EVR: {item.get_str(verbose=True)}", sender="GDS")
             except Lagged:
                 continue
@@ -195,17 +276,18 @@ class TestApi:
             except ValueError:
                 pass
 
-    def log(self, msg, color=None):
+    def log(self, msg: Any, color: Any = None) -> None:
         self.__log(str(msg), sender="API user")
 
-    def start_test_case(self, case_name, case_id):
+    def start_test_case(self, case_name: str, case_id: Any) -> None:
         self.__log(f"[STARTING CASE] {case_name} ({case_id})")
+        self._case_seq = self.client.cursor()
         self.get_latest_time()
         self.clear_histories()
 
     # Assertions.
 
-    def test_assert(self, value, msg="", expect=False):
+    def test_assert(self, value: Any, msg: Any = "", expect: bool = False) -> bool:
         kind = "User expectation" if expect else "User assertion"
         text = f"{kind} {'succeeded' if value else 'failed'}: {msg}"
         self.__log(text)
@@ -213,7 +295,7 @@ class TestApi:
             assert value, text
         return value
 
-    def predicate_assert(self, predicate, value, msg="", expect=False):
+    def predicate_assert(self, predicate: Predicate, value: Any, msg: Any = "", expect: bool = False) -> bool:
         return self.__assert_pred("User", predicate, value, msg, expect)
 
     def __assert_pred(self, name, predicate, value, msg="", expect=False):
@@ -228,39 +310,68 @@ class TestApi:
     # Histories.
 
     @property
-    def dictionaries(self):
+    def dictionaries(self) -> Dictionaries:
         return self._dictionaries
 
-    def get_latest_time(self):
+    def get_latest_time(self) -> Time:
         for history in (self.event_history, self.telemetry_history):
             items = history.retrieve()
             if items:
                 self.latest_time = max(self.latest_time, items[-1].get_time())
         return self.latest_time
 
-    def clear_histories(self, time_stamp=None):
+    def clear_histories(self, time_stamp: Optional[Time] = None) -> None:
         """Forget what this client received; nothing is deleted on the server (SCR-4)."""
-        start = None
-        if time_stamp is not None:
-            reached = predicates.greater_than_or_equal_to(time_stamp)
-            start = lambda item: reached(item.get_time())  # noqa: E731
-        self.event_history.clear(start)
-        self.telemetry_history.clear(start)
+        self.event_history.clear(time_stamp)
+        self.telemetry_history.clear(time_stamp)
         self.command_history.clear()
         self.__log("Clearing Test Histories" + (f" after {time_stamp}" if time_stamp is not None else ""))
 
-    def get_command_test_history(self):
+    def get_command_test_history(self) -> History:
         return self.command_history
 
-    def get_telemetry_test_history(self):
+    def get_telemetry_test_history(self) -> History:
         return self.telemetry_history
 
-    def get_event_test_history(self):
+    def get_event_test_history(self) -> History:
         return self.event_history
+
+    def get_telemetry_subhistory(self, telemetry_filter: Optional[Predicate] = None, fsw_order: bool = True) -> History:
+        """A history of the telemetry updates received from now on that satisfy the filter.
+
+        It can be given as `history` to the await and assert operations.
+        """
+        return self.__subhistory(ChData, telemetry_filter, fsw_order)
+
+    def remove_telemetry_subhistory(self, subhist: History) -> bool:
+        """Stop filling the subhistory; whether it was one of this API."""
+        return self.__remove_subhistory(ChData, subhist)
+
+    def get_event_subhistory(self, event_filter: Optional[Predicate] = None, fsw_order: bool = True) -> History:
+        """A history of the events received from now on that satisfy the filter."""
+        return self.__subhistory(EventData, event_filter, fsw_order)
+
+    def remove_event_subhistory(self, subhist: History) -> bool:
+        return self.__remove_subhistory(EventData, subhist)
+
+    def __subhistory(self, kind, filter_pred, fsw_order):
+        history = History(self._changed, by_time=fsw_order, filter_pred=filter_pred)
+        self._histories[kind].append(history)
+        return history
+
+    def __remove_subhistory(self, kind, subhist):
+        if subhist in self._histories[kind][1:]:
+            self._histories[kind].remove(subhist)
+            return True
+        return False
+
+    def set_event_log_filter(self, event: Any = None, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None) -> None:
+        """Write only the events matching this specification to the test log; no argument writes all."""
+        self.event_log_filter = self.get_event_pred(event, args, severity, time_pred)
 
     # Commands.
 
-    def translate_command_name(self, command):
+    def translate_command_name(self, command: Union[str, int]) -> int:
         """Opcode of a command given by name or opcode; `KeyError` when unknown."""
         if isinstance(command, str):
             if command in self._dictionaries.command_name:
@@ -270,7 +381,7 @@ class TestApi:
             return command
         raise KeyError(f"The command id, {command}, wasn't in the dictionary")
 
-    def send_command(self, command, args=None, dry_run=False):
+    def send_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, dry_run: bool = False) -> Dict[str, Any]:
         """Send a command. With `dry_run` it is only validated and encoded; the answer holds the packet."""
         args = [] if args is None else list(args)
         self.__log(f"Sending Command: {command} {args}" + (" (dry run)" if dry_run else ""))
@@ -279,23 +390,23 @@ class TestApi:
         self.__log(f"Command answer: {answer}")
         return answer
 
-    def set_tlm_packet_level(self, level=3, timeout=10, commander="cmdDisp"):
+    def set_tlm_packet_level(self, level: int = 3, timeout: float = 10, commander: str = "cmdDisp") -> None:
         matches = [name for name in self._dictionaries.command_name if name.endswith(".SET_LEVEL")]
         if not matches:
             self.__log("SET_LEVEL command not found in dictionary; skipping set_tlm_packet_level")
         for name in matches:
             self.send_and_assert_command(name, [level], timeout=timeout, commander=commander)
 
-    def send_and_await_telemetry(self, command, args=None, channels=None, timeout=5):
+    def send_and_await_telemetry(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, channels: Any = None, timeout: float = 5) -> Any:
         return self.__send_then(self.telemetry_history, self.await_telemetry_sequence, self.await_telemetry, command, args, channels, timeout)
 
-    def send_and_await_event(self, command, args=None, events=None, timeout=5):
+    def send_and_await_event(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, events: Any = None, timeout: float = 5) -> Any:
         return self.__send_then(self.event_history, self.await_event_sequence, self.await_event, command, args, events, timeout)
 
-    def send_and_assert_telemetry(self, command, args=None, channels=None, timeout=5):
+    def send_and_assert_telemetry(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, channels: Any = None, timeout: float = 5) -> Any:
         return self.__send_then(self.telemetry_history, self.assert_telemetry_sequence, self.assert_telemetry, command, args, channels, timeout)
 
-    def send_and_assert_event(self, command, args=None, events=None, timeout=5):
+    def send_and_assert_event(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, events: Any = None, timeout: float = 5) -> Any:
         return self.__send_then(self.event_history, self.assert_event_sequence, self.assert_event, command, args, events, timeout)
 
     def __send_then(self, history, for_list, for_one, command, args, items, timeout):
@@ -305,7 +416,7 @@ class TestApi:
         search = for_list if isinstance(items, list) else for_one
         return search(items, start=start, timeout=timeout)
 
-    def send_and_assert_command(self, command, args=None, max_delay=None, timeout=5, events=None, commander="cmdDisp"):
+    def send_and_assert_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, max_delay: Optional[float] = None, timeout: float = 5, events: Any = None, commander: str = "cmdDisp") -> List[EventData]:
         """Send a command and assert its dispatch, the given events, then its completion, in order."""
         opcode = self.translate_command_name(command)
         dispatch = [self.get_event_pred(f"{commander}.OpCodeDispatched", [opcode, None])]
@@ -330,10 +441,10 @@ class TestApi:
             return name
         raise KeyError(f"The {what} id, {name}, wasn't in the dictionary")
 
-    def translate_telemetry_name(self, channel, force_component=True):
+    def translate_telemetry_name(self, channel: Any, force_component: bool = True) -> Any:
         return self.__translate("telemetry", self._dictionaries.channel_name, "id", channel, force_component)
 
-    def translate_event_name(self, event, force_component=True):
+    def translate_event_name(self, event: Any, force_component: bool = True) -> Any:
         return self.__translate("event", self._dictionaries.event_name, "id", event, force_component)
 
     @staticmethod
@@ -342,7 +453,7 @@ class TestApi:
             return predicates.is_a_member_of(identifier)
         return predicates.equal_to(identifier)
 
-    def get_telemetry_pred(self, channel=None, value=None, time_pred=None):
+    def get_telemetry_pred(self, channel: Any = None, value: Any = None, time_pred: Optional[Predicate] = None) -> predicates.telemetry_predicate:
         if not predicates.is_predicate(value) and value is not None:
             value = predicates.equal_to(value)
         if isinstance(channel, predicates.telemetry_predicate):
@@ -357,37 +468,50 @@ class TestApi:
             channel = self.__id_pred(self.translate_telemetry_name(channel, force_component=False))
         return predicates.telemetry_predicate(channel, value, time_pred)
 
-    def await_telemetry(self, channel, value=None, time_pred=None, history=None, start="NOW", timeout=5):
+    def await_telemetry(self, channel: Any, value: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> Optional[ChData]:
         pred = self.get_telemetry_pred(channel, value, time_pred)
         return self.find_history_item(pred, self.telemetry_history if history is None else history, start, timeout)
 
-    def await_telemetry_sequence(self, channels, history=None, start="NOW", timeout=5):
+    def await_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[ChData]:
         preds = [self.get_telemetry_pred(channel) for channel in channels]
         return self.find_history_sequence(preds, self.telemetry_history if history is None else history, start, timeout)
 
-    def await_telemetry_count(self, count, channels=None, history=None, start="NOW", timeout=5):
+    def await_telemetry_count(self, count: Union[int, Predicate], channels: Any = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[ChData]:
         search = self.__any_of(channels, self.get_telemetry_pred)
         return self.find_history_count(count, self.telemetry_history if history is None else history, search, start, timeout)
 
-    def assert_telemetry(self, channel, value=None, time_pred=None, history=None, start=None, timeout=0):
+    def wait_for_dataflow(self, count: Union[int, Predicate] = 1, channels: Any = None, start: Start = None, timeout: float = 120) -> None:
+        """Assert that telemetry flows: `count` updates newer than the latest one seen arrive within `timeout`."""
+        history = self.get_telemetry_subhistory()
+        try:
+            start = self.get_latest_time() if start is None else start
+            found = self.await_telemetry_count(count, channels, history, start, timeout)
+        finally:
+            self.remove_telemetry_subhistory(history)
+        if not found:
+            message = f"Failed to detect any data flow for {timeout} s."
+            self.__log(message)
+            raise AssertionError(message)
+
+    def assert_telemetry(self, channel: Any, value: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[ChData]:
         pred = self.get_telemetry_pred(channel, value, time_pred)
         result = self.await_telemetry(channel, value, time_pred, history, start, timeout)
         self.__assert_pred("Telemetry received", pred, result, "checks if item search found a correct update")
         return result
 
-    def assert_telemetry_sequence(self, channels, history=None, start=None, timeout=0):
+    def assert_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
         results = self.await_telemetry_sequence(channels, history, start, timeout)
         self.__assert_pred("Telemetry sequence", predicates.equal_to(len(channels)), len(results), "checks if sequence search found every update")
         return results
 
-    def assert_telemetry_count(self, count, channels=None, history=None, start=None, timeout=0):
+    def assert_telemetry_count(self, count: Union[int, Predicate], channels: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
         results = self.await_telemetry_count(count, channels, history, start, timeout)
         self.__assert_pred("Telemetry count", self.__count_pred(count), len(results), "checks if count search found a correct amount of updates")
         return results
 
     # Events.
 
-    def get_event_pred(self, event=None, args=None, severity=None, time_pred=None):
+    def get_event_pred(self, event: Any = None, args: Any = None, severity: Any = None, time_pred: Optional[Predicate] = None) -> predicates.event_predicate:
         if isinstance(event, predicates.event_predicate):
             return event
         if not predicates.is_predicate(event) and event is not None:
@@ -400,43 +524,43 @@ class TestApi:
             severity = predicates.equal_to(severity)
         return predicates.event_predicate(event, args, severity, time_pred)
 
-    def await_event(self, event, args=None, severity=None, time_pred=None, history=None, start="NOW", timeout=5):
+    def await_event(self, event: Any, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> Optional[EventData]:
         pred = self.get_event_pred(event, args, severity, time_pred)
         return self.find_history_item(pred, self.event_history if history is None else history, start, timeout)
 
-    def await_event_sequence(self, events, history=None, start="NOW", timeout=5):
+    def await_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[EventData]:
         preds = [self.get_event_pred(event) for event in events]
         return self.find_history_sequence(preds, self.event_history if history is None else history, start, timeout)
 
-    def await_event_count(self, count, events=None, history=None, start="NOW", timeout=5):
+    def await_event_count(self, count: Union[int, Predicate], events: Any = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[EventData]:
         search = self.__any_of(events, self.get_event_pred)
         return self.find_history_count(count, self.event_history if history is None else history, search, start, timeout)
 
-    def assert_event(self, event, args=None, severity=None, time_pred=None, history=None, start=None, timeout=0):
+    def assert_event(self, event: Any, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[EventData]:
         pred = self.get_event_pred(event, args, severity, time_pred)
         result = self.await_event(event, args, severity, time_pred, history, start, timeout)
         self.__assert_pred("Event received", pred, result, "checks if item search found a correct event")
         return result
 
-    def assert_event_sequence(self, events, history=None, start=None, timeout=0):
+    def assert_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
         results = self.await_event_sequence(events, history, start, timeout)
         self.__assert_pred("Event sequence", predicates.equal_to(len(events)), len(results), "checks if sequence search found every event")
         return results
 
-    def assert_event_count(self, count, events=None, history=None, start=None, timeout=0):
+    def assert_event_count(self, count: Union[int, Predicate], events: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
         results = self.await_event_count(count, events, history, start, timeout)
         self.__assert_pred("Event count", self.__count_pred(count), len(results), "checks if count search found a correct amount of events")
         return results
 
     # Deployment configuration: the JSON file of `--deployment-config`, as in the F Prime API.
 
-    def get_deployment(self):
+    def get_deployment(self) -> Optional[str]:
         return self.client.dictionary().get("metadata", {}).get("deploymentName")
 
-    def get_config_file_path(self):
+    def get_config_file_path(self) -> Optional[Path]:
         return self.deployment_config if self.deployment_config else None
 
-    def load_config_file(self):
+    def load_config_file(self) -> Optional[Dict[Any, Any]]:
         path = self.get_config_file_path()
         if path is None:
             return None
@@ -449,7 +573,7 @@ class TestApi:
             self.__log(f"Error: {path} is not JSON: {error}")
         return None
 
-    def get_mnemonic(self, comp=None, name=None):
+    def get_mnemonic(self, comp: Optional[str] = None, name: Optional[str] = None) -> str:
         mnemonic = (self.load_config_file() or {}).get(comp)
         if mnemonic is None:
             if self.get_config_file_path() is not None:
@@ -457,7 +581,7 @@ class TestApi:
             mnemonic = comp
         return f"{mnemonic}.{name}" if name else f"{mnemonic}"
 
-    def get_prm_db_path(self):
+    def get_prm_db_path(self) -> Optional[str]:
         path = (self.load_config_file() or {}).get("Svc.PrmDb.filename")
         if path is None:
             return None
@@ -468,7 +592,7 @@ class TestApi:
 
     # Files: queued for uplink through the files plugin of `fgds`.
 
-    def uplink_file(self, file_path, destination=None, packets=None):
+    def uplink_file(self, file_path: Path, destination: Optional[str] = None, packets: Optional[Sequence[int]] = None) -> Dict[str, Any]:
         """Put the file on the uplink queue; `packets` (fault injection of the Python GDS) is not supported."""
         if packets is not None:
             raise NotImplementedError("fgds sends every packet of a file; a packet selection is not supported")
@@ -476,12 +600,12 @@ class TestApi:
         self.__log(f"Queued {file_path} for uplink to {destination or '/' + os.path.basename(str(file_path))}")
         return entry
 
-    def uplink_file_and_await_completion(self, file_path, destination=None, timeout=10, packets=None):
+    def uplink_file_and_await_completion(self, file_path: Path, destination: Optional[str] = None, timeout: float = 10, packets: Optional[Sequence[int]] = None) -> bool:
         start = self.event_history.size()
         self.uplink_file(file_path, destination, packets)
         return self.await_event("FileReceived", start=start, timeout=timeout) is not None
 
-    def uplink_sequence(self, sequence_path, destination=None):
+    def uplink_sequence(self, sequence_path: Path, destination: Optional[str] = None) -> Dict[str, Any]:
         """Compile the sequence with `fgds seqgen` (`$FGDS` or `fgds` on the path) and queue the binary file."""
         directory = tempfile.mkdtemp(prefix="fgds-sequence-")
         self._sequence_tempdirs.append(directory)
@@ -495,10 +619,52 @@ class TestApi:
             raise RuntimeError(message)
         return self.uplink_file(binary, destination)
 
-    def uplink_sequence_and_await_completion(self, sequence_path, destination=None, timeout=10):
+    def uplink_sequence_and_await_completion(self, sequence_path: Path, destination: Optional[str] = None, timeout: float = 10) -> bool:
         start = self.event_history.size()
         self.uplink_sequence(sequence_path, destination)
         return self.await_event("FileReceived", start=start, timeout=timeout) is not None
+
+    # Downlinked files and data products: what the files and data-products plugins of `fgds` stored.
+
+    def await_file_downlink(self, name: str, timeout: float = 10) -> Optional[bytes]:
+        """Wait for the downlink of the file `name` (its name on the ground) to end.
+
+        Returns the content of the file, or `None` when the downlink failed or did not
+        end in time. Downlinks that ended before this test case started do not count.
+        """
+        ended = self.__await_record(
+            "fprime.file.downlink", lambda body: body["name"] == name and body["state"] not in ("queued", "transferring"), timeout)
+        if ended is None or ended["state"] != "finished":
+            self.__log(f"Downlink of {name} " + ("did not end" if ended is None else f"{ended['state']}: {ended['reason']}"))
+            return None
+        self.__log(f"Downlink of {name} finished: {ended['size']} bytes")
+        return self.client.download(name)
+
+    def await_data_product(self, name: Optional[str] = None, timeout: float = 10) -> Optional[Dict[str, Any]]:
+        """Wait for the GDS to index a data product file (any, or the one called `name`).
+
+        Returns `{"product", "decoded", "error"}` as `Client.data_product`, or `None` when
+        none appeared in time. The GDS indexes the directory given by its data-products
+        plugin option; products indexed before this test case started do not count.
+        """
+        indexed = self.__await_record("fprime.data_product", lambda body: name is None or body["name"] == name, timeout)
+        if indexed is None:
+            self.__log(f"No data product {name or ''} was indexed within {timeout} s.")
+            return None
+        self.__log(f"Data product indexed: {indexed['name']} ({indexed['hash']})")
+        return self.client.data_product(indexed["hash"])
+
+    def __await_record(self, kind, matches, timeout):
+        """Body of the first record of `kind` stored since the test case started that `matches`, or `None`."""
+        after, deadline = self._case_seq, time.monotonic() + timeout
+        while True:
+            for record in self.client.records(kind, after_seq=after):
+                after = int(record["seq"])
+                if matches(record["body"]):
+                    return record["body"]
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.1)
 
     # Searches.
 
@@ -517,13 +683,7 @@ class TestApi:
     def __search(self, name, history, start, timeout, accept, result):
         """Feed `accept` the history from `start`, then new arrivals, until it returns True or time runs out."""
         with self._changed:
-            if start == self.NOW:
-                current = []
-            elif isinstance(start, Time):
-                reached = predicates.greater_than_or_equal_to(start)
-                current = history._from(lambda item: reached(item.get_time()))
-            else:
-                current = history._from(start)
+            current = [] if start == self.NOW else history._from(start)
             seen = len(history.arrivals)
         if accept(current, True):
             return result()
@@ -547,7 +707,7 @@ class TestApi:
             self.__log(f"{name} ended unsuccessfully.")
         return result()
 
-    def find_history_item(self, search_pred, history, start=None, timeout=0):
+    def find_history_item(self, search_pred: Optional[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> Any:
         """The first item satisfying the predicate, or `None`."""
         found = []
         self.__log(f"Beginning an item search for an item that satisfies:\n    {search_pred}")
@@ -562,7 +722,7 @@ class TestApi:
 
         return self.__search("Item search", history, start, timeout, accept, lambda: found[0] if found else None)
 
-    def find_history_sequence(self, seq_preds, history, start=None, timeout=0):
+    def find_history_sequence(self, seq_preds: Sequence[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> List[Any]:
         """The items satisfying the predicates in order, other items allowed in between."""
         found, waiting = [], list(seq_preds)
         self.__log(f"Beginning a sequence search of {len(waiting)} items.")
@@ -579,7 +739,7 @@ class TestApi:
 
         return self.__search("Sequence search", history, start, timeout, accept, lambda: found)
 
-    def find_history_count(self, count, history, search_pred=None, start=None, timeout=0):
+    def find_history_count(self, count: Union[int, Predicate], history: Optional[History], search_pred: Optional[Predicate] = None, start: Start = None, timeout: float = 0) -> List[Any]:
         """The items satisfying the predicate, once their number satisfies `count`."""
         count_pred = self.__count_pred(count)
         search_pred = search_pred or predicates.always_true()

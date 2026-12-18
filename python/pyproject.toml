@@ -17,3 +17,6 @@ fgds = "fgds_client.pytest_plugin"
 
 [tool.setuptools]
 packages = ["fgds_client"]
+
+[tool.setuptools.package-data]
+fgds_client = ["py.typed"]

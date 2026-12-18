@@ -9,6 +9,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+
+Json = Dict[str, Any]
+Kinds = Union[str, Sequence[str], None]
 
 API_VERSION = 1
 DEFAULT_URL = "http://127.0.0.1:5000"
@@ -17,7 +21,7 @@ DEFAULT_URL = "http://127.0.0.1:5000"
 class ApiError(Exception):
     """An error answer of the API: HTTP status, error code and message."""
 
-    def __init__(self, status, code, message):
+    def __init__(self, status: int, code: str, message: str) -> None:
         super().__init__(f"{status} {code}: {message}")
         self.status, self.code, self.message = status, code, message
 
@@ -29,7 +33,7 @@ class VersionMismatch(Exception):
 class Lagged(Exception):
     """The server closed the stream because this client fell behind; resume after `last_seq`."""
 
-    def __init__(self, last_seq):
+    def __init__(self, last_seq: int) -> None:
         super().__init__(f"stream lagged after record {last_seq}")
         self.last_seq = last_seq
 
@@ -37,7 +41,7 @@ class Lagged(Exception):
 class Client:
     """One `fgds` server. `url` is its address, with or without the `/api/v1` suffix."""
 
-    def __init__(self, url=DEFAULT_URL, name="python", timeout=10.0, check_version=True):
+    def __init__(self, url: str = DEFAULT_URL, name: str = "python", timeout: float = 10.0, check_version: bool = True) -> None:
         url = url.rstrip("/")
         if not url.endswith(f"/api/v{API_VERSION}"):
             url = url.split("/api/")[0] + f"/api/v{API_VERSION}"
@@ -47,13 +51,17 @@ class Client:
 
     # Generic routes (SCR-1).
 
-    def get(self, path, **params):
+    def get(self, path: str, **params: Any) -> Any:
         return self._call("GET", path, params, None)
 
-    def post(self, path, body=None, **params):
+    def post(self, path: str, body: Any = None, **params: Any) -> Any:
         return self._call("POST", path, params, {} if body is None else body)
 
-    def _call(self, method, path, params, body):
+    def get_bytes(self, path: str, **params: Any) -> bytes:
+        """The answer of a route that is not JSON (a downlinked file), as bytes."""
+        return self._call("GET", path, params, None, decode=False)
+
+    def _call(self, method: str, path: str, params: Dict[str, Any], body: Any, decode: bool = True) -> Any:
         url = self.api + "/" + path.lstrip("/")
         pairs = []
         for key, value in params.items():
@@ -78,9 +86,11 @@ class Client:
             except (ValueError, KeyError, TypeError):
                 code, message = "http", text.decode(errors="replace")
             raise ApiError(error.code, code, message) from None
+        if not decode:
+            return text
         return json.loads(text) if text else None
 
-    def upload(self, path, destination=None, wait=60):
+    def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: float = 60) -> Json:
         """Queue a file for uplink (files plugin); the queue entry is returned.
 
         The start packet carries the name of the file in the uplink directory of the GDS as its source
@@ -102,10 +112,30 @@ class Client:
                     raise
                 time.sleep(0.05)
 
-    def version(self):
+    def downlinks(self) -> List[Json]:
+        """File downlinks of this run (files plugin), oldest first: `name`, `state`, `size`, `reason`, ..."""
+        return self.get("files/downlink")["transfers"]
+
+    def download(self, name: str) -> bytes:
+        """Content of a downlinked file, by its name in the downlink directory of the GDS."""
+        return self.get_bytes("files/downlink/" + urllib.parse.quote(name, safe=""))
+
+    def data_products(self) -> List[Json]:
+        """Data products the GDS indexed in its watched directory (data-products plugin)."""
+        return self.get("data-products")["products"]
+
+    def data_product(self, product_hash: str, decompress: bool = True) -> Json:
+        """Index entry of one product with its decoded header and records.
+
+        Returns `{"product", "decoded", "error"}`; `decoded` is `None` and `error` says
+        why when the file does not decode.
+        """
+        return self.get(f"data-products/{product_hash}", decompress=None if decompress else False)
+
+    def version(self) -> Json:
         return self.get("version")
 
-    def check_version(self):
+    def check_version(self) -> None:
         """Refuse a server of another API version, naming both versions (SCR-2)."""
         try:
             server = self.version().get("api")
@@ -118,19 +148,19 @@ class Client:
                 f"fgds_client speaks API version {API_VERSION}, the server at {self.api} speaks version {server}"
             )
 
-    def status(self):
+    def status(self) -> Json:
         return self.get("status")
 
-    def dictionary(self):
+    def dictionary(self) -> Json:
         return self.get("dictionary")
 
-    def cursor(self):
+    def cursor(self) -> int:
         """Sequence number of the newest record: reading after it is "from now" (SCR-4)."""
         return int(self.get("cursor")["seq"])
 
     # Records of any kind (SCR-1).
 
-    def records(self, kind=None, after_seq=None, filters=(), **query):
+    def records(self, kind: Kinds = None, after_seq: Optional[int] = None, filters: Sequence[str] = (), **query: Any) -> Iterator[Json]:
         """Yield the stored records matching the query, oldest first, across pages.
 
         `kind` is one record kind or a list; `filters` are `field:op:value` strings;
@@ -145,12 +175,12 @@ class Client:
             if after_seq is None or "limit" in query:
                 return
 
-    def latest(self, kind=None, filters=(), **query):
+    def latest(self, kind: Kinds = None, filters: Sequence[str] = (), **query: Any) -> List[Json]:
         """Current state: the latest matching record per identifier."""
         kinds = ",".join(kind) if isinstance(kind, (list, tuple)) else kind
         return self.get("records/latest", kind=kinds, filter=list(filters), **query)["records"]
 
-    def stream(self, kind=None, after_seq=None):
+    def stream(self, kind: Kinds = None, after_seq: Optional[int] = None) -> "Stream":
         """Yield records after `after_seq` (history, then live) with no gap and no repeat.
 
         Without `after_seq` only records created from now on are delivered. The
@@ -163,7 +193,7 @@ class Client:
 
     # Commands (SCR-1).
 
-    def send_command(self, name, args=None, dry_run=False):
+    def send_command(self, name: str, args: Union[Sequence[Any], Dict[str, Any], None] = None, dry_run: bool = False) -> Json:
         """Send a command by name with positional (list) or named (dict) arguments.
 
         Returns `{"seq", "entity"}` of the command record; with `dry_run`, nothing
@@ -175,17 +205,17 @@ class Client:
             answer["packet"] = base64.b64decode(answer["packet"])
         return answer
 
-    def commands(self, **query):
+    def commands(self, **query: Any) -> List[Json]:
         """The commands sent through this server (all clients), oldest first."""
         return list(self.records("fprime.command", **query))
 
-    def events(self, **query):
+    def events(self, **query: Any) -> List[Json]:
         return list(self.records("fprime.event", **query))
 
-    def channels(self, **query):
+    def channels(self, **query: Any) -> List[Json]:
         return list(self.records("fprime.channel", **query))
 
-    def definitions(self, what):
+    def definitions(self, what: str) -> List[Json]:
         """Dictionary definitions: `what` is `commands`, `events` or `channels`."""
         return self.get(f"{what}/definitions")
 
@@ -193,10 +223,10 @@ class Client:
 class Stream:
     """The records of one stream connection; `close()` may be called from another thread."""
 
-    def __init__(self, socket_):
+    def __init__(self, socket_: "WebSocket") -> None:
         self.socket = socket_
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Json]:
         for text in self.socket:
             message = json.loads(text)
             if message.get("type") == "record":
@@ -217,7 +247,7 @@ class Stream:
 class WebSocket:
     """A minimal RFC 6455 client for the text frames of the `fgds` stream."""
 
-    def __init__(self, url, params, timeout):
+    def __init__(self, url: str, params: List[Tuple[str, Any]], timeout: float) -> None:
         parts = urllib.parse.urlsplit(url)
         path = parts.path + ("?" + urllib.parse.urlencode(params) if params else "")
         port = parts.port or 80
@@ -282,7 +312,7 @@ class WebSocket:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self.sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         """Yield each text message until the connection closes."""
         message = b""
         while True:

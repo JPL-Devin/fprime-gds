@@ -11,6 +11,9 @@ below says how. What is kept equal, and checked against the Python GDS by `COMPA
 sent to the flight software (frames, command packets, file packets), the binary files (sequence, parameter
 database), and the data decoded from the bytes received (events, channels, files, data products).
 
+Integration tests written for `IntegrationTestAPI` (fixture `fprime_test_api`) run through `fgds_client`:
+`docs/python-client.md` lists every method as supported, different or dropped, and the suites run.
+
 **Running it**
 
 - One process, `fgds run`, with an HTTP API and a web page; no ZeroMQ, no separate `comm` process. The tools are

@@ -5,12 +5,13 @@ test API, so existing tests keep working with only their import changed.
 """
 
 from inspect import signature
+from typing import Any
 
 from .data import ChData, EventData
 
 
 class predicate:
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         raise NotImplementedError("This predicate did not override __call__(self, object)")
 
     def __str__(self):
@@ -20,7 +21,7 @@ class predicate:
         return str(self)
 
 
-def is_predicate(pred):
+def is_predicate(pred: Any) -> bool:
     if isinstance(pred, predicate):
         return True
     if callable(pred):
@@ -31,7 +32,7 @@ def is_predicate(pred):
     return False
 
 
-def get_descriptive_string(value, pred_function):
+def get_descriptive_string(value: Any, pred_function: Any) -> str:
     return f"F({value}), where F(x) evaluates\n\t {pred_function}"
 
 
@@ -44,7 +45,7 @@ class _compare(predicate):
     def test(self, actual):
         raise NotImplementedError
 
-    def __call__(self, actual):
+    def __call__(self, actual: Any) -> bool:
         try:
             return bool(self.test(actual))
         except TypeError:
@@ -100,7 +101,7 @@ class within_range(predicate):
     def __init__(self, lower, upper):
         self.lower_limit, self.upper_limit = lower, upper
 
-    def __call__(self, actual):
+    def __call__(self, actual: Any) -> bool:
         try:
             return self.lower_limit <= actual <= self.upper_limit
         except TypeError:
@@ -114,7 +115,7 @@ class is_a_member_of(predicate):
     def __init__(self, collection):
         self.set = collection
 
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         return any(item == x for x in self.set)
 
     def __str__(self):
@@ -125,7 +126,7 @@ class is_not_a_member_of(predicate):
     def __init__(self, collection):
         self.set = collection
 
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         return all(item != x for x in self.set)
 
     def __str__(self):
@@ -133,7 +134,7 @@ class is_not_a_member_of(predicate):
 
 
 class always_true(predicate):
-    def __call__(self, obj):
+    def __call__(self, obj: Any) -> bool:
         return True
 
     def __str__(self):
@@ -146,7 +147,7 @@ class invert(predicate):
             raise TypeError("The given argument was not an instance of predicate.")
         self.pred = pred
 
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         return not self.pred(item)
 
     def __str__(self):
@@ -164,7 +165,7 @@ class satisfies_all(predicate):
     def __init__(self, pred_list):
         self.p_list = _checked(pred_list)
 
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         return all(pred(item) for pred in self.p_list)
 
     def __str__(self):
@@ -175,7 +176,7 @@ class satisfies_any(predicate):
     def __init__(self, pred_list):
         self.p_list = _checked(pred_list)
 
-    def __call__(self, item):
+    def __call__(self, item: Any) -> bool:
         return any(pred(item) for pred in self.p_list)
 
     def __str__(self):
@@ -192,7 +193,7 @@ class args_predicate(predicate):
             always_true() if arg is None else arg if is_predicate(arg) else equal_to(arg) for arg in args
         ]
 
-    def __call__(self, actual):
+    def __call__(self, actual: Any) -> bool:
         if not isinstance(actual, (list, tuple)):
             actual = [actual]
         if len(actual) != len(self.arg_spec):
@@ -219,7 +220,7 @@ class event_predicate(predicate):
         self.id_pred, self.args_pred = _or_true(id_pred), _or_true(args_pred)
         self.severity_pred, self.time_pred = _or_true(severity_pred), _or_true(time_pred)
 
-    def __call__(self, event):
+    def __call__(self, event: Any) -> bool:
         return (
             isinstance(event, EventData)
             and self.id_pred(event.get_id())
@@ -244,7 +245,7 @@ class telemetry_predicate(predicate):
     def __init__(self, id_pred=None, value_pred=None, time_pred=None):
         self.id_pred, self.value_pred, self.time_pred = _or_true(id_pred), _or_true(value_pred), _or_true(time_pred)
 
-    def __call__(self, telemetry):
+    def __call__(self, telemetry: Any) -> bool:
         return (
             isinstance(telemetry, ChData)
             and self.id_pred(telemetry.get_id())
