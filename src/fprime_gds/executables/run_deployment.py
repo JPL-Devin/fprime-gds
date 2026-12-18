@@ -8,9 +8,7 @@ import sys
 import copy
 import functools
 import webbrowser
-from pathlib import Path
 
-import fprime_gds.flask
 from fprime_gds.executables.cli import (
     BinaryDeployment,
     ConfigDrivenParser,
@@ -131,8 +129,7 @@ def launch_html(parsed_args):
     flask_env = os.environ.copy()
     flask_env.update(
         {
-            # A file path, as flask puts the current directory on the import path for a module name
-            "FLASK_APP": str(Path(fprime_gds.flask.__file__).with_name("app.py")),
+            "FLASK_APP": "fprime_gds.flask.app",
             "STANDARD_PIPELINE_ARGUMENTS": "|".join(reproduced_arguments),
             "SERVE_LOGS": "YES",
         }
