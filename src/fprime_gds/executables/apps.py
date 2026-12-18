@@ -267,7 +267,7 @@ class GdsStandardApp(GdsApp):
         if namespace is None:
             namespace, _, _ = ParserBase.parse_known_args([composite_parser], client=True)
         args = composite_parser.reproduce_cli_args(namespace)
-        return [sys.executable, "-c", f"import {module}\n{module}.{cls}.main()"] + args
+        return [sys.executable, "-P", "-c", f"import {module}\n{module}.{cls}.main()"] + args
 
     @classmethod
     def main(cls):
