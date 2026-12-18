@@ -138,7 +138,7 @@ class CfdpDownlinker(FileDownlinker):
             LOGGER.warning("Discarding %s for entity %d", type(pdu).__name__, destination)
             return
         if mode != TransmissionMode.UNACKNOWLEDGED:
-            LOGGER.warning("Discarding %s: only CFDP class 1 is supported", type(pdu).__name__)
+            LOGGER.warning("Discarding acknowledged mode %s: only CFDP class 1 is supported", type(pdu).__name__)
             return
         with self.lock:
             self.timer.restart()

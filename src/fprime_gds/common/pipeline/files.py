@@ -36,7 +36,7 @@ class Filing:
         :param file_encoder: file encoder for uplink
         :param file_decoder: file decoder for downlink
         :param distributor: data distributor to register handshaking to
-        :param log_dir: log directory to output downlink logs
+        :param log_dir: log directory to output downlink logs (not written with CFDP)
         :param cooldown: cooldown period between uplink packets
         :param chunk: size of the data payload for a file uplink
         :param cfdp: (local entity id, remote entity id) to use CFDP class 1 instead of the F Prime file protocol

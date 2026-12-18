@@ -159,11 +159,12 @@ def test_reused_transaction_number_starts_a_new_file(tmp_path, downlinker):
 
 
 def test_eof_size_must_match_metadata(tmp_path, downlinker):
-    metadata = capture(tmp_path, b"a" * 500)[0]
-    _, *data, eof = capture(tmp_path, b"a" * 100)
-    for pdu in [metadata, *data, eof]:
-        downlinker.data_callback(pdu)
-    assert state(downlinker) == "SIZE MISMATCH"
+    metadata, *long_data, _ = capture(tmp_path, b"a" * 500)
+    _, *short_data, short_eof = capture(tmp_path, b"a" * 100)
+    for data in (short_data, long_data):  # Received size differs from the metadata, then only the EOF size does
+        for pdu in [metadata, *data, short_eof]:
+            downlinker.data_callback(pdu)
+        assert state(downlinker) == "SIZE MISMATCH"
 
 
 def test_pdus_for_other_entities_are_discarded(tmp_path):
@@ -193,7 +194,7 @@ def test_missing_source_does_not_block_the_queue(tmp_path, uplinker):
     assert [entry["state"] for entry in uplinker.current_files()] == ["FINISHED", "ERROR", "FINISHED"]
 
 
-def test_packet_selection_is_ignored(tmp_path, uplinker, downlinker):
+def test_packet_selection_is_ignored(tmp_path, uplinker, downlinker, caplog):
     source = tmp_path / "source.bin"
     source.write_bytes(b"a" * 500)
     uplinker.enqueue(str(source), "dest.bin", packets=[1])
@@ -201,6 +202,8 @@ def test_packet_selection_is_ignored(tmp_path, uplinker, downlinker):
     other.write_bytes(b"data")
     uplink(uplinker, other, "other.bin")  # Waits for the queue
     assert (tmp_path / "down" / "dest.bin").read_bytes() == b"a" * 500
+    assert uplinker.current_files()[0]["state"] == "FINISHED"
+    assert "Ignoring packet selection" in caplog.text
 
 
 def test_acknowledged_mode_is_discarded(tmp_path, downlinker):
