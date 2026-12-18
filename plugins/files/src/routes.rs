@@ -10,7 +10,7 @@ use fgds_core::axum::response::{IntoResponse, Response};
 use fgds_core::axum::routing::{get, post};
 use fgds_core::axum::{Extension, Json, Router};
 use fgds_core::serde_json::{json, Value};
-use fgds_core::{Access, ApiError, Context, RouteAccess, Routes};
+use fgds_core::{ApiError, Context, Routes};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -26,21 +26,7 @@ pub(crate) fn routes(shared: Arc<Shared>) -> Routes {
         .route("/downlink", get(downlinks))
         .route("/downlink/:name", get(download))
         .layer(Extension(shared));
-    let access = |method, path, access| RouteAccess { method, path, access };
-    Routes {
-        prefix: "files",
-        router,
-        access: vec![
-            access("GET", "/uplink", Access::Read),
-            access("POST", "/uplink", Access::Write),
-            access("POST", "/uplink/pause", Access::Write),
-            access("POST", "/uplink/resume", Access::Write),
-            access("POST", "/uplink/cancel-packet", Access::Write),
-            access("POST", "/uplink/:id/cancel", Access::Write),
-            access("GET", "/downlink", Access::Read),
-            access("GET", "/downlink/:name", Access::Read),
-        ],
-    }
+    Routes { prefix: "files", router }
 }
 
 fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> ApiError {

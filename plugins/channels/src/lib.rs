@@ -6,17 +6,17 @@ use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::{Channel, Reader, Type, TypeError};
 use fgds_core::serde_json::{json, Value};
+use fgds_core::UiBundle;
 use fgds_core::{
-    Access, Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
-    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, RouteAccess, Routes,
+    Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
+    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
-use fgds_core::{StaticFiles, UiBundle};
 use std::sync::Arc;
 
 pub const KIND: &str = "fprime.channel";
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[("channels.js", include_bytes!("../ui/channels.js"))]);
+const UI_FILES: &[(&str, &[u8])] = &[("channels.js", include_bytes!("../ui/channels.js"))];
 
 pub struct ChannelsPlugin;
 
@@ -41,13 +41,9 @@ impl Plugin for ChannelsPlugin {
             title: Some("Channels"),
             order: 30,
             module: "channels.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
-        reg.add_routes(Routes {
-            prefix: "channels",
-            router: Router::new().route("/definitions", get(definitions)),
-            access: vec![RouteAccess { method: "GET", path: "/definitions", access: Access::Read }],
-        })
+        reg.add_routes(Routes { prefix: "channels", router: Router::new().route("/definitions", get(definitions)) })
     }
 }
 

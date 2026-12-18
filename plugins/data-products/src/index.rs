@@ -13,8 +13,8 @@ use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{
-    async_trait, Access, ApiError, Context, FieldFilter, FieldSpec, FieldType, Filter, FlightTime, Handler, KindSpec,
-    NewRecord, Op, PluginConfig, Query, RecordStream, Result, RouteAccess, Routes,
+    async_trait, ApiError, Context, FieldFilter, FieldSpec, FieldType, Filter, FlightTime, Handler, KindSpec,
+    NewRecord, Op, PluginConfig, Query, RecordStream, Result, Routes,
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -351,7 +351,6 @@ impl Handler for Indexer {
 }
 
 pub(crate) fn routes() -> Routes {
-    let read = |path| RouteAccess { method: "GET", path, access: Access::Read };
     Routes {
         prefix: "data-products",
         router: Router::new()
@@ -359,7 +358,6 @@ pub(crate) fn routes() -> Routes {
             .route("/:hash", get(detail))
             .route("/:hash/export", get(export))
             .route("/:hash/raw", get(raw)),
-        access: vec![read("/"), read("/:hash"), read("/:hash/export"), read("/:hash/raw")],
     }
 }
 

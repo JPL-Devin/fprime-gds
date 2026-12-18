@@ -8,9 +8,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::{CliEnv, Manifest, Plugin, Registry, Result, StaticFiles, Subcommand, UiBundle};
+use fgds_core::{CliEnv, Manifest, Plugin, Registry, Result, Subcommand, UiBundle};
 
-static FILES: StaticFiles = StaticFiles(&[("dictionary.js", include_bytes!("../ui/dictionary.js"))]);
+const FILES: &[(&str, &[u8])] = &[("dictionary.js", include_bytes!("../ui/dictionary.js"))];
 
 pub struct DictionaryTabPlugin;
 
@@ -25,7 +25,7 @@ impl Plugin for DictionaryTabPlugin {
             title: Some("Dictionaries"),
             order: 60,
             module: "dictionary.js",
-            files: &FILES,
+            files: FILES,
         })?;
         reg.add_subcommand(Arc::new(MergeCommand))
     }

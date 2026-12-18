@@ -179,7 +179,7 @@ impl Decoder for CameraDecoder {
 
 pub const NOTE: &str = "example.note";
 
-static NOTES_FILES: StaticFiles = StaticFiles(&[("notes.js", include_bytes!("../ui/notes.js"))]);
+const NOTES_FILES: &[(&str, &[u8])] = &[("notes.js", include_bytes!("../ui/notes.js"))];
 
 pub struct NotesPlugin;
 
@@ -195,20 +195,13 @@ impl Plugin for NotesPlugin {
             ..KindSpec::new(NOTE, "A note written by an operator")
         })?;
         let router = axum::Router::new().route("/", get(list_notes).post(add_note));
-        reg.add_routes(Routes {
-            prefix: "notes",
-            router,
-            access: vec![
-                RouteAccess { method: "GET", path: "/", access: Access::Read },
-                RouteAccess { method: "POST", path: "/", access: Access::Write },
-            ],
-        })?;
+        reg.add_routes(Routes { prefix: "notes", router })?;
         reg.add_tab(UiBundle {
             tab_id: "notes",
             title: Some("Notes"),
             order: 100,
             module: "notes.js",
-            files: &NOTES_FILES,
+            files: NOTES_FILES,
         })?;
         reg.add_subcommand(Arc::new(KindsCommand))
     }

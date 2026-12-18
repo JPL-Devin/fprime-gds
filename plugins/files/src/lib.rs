@@ -17,7 +17,7 @@ use fgds_core::bytes::Bytes;
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{
     Context, DecodeError, Decoder, Dictionary, Error, FieldSpec, FieldType, KindSpec, Manifest, NewRecord, OptionSpec,
-    PacketMatch, PacketMeta, PacketType, Plugin, PluginConfig, Registry, Result, StaticFiles, UiBundle,
+    PacketMatch, PacketMeta, PacketType, Plugin, PluginConfig, Registry, Result, UiBundle,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -362,11 +362,11 @@ impl Decoder for FileDecoder {
     }
 }
 
-static UI: StaticFiles = StaticFiles(&[
+const UI: &[(&str, &[u8])] = &[
     ("uplink.js", include_bytes!("../ui/uplink.js")),
     ("downlink.js", include_bytes!("../ui/downlink.js")),
     ("common.js", include_bytes!("../ui/common.js")),
-]);
+];
 
 impl Plugin for FilesPlugin {
     fn manifest(&self) -> Manifest {
@@ -441,13 +441,13 @@ impl Plugin for FilesPlugin {
             Ok(Box::new(downlink::DownlinkHandler::new(for_handler.clone(), options)))
         }))?;
         reg.add_routes(routes::routes(shared))?;
-        reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: &UI })?;
+        reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: UI })?;
         reg.add_tab(UiBundle {
             tab_id: "downlink",
             title: Some("Downlink"),
             order: 50,
             module: "downlink.js",
-            files: &UI,
+            files: UI,
         })?;
         reg.add_subcommand(Arc::new(cli::FileUplink))?;
         reg.add_subcommand(Arc::new(cli::Files))

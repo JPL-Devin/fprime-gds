@@ -26,7 +26,7 @@ impl Subcommand for Sub {
     }
 }
 
-static FILES: StaticFiles = StaticFiles(&[]);
+const FILES: &[(&str, &[u8])] = &[];
 
 type Register = fn(&mut Registry) -> Result<()>;
 
@@ -73,11 +73,9 @@ fn duplicate_registrations_fail_naming_both_plugins() {
     let nothing: Register = |_| Ok(());
     let cases: [(&str, Register); 8] = [
         ("record kind \"t.kind\"", |r| r.add_kind(KindSpec::new("t.kind", ""))),
-        ("route prefix \"things\"", |r| {
-            r.add_routes(Routes { prefix: "things", router: axum::Router::new(), access: vec![] })
-        }),
+        ("route prefix \"things\"", |r| r.add_routes(Routes { prefix: "things", router: axum::Router::new() })),
         ("tab \"things\"", |r| {
-            r.add_tab(UiBundle { tab_id: "things", title: None, order: 0, module: "m.js", files: &FILES })
+            r.add_tab(UiBundle { tab_id: "things", title: None, order: 0, module: "m.js", files: FILES })
         }),
         ("subcommand \"thing\"", |r| r.add_subcommand(Arc::new(Sub("thing")))),
         ("framing layer \"l\"", |r| r.add_framing_layer("l", Arc::new(testing::LengthFraming))),
@@ -192,7 +190,7 @@ fn a_plugin_that_requires_routes_nobody_registers_fails_the_check() {
             Manifest { name: "provider", version: "1", ..Default::default() }
         }
         fn register(&self, reg: &mut Registry) -> Result<()> {
-            reg.add_routes(Routes { prefix: "absent", router: axum::Router::new(), access: Vec::new() })
+            reg.add_routes(Routes { prefix: "absent", router: axum::Router::new() })
         }
     }
     let mut reg = Registry::new();

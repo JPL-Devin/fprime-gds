@@ -18,7 +18,7 @@ pub use decode::{decode, DecodeOptions, Decoded, DpError};
 pub use index::{Index, Options, KIND};
 pub use types::DpDictionary;
 
-use fgds_core::{Manifest, OptionSpec, Plugin, Registry, Result, StaticFiles, UiBundle};
+use fgds_core::{Manifest, OptionSpec, Plugin, Registry, Result, UiBundle};
 use std::sync::Arc;
 
 pub const PLUGIN: &str = "data-products";
@@ -28,10 +28,10 @@ pub const OPTION_DIR: &str = "dir";
 pub const OPTION_SETTLE_MS: &str = "settle-ms";
 pub const OPTION_MAX_BYTES: &str = "max-bytes";
 
-static FILES: StaticFiles = StaticFiles(&[
+const FILES: &[(&str, &[u8])] = &[
     ("data-products.js", include_bytes!("../ui/data-products.js")),
     ("lit-core.min.js", include_bytes!("../ui/lit-core.min.js")),
-]);
+];
 
 pub struct DataProductsPlugin;
 
@@ -71,7 +71,7 @@ impl Plugin for DataProductsPlugin {
             title: Some("Data Products"),
             order: 110,
             module: "data-products.js",
-            files: &FILES,
+            files: FILES,
         })?;
         reg.add_subcommand(Arc::new(cli::DpCommand))
     }

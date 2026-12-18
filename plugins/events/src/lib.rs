@@ -6,17 +6,17 @@ use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::Reader;
 use fgds_core::serde_json::{json, Map, Value};
+use fgds_core::UiBundle;
 use fgds_core::{
-    Access, Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
-    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, RouteAccess, Routes,
+    Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
+    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
-use fgds_core::{StaticFiles, UiBundle};
 use std::sync::Arc;
 
 pub const KIND: &str = "fprime.event";
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[("events.js", include_bytes!("../ui/events.js"))]);
+const UI_FILES: &[(&str, &[u8])] = &[("events.js", include_bytes!("../ui/events.js"))];
 
 pub struct EventsPlugin;
 
@@ -43,13 +43,9 @@ impl Plugin for EventsPlugin {
             title: Some("Events"),
             order: 20,
             module: "events.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
-        reg.add_routes(Routes {
-            prefix: "events",
-            router: Router::new().route("/definitions", get(definitions)),
-            access: vec![RouteAccess { method: "GET", path: "/definitions", access: Access::Read }],
-        })
+        reg.add_routes(Routes { prefix: "events", router: Router::new().route("/definitions", get(definitions)) })
     }
 }
 
