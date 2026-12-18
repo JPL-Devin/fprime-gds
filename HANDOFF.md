@@ -130,6 +130,13 @@ with the settings of the Python page that were dropped and why.
 
 ## Checks of the page
 `tests/browser/run.sh` (part of `scripts/check.sh`) runs `ui.py`: the page of fgds in a browser, against `Ref`.
+## Python client (`python/fgds_client`)
+- `docs/python-client.md`: use, the pytest options, and the method-by-method table against `IntegrationTestAPI`.
+- Tests: `python/tests/unit` against `fake_gds.py` (no flight software); the `Ref` integration tests of F Prime in `tests/cli/ref_int.py`.
+- One addition to the API: `GET /files/downlink` also gives `directory` (for `pipeline.down_store`).
+- Not done: `pipeline.client_socket`, `data_callback`, `uplink_file(packets=...)` (reasons in the table). The `Svc/*/test/int` files of F Prime were not run as a suite: they need the deployment and the directory layout of the F Prime CI.
+- 64-bit integers are text in the API; `TestApi` turns them into `int` from the type of the dictionary, `Client` does not.
+
 ## Next steps
 1. Review `docs/design/deviations.md` and update the design ("To change in the design").
 2. Then one branch per plugin crate, per the milestones of section 6.3.

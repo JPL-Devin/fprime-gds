@@ -366,6 +366,7 @@ def rust_side(args, out, store):
 
         # The routes and `fgds files` give the same files.
         listing = gds.get("/files/downlink")
+        assert listing["directory"] == os.path.join(store, "downlink"), listing["directory"]
         assert {f["name"]: f["size"] for f in listing["files"]} == {n: v[0] for n, v in found["downlinked"].items()}
         with gds.request("/files/downlink/down.bin") as response:
             assert response.read() == content("down", DOWN_SIZE)

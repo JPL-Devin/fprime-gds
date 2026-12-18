@@ -3,6 +3,7 @@
 import datetime
 import functools
 from enum import Enum
+from typing import Any, Dict, List, Optional, Union
 
 
 class _Bool:
@@ -53,11 +54,11 @@ class EventSeverity(Enum):
 class Time:
     """A flight time tag. Orders by base, seconds, microseconds, then context."""
 
-    def __init__(self, base=0, context=0, seconds=0, useconds=0):
+    def __init__(self, base: int = 0, context: int = 0, seconds: int = 0, useconds: int = 0) -> None:
         self.base, self.context, self.seconds, self.useconds = base, context, seconds, useconds
 
     @classmethod
-    def from_json(cls, value):
+    def from_json(cls, value: Optional[Dict[str, int]]) -> "Time":
         if value is None:
             return cls()
         return cls(value["base"], value["context"], value["seconds"], value["microseconds"])
@@ -65,7 +66,7 @@ class Time:
     def _key(self):
         return (self.base, self.seconds, self.useconds, self.context)
 
-    def get_float(self):
+    def get_float(self) -> float:
         return self.seconds + self.useconds / 1_000_000
 
     def __eq__(self, other):
@@ -102,7 +103,7 @@ class Time:
 class _Item:
     """Common part of the items built from one record."""
 
-    def __init__(self, record):
+    def __init__(self, record: Dict[str, Any]) -> None:
         self.record = record
         self.seq = int(record["seq"])
         self.id = record["id"]
@@ -110,13 +111,13 @@ class _Item:
         self.body = record.get("body") or {}
         self.name = self.body.get("name")
 
-    def get_id(self):
+    def get_id(self) -> int:
         return self.id
 
-    def get_time(self):
+    def get_time(self) -> Time:
         return self.time
 
-    def get_name(self):
+    def get_name(self) -> Optional[str]:
         return self.name
 
     def __str__(self):
@@ -135,17 +136,17 @@ class EventData(_Item):
         severity = self.body.get("severity")
         self.severity = EventSeverity[severity] if severity in EventSeverity.__members__ else severity
 
-    def get_args(self):
+    def get_args(self) -> List[Any]:
         """Argument values in dictionary order."""
         return self.args
 
-    def get_severity(self):
+    def get_severity(self) -> Union[EventSeverity, str, None]:
         return self.severity
 
-    def get_display_text(self):
+    def get_display_text(self) -> str:
         return self.display_text
 
-    def get_dict(self, time_zone=None):
+    def get_dict(self, time_zone: Optional[datetime.tzinfo] = None) -> Dict[str, Any]:
         return {
             "time": self.time.to_readable(time_zone),
             "raw_time": str(self.time),
@@ -156,7 +157,7 @@ class EventData(_Item):
             "display_text": self.display_text,
         }
 
-    def get_str(self, time_zone=None, verbose=False, csv=False):
+    def get_str(self, time_zone: Optional[datetime.tzinfo] = None, verbose: bool = False, csv: bool = False) -> str:
         when, raw = self.time.to_readable(time_zone), str(self.time)
         if verbose and csv:
             return f"{when},{raw},{self.name},{self.id},{self.severity},{self.display_text}"
@@ -173,13 +174,13 @@ class ChData(_Item):
         self.val = self.body.get("value")
         self.display_text = self.body.get("display_text", "")
 
-    def get_val(self):
+    def get_val(self) -> Any:
         return self.val
 
-    def get_display_text(self):
+    def get_display_text(self) -> str:
         return self.display_text
 
-    def get_dict(self, time_zone=None):
+    def get_dict(self, time_zone: Optional[datetime.tzinfo] = None) -> Dict[str, Any]:
         return {
             "time": self.time.to_readable(time_zone),
             "raw_time": str(self.time),
@@ -188,7 +189,7 @@ class ChData(_Item):
             "display_text": self.display_text,
         }
 
-    def get_str(self, time_zone=None, verbose=False, csv=False):
+    def get_str(self, time_zone: Optional[datetime.tzinfo] = None, verbose: bool = False, csv: bool = False) -> str:
         when, raw = self.time.to_readable(time_zone), str(self.time)
         if verbose and csv:
             return f"{when},{raw},{self.name},{self.id},{self.display_text}"
@@ -209,10 +210,10 @@ class CmdData(_Item):
         self.client = self.body.get("client")
         self.outcome = self.body.get("outcome")
 
-    def get_args(self):
+    def get_args(self) -> List[Any]:
         return self.args
 
-    def get_str(self, time_zone=None, verbose=False, csv=False):
+    def get_str(self, time_zone: Optional[datetime.tzinfo] = None, verbose: bool = False, csv: bool = False) -> str:
         return f"{self.record.get('ground_time')}: {self.name} ({self.id}) {self.args} {self.outcome}"
 
 
