@@ -16,6 +16,8 @@ use fgds_core::serde_json::{json, Map, Value};
 pub struct Statement {
     /// Line of the time tag, from 1.
     pub line: usize,
+    /// Column of the time tag, from 1.
+    pub column: usize,
     pub relative: bool,
     /// The time as written, without the leading `R` or `A`.
     pub time: String,
@@ -284,7 +286,7 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Statement, SyntaxError> {
-        let line = self.line;
+        let (line, column) = (self.line, self.column);
         let relative = match self.peek() {
             Some('R') => true,
             Some('A') => false,
@@ -308,7 +310,7 @@ impl Parser {
             }
             args.push(self.value()?);
         }
-        Ok(Statement { line, relative, time, mnemonic, args, arg_error: self.arg_error.take() })
+        Ok(Statement { line, column, relative, time, mnemonic, args, arg_error: self.arg_error.take() })
     }
 }
 

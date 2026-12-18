@@ -1,0 +1,25 @@
+/* The Sequences tab. Colours come from the variables of the page shell, with a fallback each. */
+fgds-sequences .CodeMirror {
+  height: 26em; border: 1px solid var(--border, #c8ccd0); color: inherit; background: var(--surface, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+}
+fgds-sequences .CodeMirror-gutters { background: var(--surface-muted, rgba(128, 128, 128, 0.1)); border-right: 1px solid var(--border, #c8ccd0); }
+fgds-sequences .CodeMirror-linenumber { color: var(--muted, #6c757d); }
+fgds-sequences .CodeMirror-cursor { border-left-color: currentColor; }
+fgds-sequences .cm-comment { color: var(--muted, #6c757d); font-style: italic; }
+fgds-sequences .cm-keyword { color: var(--accent, #0d6efd); }
+fgds-sequences .cm-string { color: var(--string, #2f9e44); }
+fgds-sequences .cm-number { color: var(--number, #d9480f); }
+/* The marks of the lint addon; its own style sheet draws them with data: images, which the page refuses. */
+.CodeMirror-lint-markers { width: 14px; }
+.CodeMirror-lint-marker-error { width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--danger, #c92a2a); cursor: pointer; }
+.CodeMirror-lint-mark-error { text-decoration: underline wavy var(--danger, #c92a2a); }
+.CodeMirror-lint-tooltip {
+  position: fixed; z-index: 100; max-width: 600px; padding: 2px 6px; border: 1px solid var(--border, #c8ccd0); border-radius: 2px;
+  background: var(--surface-raised, #fff8dc); color: var(--text, #212529); white-space: pre-wrap; font-size: 12.5px;
+}
+.CodeMirror-hints { z-index: 100; font-size: 12.5px; }
+fgds-sequences #sequence-signature { min-height: 1.5em; margin: 4px 0; }
+fgds-sequences #sequence-signature .current { font-weight: 700; text-decoration: underline; }
+fgds-sequences #sequence-problems td.where { cursor: pointer; white-space: nowrap; color: var(--accent, #0d6efd); }
+fgds-sequences #sequence-result { display: block; width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

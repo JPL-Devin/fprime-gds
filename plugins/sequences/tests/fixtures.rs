@@ -96,6 +96,44 @@ fn argument_count() {
     assert!(compile("R00:00:00 cmdDisp.CMD_NO_OP\nR00:00:02 cmdDisp.CMD_STRING \"a\"\n", false).is_ok());
 }
 
+/// `check` places every error for an editor: the line and column of the statement, or of the character
+/// where the text stops being a sequence.
+#[test]
+fn diagnostics_carry_line_and_column() {
+    let dict = sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let check = |text: &str| -> Vec<(usize, usize, String)> {
+        let errors = sequences::check(text, &dict, 0xFFFF, true).err().unwrap_or_default();
+        errors.into_iter().map(|e| (e.line, e.column, e.message)).collect()
+    };
+    assert_eq!(
+        check(
+            "R00:00:00 cmdDisp.CMD_NO_OP
+"
+        ),
+        []
+    );
+    assert_eq!(
+        check(
+            "; comment
+  R00:00:00 cmdDisp.CMD_NO_OP 1
+R00:00:01 cmdDisp.CMD_STRING
+"
+        ),
+        [
+            (2, 3, "cmdDisp.CMD_NO_OP takes 0 arguments, 1 given".to_string()),
+            (3, 1, "cmdDisp.CMD_STRING takes 1 arguments, 0 given".to_string()),
+        ]
+    );
+    assert_eq!(
+        check(
+            "R00:00:00 cmdDisp.CMD_NO_OP
+R00:00:01 ?
+"
+        ),
+        [(2, 11, "syntax error: unexpected '?'".to_string())]
+    );
+}
+
 /// A float literal beyond a double is refused, quoted or not: it is not sent as infinity.
 #[test]
 fn a_float_literal_beyond_a_double_is_refused() {

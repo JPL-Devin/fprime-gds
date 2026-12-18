@@ -15,6 +15,7 @@ import struct
 import time
 import subprocess
 import sys
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 from playwright.sync_api import expect, sync_playwright
@@ -28,12 +29,13 @@ BINARY, BROKEN_BINARY, REF, DICTIONARY, OUT = sys.argv[1:6]
 os.makedirs(OUT, exist_ok=True)
 # In the order of the Python GDS page, then the tab it does not have.
 TABS = {"commands": "Commanding", "events": "Events", "channels": "Channels", "uplink": "Uplink", "downlink": "Downlink",
-        "dictionary": "Dictionaries", "charts": "Charts", "logs": "Logs", "sequences": "Sequences", "advanced": "Advanced",
+        "dictionary": "Dictionaries", "charts": "Charts", "logs": "Logs", "sequences": "Sequences", "dashboard": "Dashboard",
+        "advanced": "Advanced",
         "data-products": "Data Products"}
 ELEMENTS = {"commands": "commands-tab", "events": "events-tab", "channels": "channels-tab",
             "dictionary": "dictionary-tab", "logs": "logs-tab", "advanced": "advanced-tab",
             "uplink": "fgds-uplink", "downlink": "fgds-downlink", "data-products": "data-products-tab",
-            "charts": "charts-tab", "sequences": "fgds-sequences"}
+            "charts": "charts-tab", "sequences": "fgds-sequences", "dashboard": "dashboard-tab"}
 HTML = '<img src=x onerror=injected=1><b>x</b>'  # within the 40 characters of the argument
 NO_OP_STRING = "CdhCore.cmdDisp.CMD_NO_OP_STRING"
 COUNTER = "CdhCore.cmdDisp.CommandsDispatched"
@@ -64,7 +66,7 @@ def stock(browser, gds):
                "channels": "#channels-table tbody tr", "dictionary": "#dictionary-table tbody tr",
                "logs": "#logs-select option", "advanced": "#advanced-plugins tbody tr",
                "uplink": "#files", "downlink": "table", "data-products": "table.products",
-               "charts": ".chart-channel option", "sequences": "#sequence-text"}
+               "charts": ".chart-channel option", "sequences": "#sequence-editor .CodeMirror", "dashboard": "#dashboard-open"}
     for tab in TABS:
         show(page, tab)
         page.wait_for_selector(f"{ELEMENTS[tab]} {content[tab]}", state="attached")
@@ -487,7 +489,7 @@ def stock(browser, gds):
     for button in opened.value.locator("#tabs button[data-tab]").all():
         button.click()
         names[button.get_attribute("data-tab")] = opened.value.url.split("#")[1]
-    python = ["Commanding", "Events", "Channels", "Uplink", "Downlink", "Dictionaries", "Charts", "Logs", "Sequences", "Advanced"]
+    python = ["Commanding", "Events", "Channels", "Uplink", "Downlink", "Dictionaries", "Charts", "Logs", "Sequences", "Dashboard", "Advanced"]
     assert [name for name in names.values() if name != "Data%20Products"] == python, names
     for tab, name in names.items():
         for fragment in (name, tab):
@@ -539,6 +541,7 @@ def stock(browser, gds):
 
     files_and_products(page, gds)
     charts_and_sequences(page, gds, problems)
+    dashboard(page, gds)
     stream_that_ends(browser, gds)
 
     for tab, title in TABS.items():
@@ -779,6 +782,28 @@ def files_and_products(page, gds):
     shown = products.locator(".panel").inner_text()
     step(f"Data Products tab: {product} downlinked by Ref appears in the watched directory; its detail opens, "
          f"decoded ({products.locator('.panel table.tree tr').count()} lines, {len(shown)} characters)")
+    # The records, one row each; the filter keeps the rows that hold its text.
+    records = products.locator("table.records tbody tr")
+    assert products.locator("table.records th").all_text_contents() == ["#", "Record", "Id", "Value"]
+    count = records.count()
+    names = products.locator("table.records tbody td:nth-child(2)").all_text_contents()
+    assert count > 1 and len(set(names)) == count, names
+    products.locator(".record-filter").fill(names[0])
+    expect(records).to_have_count(names.count(names[0]))
+    products.locator(".record-filter").fill("")
+    expect(records).to_have_count(count)
+    # The file as Ref wrote it, and the decoded JSON.
+    with page.expect_download() as download:
+        products.locator("a.raw").click()
+    sent = open(f"{gds.out}/ref/DpCat/{product}", "rb").read()
+    # The name is the one of the downlinked file, which holds the directory of the flight side.
+    assert download.value.suggested_filename.endswith(product) and open(download.value.path(), "rb").read() == sent
+    with page.expect_download() as download:
+        products.locator("a.export").click()
+    exported = json.load(open(download.value.path()))
+    assert download.value.suggested_filename.endswith(product.replace(".fdp", ".json")) and len(exported["Records"]) == count
+    step(f"Data Products tab: {count} records in a table of one row each, filtered by record name; Download file gives the "
+         f"{len(sent)} bytes Ref wrote, Export JSON the decoded product")
 
 
 def chart_views(page, charts, canvas):
@@ -948,6 +973,20 @@ def charts_and_sequences(page, gds, problems):
     scenario.wait_for("a point of the array element", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
     assert float(canvas.nth(1).get_attribute("data-first")) in [float(r["body"]["value"][1]) for r in depth()[known - 1:]]
     chart_views(page, charts, canvas)
+    # Export: the points of the chart as CSV, and the picture as PNG.
+    with page.expect_download() as download:
+        charts.locator(".chart-export-data").first.click()
+    lines = open(download.value.path()).read().splitlines()
+    plotted = page.evaluate('() => Chart.getChart(document.querySelector("charts-tab canvas")).data.datasets[0].data')
+    assert download.value.suggested_filename == f"{COUNTER}.csv" and lines[0] == "time,value", lines[:2]
+    assert len(plotted) >= 1 and [(datetime.fromisoformat(a.replace("Z", "+00:00")).timestamp() * 1000, float(b))
+                                  for a, b in (line.split(",") for line in lines[1:])] == [
+        (float(int(point["x"])), float(point["y"])) for point in plotted], (lines, plotted)
+    with page.expect_download() as download:
+        charts.locator(".chart-export-image").first.click()
+    assert download.value.suggested_filename == f"{COUNTER}.png"
+    assert open(download.value.path(), "rb").read(8) == b"\x89PNG\r\n\x1a\n"
+    step(f"Charts export: {len(lines) - 1} points of the chart as CSV (time, value), and the chart as a PNG image")
     charts.locator(".chart-remove").first.click()
     expect(canvas).to_have_count(1)
     assert charts.locator(".chart-channel").first.input_value() == "ComCcsds.comQueue.comQueueDepth.1"
@@ -984,7 +1023,11 @@ def charts_and_sequences(page, gds, problems):
     show(page, "sequences")
     tab = page.locator("fgds-sequences")
     text = "; two commands\nR00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING \"from a sequence\"\n"
-    assert tab.locator("#sequence-text").input_value() == "" and not tab.locator("#sequence-run").is_enabled()
+    written = lambda: page.evaluate('() => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.getValue()')
+    write = lambda value: page.evaluate(
+        '(value) => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.setValue(value)', value)
+    assert written() == "" and not tab.locator("#sequence-run").is_enabled()
+    assert not tab.locator("#sequence-binary").is_enabled()
     staged = gds.get("/files/uplink")["directory"]
     expect(tab.locator("#sequence-name-error")).to_have_text("Supply filename ending with .seq")
     tab.locator("#sequence-uplink").click()
@@ -993,7 +1036,7 @@ def charts_and_sequences(page, gds, problems):
     tab.locator("#sequence-name").fill("page.seq")
     # A directory of the flight side; `Ref` runs in a directory of this check, and a command takes 40 characters.
     tab.locator("#sequence-directory").fill(".")
-    tab.locator("#sequence-text").fill("R00:00:00 Not.a.COMMAND\n")
+    write("R00:00:00 Not.a.COMMAND\n")
     tab.locator("#sequence-uplink").click()
     wrong = f"{staged}/page.seq:1: 'Not.a.COMMAND' does not match any command in the command dictionary."
     expect(tab.locator("#sequence-result")).to_have_value(wrong)
@@ -1001,8 +1044,28 @@ def charts_and_sequences(page, gds, problems):
     # Round 10, F10-2: a wrong number of arguments is refused as by `fgds seqgen` and `command-send`, with the
     # line and the command; nothing is built or uplinked.
     uplinks = len(gds.get("/files/uplink")["files"])
-    tab.locator("#sequence-text").fill("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_TEST_CMD_1\n"
-                                       "R00:00:02 CdhCore.cmdDisp.CMD_NO_OP 1, 2\n")
+    write("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_TEST_CMD_1\n"
+          "  R00:00:02 CdhCore.cmdDisp.CMD_NO_OP 1, 2\n")
+    # As it is written: every error with its line and column, listed under the editor and marked in it.
+    where = lambda: [(r.locator("td").nth(0).inner_text(), r.locator("td").nth(1).inner_text())
+                     for r in tab.locator("#sequence-problems tbody tr").all()]
+    scenario.wait_for("the errors of the text", lambda: len(where()) == 2)
+    assert where() == [("2:1", "CdhCore.cmdDisp.CMD_TEST_CMD_1 takes 3 arguments, 0 given"),
+                       ("3:3", "CdhCore.cmdDisp.CMD_NO_OP takes 0 arguments, 2 given")], where()
+    expect(tab.locator(".CodeMirror-lint-marker-error")).to_have_count(2)
+    assert tab.locator(".CodeMirror-lint-mark-error").count() >= 2
+    tab.locator("#sequence-problems td.where").nth(1).click()
+    assert page.evaluate('() => { const c = document.querySelector("#sequence-editor .CodeMirror").CodeMirror.getCursor(); '
+                         'return [c.line, c.ch]; }') == [2, 2]
+    # A text that cannot be read has the one error, at the character.
+    write("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:03 ?\n")
+    scenario.wait_for("the syntax error", lambda: where() == [("2:11", "syntax error: unexpected '?'")])
+    write("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_TEST_CMD_1\n"
+          "R00:00:02 CdhCore.cmdDisp.CMD_NO_OP 1, 2\n")
+    # Build: the errors of the compiler, nothing to save or to uplink.
+    tab.locator("#sequence-build").click()
+    expect(tab.locator("#sequence-result")).to_have_value(re.compile("CMD_TEST_CMD_1 takes 3 arguments, 0 given"))
+    assert not tab.locator("#sequence-binary").is_enabled()
     tab.locator("#sequence-uplink").click()
     expect(tab.locator("#sequence-result")).to_have_value(
         f"{staged}/page.seq:2: CdhCore.cmdDisp.CMD_TEST_CMD_1 takes 3 arguments, 0 given\n"
@@ -1015,11 +1078,20 @@ def charts_and_sequences(page, gds, problems):
         tab.locator("#sequence-open").click()
     chooser.value.set_files({"name": "opened.seq", "mimeType": "text/plain", "buffer": text.encode()})
     expect(tab.locator("#sequence-name")).to_have_value("opened.seq")
-    assert tab.locator("#sequence-text").input_value() == text
+    assert written() == text
     tab.locator("#sequence-name").fill("page.seq")
     with page.expect_download() as download:
         tab.locator("#sequence-save").click()
     assert download.value.suggested_filename == "page.seq" and open(download.value.path()).read() == text
+    expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
+    # Build alone: the binary is made and can be saved; nothing is uplinked.
+    tab.locator("#sequence-build").click()
+    expect(tab.locator("#sequence-result")).to_have_value(re.compile(r"^Sequence is \d+ bytes with timebase ANY\nCRC: \d+ \(0x[0-9A-F]+\)\n$"))
+    with page.expect_download() as download:
+        tab.locator("#sequence-binary").click()
+    saved = open(download.value.path(), "rb").read()
+    assert download.value.suggested_filename == "page.bin" and len(gds.get("/files/uplink")["files"]) == uplinks
+    assert not tab.locator("#sequence-run").is_enabled()
     tab.locator("#sequence-uplink").click()
     expect(tab.locator("#sequence-result")).to_have_value(re.compile("Please confirm"))
     said = tab.locator("#sequence-result").input_value()
@@ -1030,7 +1102,7 @@ def charts_and_sequences(page, gds, problems):
     built = open(f"{gds.out}/page.tool.bin", "rb").read()
     scenario.wait_for("the sequence on the Ref side",
                       lambda: os.path.exists(f"{gds.out}/ref/page.bin") and os.path.getsize(f"{gds.out}/ref/page.bin") == len(built))
-    assert open(f"{gds.out}/ref/page.bin", "rb").read() == built
+    assert open(f"{gds.out}/ref/page.bin", "rb").read() == built and saved == built
     scenario.wait_for("the uplink finished", lambda: [t for t in gds.get("/files/uplink")["files"]
                                                      if t["name"] == "page.bin" and t["state"] == "finished"])
     crc = struct.unpack(">I", built[-4:])[0]
@@ -1043,9 +1115,130 @@ def charts_and_sequences(page, gds, problems):
                                                    if e["body"]["name"] == "Ref.cmdSeq.CS_SequenceComplete"])
     ran = [e["body"]["name"].rsplit(".", 1)[1] for e in gds.records("fprime.event")[before:]]
     assert "NoOpStringReceived" in ran, ran
+    # Completion while writing: the commands that hold the word, then the constants of an enumeration argument.
+    write("")
+    tab.locator("#sequence-editor .CodeMirror").click()
+    page.keyboard.type("R00:00:00 cmdDisp.CMD_NO")
+    hints = page.locator(".CodeMirror-hints li")
+    expect(hints).to_have_text(["CdhCore.cmdDisp.CMD_NO_OP", NO_OP_STRING])
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    assert written() == f"R00:00:00 {NO_OP_STRING}"
+    page.keyboard.type(" ")
+    expect(tab.locator("#sequence-signature")).to_contain_text("arg1")
+    page.keyboard.type('"x"\nR00:00:01 Ref.typeDemo.CHOICE ')
+    page.keyboard.press("Control+Space")
+    expect(hints).to_have_text(["ONE", "TWO", "RED", "BLUE"])
+    page.keyboard.type("R")
+    expect(hints).to_have_text(["RED"])
+    page.keyboard.press("Enter")
+    assert written() == f'R00:00:00 {NO_OP_STRING} "x"\nR00:00:01 Ref.typeDemo.CHOICE RED'
+    expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
+    step("Sequences editor: errors listed and marked with line and column as the text is written; Build shows the errors "
+         "of the compiler or gives the binary to save, without an uplink; command names complete from the dictionary "
+         "and the constants of an enumeration argument from its type")
     step(f"Sequences tab: a sequence with an unknown command is refused ({refused.strip()[:60]!r}), one with a command given too few or too many arguments is refused naming line and command; one opened from a file is saved, built "
          f"({len(built)} bytes, equal to `fgds seqgen`), uplinked with the messages of the Python GDS page, and run with "
          f"the Run button: {', '.join(ran)}")
+
+
+DASHBOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples", "ref-dashboard.json")
+
+
+def dashboard(page, gds):
+    """The Dashboard tab shows the widgets of a definition file, live, and keeps the file last loaded."""
+    show(page, "dashboard")
+    tab = page.locator("dashboard-tab")
+    load = lambda name, text: tab.locator("#dashboard-file").set_input_files(
+        {"name": name, "mimeType": "application/json", "buffer": text.encode()})
+    expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    assert not tab.locator("#dashboard-save").is_enabled()
+    for text, said in (("{", "wrong.json was not loaded: the file is not JSON"),
+                       ('{"widgets": 3}', 'wrong.json was not loaded: the file must hold an object with a list "widgets"')):
+        load("wrong.json", text)
+        expect(tab.locator("#dashboard-error")).to_contain_text(said)
+        assert tab.locator("#dashboard-widgets").count() == 0
+
+    # The example for Ref, as committed.
+    tab.locator("#dashboard-file").set_input_files(DASHBOARD)
+    expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")
+    expect(tab.locator("#dashboard-name")).to_have_text("ref-dashboard.json")
+    assert tab.locator("#dashboard-error").count() == 0 and tab.locator(".widget-problem").count() == 0
+    value = lambda name: tab.locator(f"gds-widget-channels tr[data-channel='{name}'] td").nth(2)
+    expect(value(COUNTER)).to_have_text(re.compile(r"^\d+$"))
+    count = int(value(COUNTER).inner_text())
+    tab.locator("gds-widget-command button", has_text="No-op").first.click()
+    expect(value(COUNTER)).to_have_text(str(count + 1))
+    expect(tab.locator("gds-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")
+    events = tab.locator("gds-widget-events").first.locator("tbody tr")
+    expect(events.first).to_contain_text("OpCodeCompleted")
+    # A command form: one input per argument; a command with its arguments in the file.
+    form = tab.locator("gds-widget-command", has=page.locator(f"button[title='{NO_OP_STRING}']"))
+    form.locator("input[data-arg=arg1]").fill(HTML)
+    form.locator("button").click()
+    expect(events.filter(has_text="NoOpStringReceived").first).to_contain_text(HTML)
+    assert page.evaluate("() => window.injected") is None and tab.locator("gds-widget-events img").count() == 0
+    tab.locator("gds-widget-command button", has_text="1 Hz sine").click()
+    expect(events.filter(has_text="SettingsChanged").first).to_contain_text("SINE")
+    assert len(events.all()) <= 8
+    # Tabs: one list of widgets at a time; the chart of the third tab plots the samples that arrive.
+    assert tab.locator("gds-widget-chart canvas").count() == 0
+    tab.locator("gds-widget-tabs [role=tab]", has_text="Warnings").click()
+    expect(tab.locator("gds-widget-events").first).to_be_hidden()
+    expect(tab.locator("gds-widget-events").nth(1)).to_contain_text("Warnings and fatal events")
+    tab.locator("gds-widget-tabs [role=tab]", has_text="Charts").click()
+    canvas = tab.locator("gds-widget-chart canvas")
+    expect(canvas).to_have_count(2)
+    expect(tab.locator("gds-widget-chart .widget-title")).to_have_text(["Ref.SG1.Output", "Commands dispatched"])
+    gds.post("/commands", {"name": "CdhCore.cmdDisp.CMD_NO_OP", "args": []})
+    scenario.wait_for("a point in the chart of the dashboard", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
+    page.screenshot(path=f"{OUT}/dashboard-charts.png")
+    step("Dashboard tab: a file that is not a definition is refused with the reason; the Ref example shows its title, "
+         "channel values that follow the telemetry, events, a command button, a command form and a command with fixed "
+         "arguments that are sent, tabs, and charts that plot; text of the flight side is shown as text")
+
+    # The dashboard last loaded is there again in a new page; Save gives the file back; Close forgets it.
+    with page.context.expect_page() as opened:
+        page.click("#new-window")
+    again = opened.value
+    expect(again.locator("#dashboard-title")).to_have_text("Ref overview")
+    expect(again.locator(f"gds-widget-channels tr[data-channel='{COUNTER}'] td").nth(2)).to_have_text(re.compile(r"^\d+$"))
+    with again.expect_download() as download:
+        again.locator("#dashboard-save").click()
+    assert download.value.suggested_filename == "ref-dashboard.json"
+    assert open(download.value.path()).read() == open(DASHBOARD).read()
+    again.close()
+
+    # What a definition cannot do: markup is text, a type no plugin provides and a name the dictionary does not have
+    # get a box that says so, and the widgets beside them work.
+    load("odd.json", json.dumps({"title": HTML, "widgets": [
+        {"type": "text", "text": HTML}, {"type": "box", "title": HTML, "widgets": [{"type": "link-state"}, {"type": "script"}]},
+        {"type": "command", "command": "Not.a.COMMAND"}, {"type": "chart", "channel": "Ref.typeDemo.ChoiceCh"},
+        {"type": "channels", "channels": ["Not.a.Channel", COUNTER]}, "text", {"widgets": []}]}))
+    expect(tab.locator("#dashboard-title")).to_have_text(HTML)
+    expect(tab.locator("gds-widget-text")).to_have_text(HTML)
+    assert tab.locator("#dashboard-widgets img, #dashboard-widgets b, #dashboard-title img").count() == 0
+    assert page.evaluate("() => window.injected") is None
+    expect(tab.locator(".widget-problem")).to_have_text([
+        'Unknown widget type "link-state": no plugin of this GDS provides it.',
+        'Unknown widget type "script": no plugin of this GDS provides it.',
+        'No such command in the dictionary: "Not.a.COMMAND"',
+        'No such numeric channel in the dictionary: "Ref.typeDemo.ChoiceCh"',
+        'A widget needs a "type": "text"', 'A widget needs a "type": {"widgets":[]}'])
+    expect(value("Not.a.Channel")).to_have_text("no such channel in the dictionary")
+    expect(value(COUNTER)).to_have_text(re.compile(r"^\d+$"))
+    tab.locator("#dashboard-close").click()
+    expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    assert tab.locator("#dashboard-widgets").count() == 0
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "dashboard")
+    expect(page.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    tab.locator("#dashboard-file").set_input_files(DASHBOARD)
+    expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")
+    step("Dashboard tab: the dashboard last loaded is shown again in a new page and saved as the file loaded; markup in a "
+         "definition is shown as text; an unknown widget type, command or channel gets a box naming it; Close forgets "
+         "the dashboard")
 
 
 def stream_that_ends(browser, gds):
@@ -1099,6 +1292,13 @@ def broken(browser, gds):
     for tab in TABS:
         show(page, tab)
         expect(page.locator(ELEMENTS[tab])).to_be_visible()
+    # A widget type of a project plugin: the dashboard shows it with the options of the definition.
+    show(page, "dashboard")
+    page.locator("#dashboard-file").set_input_files({"name": "project.json", "mimeType": "application/json", "buffer": json.dumps(
+        {"widgets": [{"type": "link-state", "label": "Radio"}]}).encode()})
+    expect(page.locator("gds-widget-link-state")).to_have_text("Radio: connected")
+    assert page.locator(".widget-problem").count() == 0
+    step("a plugin of the project adds the widget type link-state: a dashboard that names it shows it, live")
     show(page, "events")
     count = page.locator("#events-table tbody tr").count()
     gds.post("/commands", {"name": "CdhCore.cmdDisp.CMD_NO_OP", "args": []})

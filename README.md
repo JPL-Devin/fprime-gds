@@ -6,4 +6,5 @@ A from-scratch re-implementation of the F Prime Ground Data System in Rust. This
 - [Comparison with YAMCS](docs/design/yamcs-comparison.md): what was adopted from YAMCS and what was not.
 - [fgds repl](docs/repl.md): an interactive prompt on a running GDS.
 - [fgds tui](docs/tui.md): the same prompt on a screen of three panes.
+- [Dashboard](docs/dashboard.md): the definition file of the Dashboard tab, and how a plugin adds a widget type.
 - [HANDOFF.md](HANDOFF.md): current state, decisions and next steps.

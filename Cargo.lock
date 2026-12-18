@@ -489,6 +489,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dashboard"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -655,6 +662,7 @@ dependencies = [
  "comm-uart",
  "comm-udp",
  "commands",
+ "dashboard",
  "data-products",
  "dictionary-tab",
  "events",

@@ -354,8 +354,12 @@ pub(crate) fn routes() -> Routes {
     let read = |path| RouteAccess { method: "GET", path, access: Access::Read };
     Routes {
         prefix: "data-products",
-        router: Router::new().route("/", get(list)).route("/:hash", get(detail)).route("/:hash/export", get(export)),
-        access: vec![read("/"), read("/:hash"), read("/:hash/export")],
+        router: Router::new()
+            .route("/", get(list))
+            .route("/:hash", get(detail))
+            .route("/:hash/export", get(export))
+            .route("/:hash/raw", get(raw)),
+        access: vec![read("/"), read("/:hash"), read("/:hash/export"), read("/:hash/raw")],
     }
 }
 
@@ -456,13 +460,29 @@ async fn export(
     let body = entry(&ctx, &hash).await?;
     let decoded = decoded(&ctx, &body, &query)?
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "decode_failed", e.to_string()))?;
-    let name = Path::new(body["name"].as_str().unwrap_or("product")).with_extension("json");
+    let text = fgds_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default();
+    Ok(attachment(&body, Some("json"), "application/json", text.into_bytes()))
+}
+
+/// `GET /api/v1/data-products/<hash>/raw`: the file of this product, as it was indexed.
+async fn raw(State(ctx): State<Context>, UrlPath(hash): UrlPath<String>) -> ApiResult<Response> {
+    let body = entry(&ctx, &hash).await?;
+    let data = content(&Options::from_config(&ctx.config), &body)?;
+    Ok(attachment(&body, None, "application/octet-stream", data))
+}
+
+/// `content` as a file to save, named after the product, with `extension` in place of its own.
+fn attachment(body: &Value, extension: Option<&str>, content_type: &str, content: Vec<u8>) -> Response {
+    let mut name = PathBuf::from(body["name"].as_str().unwrap_or("product"));
+    if let Some(extension) = extension {
+        name.set_extension(extension);
+    }
     // The name comes from a file: keep only what is safe inside a quoted header value.
     let name: String =
         name.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
     let headers = [
-        (header::CONTENT_TYPE, "application/json".to_string()),
+        (header::CONTENT_TYPE, content_type.to_string()),
         (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
     ];
-    Ok((headers, fgds_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default()).into_response())
+    (headers, content).into_response()
 }

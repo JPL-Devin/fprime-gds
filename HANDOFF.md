@@ -119,10 +119,15 @@ Access control, the stall watchdog, the load test, project rules checked before 
 Controls of the Python page that fgds does not have. None changes bytes sent to `Ref`.
 - Paging buttons (`First` `<` `>` `Last`), position field and scroll lock of the tables (Commanding history, Events, Channels, Uplink, Downlink, Dictionaries); sorting of the Commanding history and Dictionaries tables.
 - Light/dark switch.
-- Sequences: `Build` panel, editor with completion.
 - Composite channel values as an expandable table.
-- Dashboard tab (milestone M6).
 - Advanced tab: polling intervals, `event_buffer_size`, `command_buffer_size`, `response_object_limit`, `compact_commanding`, the statistics tables and the error list with `Clear Errors` (`channels_display_last_received` is built).
+
+## Dashboard, Sequences editor, Charts export, Data Products downloads
+- Dashboard: `plugins/dashboard` (no route; the definition is a JSON file loaded in the page, kept in the browser), format and widget types in `docs/dashboard.md`, example `examples/ref-dashboard.json`. A widget type `name` is the custom element `gds-widget-name`: `chart` is defined by `plugins/charts`, `link-state` by `examples/browser-gds` (the extension example, loaded by the browser check).
+- Sequences: the editor is CodeMirror 5.65.21 (vendored, MIT, `plugins/sequences/ui/codemirror`). `POST /api/v1/sequences/check` gives every error of a text with line and column (`sequences::check`); the editor marks them, completes command names and enumeration or boolean arguments from the dictionary, and has `Build` and `Save Binary` beside `Uplink` and `Run`.
+- Charts: `Export Data` (CSV) and `Export Image` (PNG) per chart. One series per chart, as the Python page.
+- Data Products: `GET /api/v1/data-products/<hash>/raw` (the file, checked as for the export), a records table with a filter, `Download file`.
+- `tests/browser/ui.py` names `Ref.blockDrv.BD_Cycles`: it needs a `Ref` from before fprime `a702ee9a99` ("Remove rotted Ref components"). Against the current fprime `devel` the Channels `Edit View` step fails; this was so before this work.
 
 ## Checks of the page
 `tests/browser/run.sh` (part of `scripts/check.sh`) runs `ui.py`: the page of fgds in a browser, against `Ref`.
