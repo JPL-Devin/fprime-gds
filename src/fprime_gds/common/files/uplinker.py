@@ -7,6 +7,7 @@ handshake packet in return before the next chunk is sent out.
 
 @author lestarch
 """
+import contextlib
 import os
 import queue
 import threading
@@ -329,7 +330,8 @@ class FileUplinker(fprime_gds.common.handlers.DataHandler):
         self.active.close()
         self.sequence = 0
         self.state = FileStates.END_WAIT
-        os.remove(self.active.source)
+        with contextlib.suppress(OSError):  # Must not prevent the next uplink
+            os.remove(self.active.source)
         # Immediate termination items
         if not wait_for_handshake:
             self.state = FileStates.IDLE

@@ -132,7 +132,7 @@ def test_waits_for_finished_state(tmp_path):
 
 
 @pytest.mark.gds_cli
-@pytest.mark.parametrize("state", ["CANCELED", "TIMEOUT"])
+@pytest.mark.parametrize("state", ["CANCELED", "TIMEOUT", "ERROR"])
 def test_failure_states_exit_nonzero(tmp_path, state):
     local_file = tmp_path / "data.bin"
     local_file.write_bytes(b"\x01\x02\x03")

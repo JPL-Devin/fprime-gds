@@ -10,6 +10,7 @@ communications layer.
 from pathlib import Path
 import fprime_gds.common.files.downlinker
 import fprime_gds.common.files.uplinker
+from fprime_gds.common.files.cfdp import CfdpDownlinker, CfdpUplinker
 
 
 class Filing:
@@ -25,7 +26,7 @@ class Filing:
         self.__downlinker = None
 
     def setup_file_handling(
-        self, down_store, file_encoder, file_decoder, distributor, log_dir, cooldown=0.5, chunk=256,
+        self, down_store, file_encoder, file_decoder, distributor, log_dir, cooldown=0.5, chunk=256, cfdp=None,
     ):
         """
         Sets up the file handling (uplink and downlink) from a pair of encoders and decoders.
@@ -35,14 +36,20 @@ class Filing:
         :param file_encoder: file encoder for uplink
         :param file_decoder: file decoder for downlink
         :param distributor: data distributor to register handshaking to
-        :param log_dir: log directory to output downlink logs
+        :param log_dir: log directory to output downlink logs (not written with CFDP)
         :param cooldown: cooldown period between uplink packets
         :param chunk: size of the data payload for a file uplink
+        :param cfdp: (local entity id, remote entity id) to use CFDP class 1 instead of the F Prime file protocol
         """
-        self.__uplinker = fprime_gds.common.files.uplinker.FileUplinker(file_encoder, cooldown=cooldown, chunk=chunk)
-        self.__downlinker = fprime_gds.common.files.downlinker.FileDownlinker(
-            down_store, log_dir=log_dir
-        )
+        if cfdp is None:
+            self.__uplinker = fprime_gds.common.files.uplinker.FileUplinker(
+                file_encoder, cooldown=cooldown, chunk=chunk
+            )
+            self.__downlinker = fprime_gds.common.files.downlinker.FileDownlinker(down_store, log_dir=log_dir)
+        else:
+            self.__uplinker = CfdpUplinker(file_encoder, *cfdp, cooldown=cooldown, chunk=chunk)
+            self.__downlinker = CfdpDownlinker(down_store, local_eid=cfdp[0])
+            file_decoder.passthrough = True  # PDUs are decoded by the downlinker
         file_decoder.register(self.__downlinker)
         distributor.register("FW_PACKET_HAND", self.__uplinker)
         try:
