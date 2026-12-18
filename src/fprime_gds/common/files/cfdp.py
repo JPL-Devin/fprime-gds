@@ -15,10 +15,11 @@ import threading
 import time
 
 from spacepackets.cfdp import ChecksumType, ConditionCode, PduConfig, TransmissionMode
-from spacepackets.cfdp.pdu import EofPdu, FileDataPdu, MetadataParams, MetadataPdu, PduFactory
+from spacepackets.cfdp.pdu import EofPdu, FileDataPdu, GenericPduPacket, MetadataParams, MetadataPdu, PduFactory
 from spacepackets.cfdp.pdu.file_data import FileDataParams
 from spacepackets.util import UnsignedByteField
 
+from fprime_gds.common.encoders.file_encoder import FileEncoder
 from fprime_gds.common.files.downlinker import FileDownlinker
 from fprime_gds.common.files.helpers import FileStates, TransmitFile, TransmitFileState
 from fprime_gds.common.files.uplinker import FileUplinker, FileUplinkerBusyException
@@ -28,11 +29,13 @@ LOGGER.setLevel(logging.INFO)
 
 # Width of entity ids and transaction sequence numbers in uplinked PDUs; CfdpManager accepts any width whose value fits
 ID_WIDTH = 4
+# Identifies a transaction: (source entity id, transaction sequence number)
+TransactionKey = tuple[int, int]
 # Class 1 has no flow control: PDUs sent back-to-back overflow the receiver. Lower bound of the uplink cooldown.
 MIN_COOLDOWN = 0.01
 
 
-def modular_checksum(path, size=None):
+def modular_checksum(path: str, size: int | None = None) -> int:
     """CFDP modular checksum of the first size bytes of a file (default: all): 32-bit sum of its big-endian 4-byte
     words, zero padded at the end"""
     total = 0
@@ -50,19 +53,26 @@ class CfdpUplinker(FileUplinker):
     """Uplinks queued files as CFDP class 1 transactions. No handshakes are expected back, thus only the queueing,
     pausing, and canceling of FileUplinker are reused."""
 
-    def __init__(self, file_encoder, local_eid, remote_eid, chunk=FileUplinker.CHUNK_SIZE, cooldown=0.0):
+    def __init__(
+        self,
+        file_encoder: FileEncoder,
+        local_eid: int,
+        remote_eid: int,
+        chunk: int = FileUplinker.CHUNK_SIZE,
+        cooldown: float = 0.0,
+    ):
         super().__init__(file_encoder, chunk=chunk, cooldown=max(cooldown, MIN_COOLDOWN))
         self.local_eid = local_eid
         self.remote_eid = remote_eid
         self.transaction_numbers = itertools.count()  # Not reused within a run of the GDS
 
-    def enqueue(self, filepath, destination=None, packets=None):
+    def enqueue(self, filepath: str, destination: str | None = None, packets: list[int] | None = None) -> None:
         """Enqueue a file. CFDP always sends the whole file, thus a packet selection is ignored."""
         if packets:
             LOGGER.warning("Ignoring packet selection for %s: not supported with CFDP", filepath)
         super().enqueue(filepath, destination)
 
-    def start(self, file_obj):
+    def start(self, file_obj: TransmitFile) -> None:
         """Uplink the whole file. Runs to completion on the uplink queue's thread."""
         if self.state != FileStates.IDLE:
             raise FileUplinkerBusyException(f"Currently uplinking file '{self.active.source}'")
@@ -105,11 +115,11 @@ class CfdpUplinker(FileUplinker):
         finally:
             self.finish(wait_for_handshake=False)
 
-    def send_pdu(self, pdu):
+    def send_pdu(self, pdu: GenericPduPacket) -> None:
         """Send a PDU through the file encoder, which frames raw bytes as a file packet"""
         self.file_encoder.data_callback(bytes(pdu.pack()))
 
-    def send_cancel_packet(self):
+    def send_cancel_packet(self) -> None:
         """Cancel the active uplink, whose EOF PDU then carries the cancel. Nothing is sent when no uplink is active."""
         self.cancel()
 
@@ -118,13 +128,13 @@ class CfdpDownlinker(FileDownlinker):
     """Receives CFDP class 1 transactions, each written to the file named by its metadata PDU and verified against the
     EOF size and checksum. Only the file list, storage directory, and timer of FileDownlinker are reused."""
 
-    def __init__(self, directory, timeout=20.0, local_eid=None):
+    def __init__(self, directory: str, timeout: float = 20.0, local_eid: int | None = None):
         super().__init__(directory, timeout=timeout)
         self.local_eid = local_eid  # When set, PDUs for other entities are discarded
-        self.transactions = {}  # (source entity id, transaction sequence number) -> TransmitFile
+        self.transactions: dict[TransactionKey, TransmitFile] = {}  # Open transactions and the file each writes
         self.lock = threading.Lock()  # PDUs and timeouts are handled on different threads
 
-    def data_callback(self, data, sender=None):
+    def data_callback(self, data: bytes, sender=None) -> None:
         """Process one raw PDU"""
         try:
             pdu = PduFactory.from_raw(data)
@@ -152,7 +162,7 @@ class CfdpDownlinker(FileDownlinker):
             if not self.transactions:
                 self.timer.stop()
 
-    def handle_pdu(self, key, pdu):
+    def handle_pdu(self, key: TransactionKey, pdu: GenericPduPacket) -> None:
         """Dispatch a PDU by type"""
         if isinstance(pdu, MetadataPdu):
             self.handle_metadata(key, pdu)
@@ -170,7 +180,7 @@ class CfdpDownlinker(FileDownlinker):
         else:
             LOGGER.warning("Discarding %s: only CFDP class 1 is supported", type(pdu).__name__)
 
-    def handle_metadata(self, key, pdu):
+    def handle_metadata(self, key: TransactionKey, pdu: MetadataPdu) -> None:
         """Open the destination file of a new transaction"""
         # File names are decoded lazily: invalid UTF-8 or embedded NUL bytes raise ValueError
         source = pdu.source_file_name
@@ -189,7 +199,7 @@ class CfdpDownlinker(FileDownlinker):
         self.transactions[key] = file_obj
         self.files.append(file_obj)
 
-    def handle_eof(self, key, pdu):
+    def handle_eof(self, key: TransactionKey, pdu: EofPdu) -> None:
         """Close the transaction, verifying the size and checksum of the received file"""
         file_obj = self.transactions[key]
         file_obj.close()  # Flush before the size and checksum are read back
@@ -204,7 +214,7 @@ class CfdpDownlinker(FileDownlinker):
             state = "FINISHED"
         self.close(key, state)
 
-    def close(self, key, state):
+    def close(self, key: TransactionKey, state: str) -> None:
         """Close a transaction in the given final state"""
         file_obj = self.transactions.pop(key)
         file_obj.close()
@@ -212,7 +222,7 @@ class CfdpDownlinker(FileDownlinker):
         level = logging.INFO if state == "FINISHED" else logging.WARNING
         LOGGER.log(level, "Transaction %s: %s %s", key, file_obj.destination, state)
 
-    def timeout(self):
+    def timeout(self) -> None:
         """No PDU arrived in a while: close the transactions that never received their EOF"""
         with self.lock:
             for key in list(self.transactions):
