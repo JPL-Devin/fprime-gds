@@ -173,10 +173,7 @@ fn command(registry: &Registry) -> Command {
             global("read-only", "Open the database without writing to it; the link is not started".into())
                 .action(ArgAction::SetTrue),
         )
-        .arg(
-            global("no-page", "Serve the API alone, without the page".into())
-                .action(ArgAction::SetTrue),
-        )
+        .arg(global("no-page", "Serve the API alone, without the page".into()).action(ArgAction::SetTrue))
         .args(OPTIONS.iter().map(|(name, help)| global(name, help.to_string())))
         .subcommand(
             Command::new("run")
