@@ -110,7 +110,7 @@ def python_once(args, out, staging):
     gds = scenario.start(
         [shutil.which("fprime-gds"), "-n", "-g", "none", "--ip-address", "127.0.0.1", "--ip-port", str(gds_port),
          "--framing-selection", "fprime" if args.framing == "fprime" else "space-packet-space-data-link", "--logs", f"{out}/gds-logs", *shared],
-        open(f"{out}/gds.log", "w"),
+        f"{out}/gds.log",
     )
     ref = pipeline = None
     try:
@@ -183,7 +183,7 @@ def rust_side(args, out, store):
     gds = scenario.start(
         [args.fgds, "run", "--framing", args.framing, "--logs", f"{out}/logs", "--dictionary", args.dictionary,
          "--bind", f"127.0.0.1:{http}", "--comm-tcp-address", f"127.0.0.1:{link}", "--files-directory", store],
-        open(f"{out}/fgds.log", "w"),
+        f"{out}/fgds.log",
     )
     ref = None
     try:
