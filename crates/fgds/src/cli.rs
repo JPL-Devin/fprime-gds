@@ -382,7 +382,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         if open {
             crate::launch::open_browser(&url);
         }
-        let served = fgds_shell::serve(core.clone(), listener, interrupted()).await;
+        let served = fgds_shell::serve(core.clone(), listener, fgds_shell::Limits::default(), interrupted()).await;
         // The link first, so the records of the last packets are kept; then the application.
         let stopped = core.stop().await;
         if let Some(app) = app {

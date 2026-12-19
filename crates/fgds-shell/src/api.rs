@@ -10,27 +10,43 @@ use axum::{Json, Router};
 use base64::Engine;
 use fgds_core::{ApiError, Core, FieldFilter, Filter, Page, Query, StreamEnd, StreamItem, TimeRange, Timestamp};
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 type Shared = State<Arc<Core>>;
 type Pairs = Params<Vec<(String, String)>>;
 type Answer = Result<Json<Value>, ApiError>;
 
-pub fn routes(core: Arc<Core>) -> Router {
-    Router::new()
-        .route("/version", get(version))
-        .route("/status", get(status))
-        .route("/dictionary", get(dictionary))
-        .route("/runs", get(runs))
-        .route("/kinds", get(kinds))
-        .route("/records", get(records))
-        .route("/records/latest", get(latest))
-        .route("/cursor", get(cursor))
-        .route("/stream", get(stream))
-        .route("/raw", post(raw))
-        .route("/link", post(link))
-        .with_state(core)
+pub fn routes(core: Arc<Core>, limits: &crate::Limits) -> Router {
+    let streams = Streams { open: Arc::new(Semaphore::new(limits.streams)), send: limits.stream_send };
+    let stream = move |core, params, upgrade| stream(core, params, upgrade, streams.clone());
+    let routes = [
+        ("/version", get(version)),
+        ("/status", get(status)),
+        ("/dictionary", get(dictionary)),
+        ("/runs", get(runs)),
+        ("/kinds", get(kinds)),
+        ("/records", get(records)),
+        ("/records/latest", get(latest)),
+        ("/cursor", get(cursor)),
+        ("/stream", get(stream)),
+        ("/raw", post(raw)),
+        ("/link", post(link)),
+    ];
+    let router = routes.into_iter().fold(Router::new(), |router, (path, route)| {
+        // `CORE_ROUTES` is what keeps a plugin from taking the prefix of a core route.
+        let first = path.split('/').nth(1).unwrap_or_default();
+        assert!(fgds_core::CORE_ROUTES.contains(&first), "{path} is not in fgds_core::CORE_ROUTES");
+        router.route(path, route)
+    });
+    router.with_state(core)
+}
+
+/// The record streams open, and what bounds them (`Limits`).
+#[derive(Clone)]
+struct Streams {
+    open: Arc<Semaphore>,
+    send: std::time::Duration,
 }
 
 async fn version(State(core): Shared) -> Json<Value> {
@@ -145,10 +161,12 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
 /// sent and every later record is live; `seq` is the last record sent (0 for none).
 /// A client that falls too far behind gets `{"type": "lagged", "last_seq": ...}` and
 /// the connection is closed; it reconnects with `after_seq=<last_seq>` (API-6).
+/// A stream over the limit of open streams is refused (503 `too_many_streams`).
 async fn stream(
     State(core): Shared,
     Params(params): Pairs,
     upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
+    streams: Streams,
 ) -> Result<Response, ApiError> {
     let q = query(&params)?;
     if let Some((key, _)) = params.iter().find(|(key, _)| key != "kind" && key != "after_seq") {
@@ -157,10 +175,14 @@ async fn stream(
     // Checks the kinds exist before the upgrade, so a mistake is a 400 answer.
     core.records.query(Query { kinds: q.kinds.clone(), limit: 1, ..Default::default() }).await?;
     let upgrade = upgrade.map_err(|_| ApiError::bad_request("the stream is a WebSocket"))?;
-    Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q)))
+    let open = streams.open.try_acquire_owned().map_err(|_| {
+        let message = "too many record streams are open: close a page or a client that follows records";
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too_many_streams", message)
+    })?;
+    Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, streams.send, open)))
 }
 
-async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query) {
+async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query, send: std::time::Duration, _open: OwnedSemaphorePermit) {
     let mut records = core.records.subscribe(Filter { kinds: q.kinds }, q.after_seq);
     loop {
         let message = tokio::select! {
@@ -182,8 +204,7 @@ async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query) {
             },
         };
         // A client that stopped reading must not hold the task and its records for ever.
-        let limit = std::time::Duration::from_millis(crate::STREAM_SEND_TIMEOUT_MS.load(Ordering::Relaxed));
-        match tokio::time::timeout(limit, socket.send(Message::Text(message.to_string().into()))).await {
+        match tokio::time::timeout(send, socket.send(Message::Text(message.to_string().into()))).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => return,
             Err(_) => {

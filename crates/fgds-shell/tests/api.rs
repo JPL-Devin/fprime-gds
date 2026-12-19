@@ -55,11 +55,14 @@ struct Server {
 
 impl Server {
     async fn start() -> Server {
+        Server::within(Default::default()).await
+    }
+
+    async fn within(limits: fgds_shell::Limits) -> Server {
         let gds = FakeGds::start(&[&TestPlugin], empty_dictionary()).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let app = fgds_shell::router(gds.core.clone());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, limits, std::future::pending()));
         Server { gds, address, http: reqwest::Client::new() }
     }
 
@@ -408,8 +411,7 @@ async fn flood(server: &Server, total: usize, idle: std::time::Duration) -> (usi
         }
     };
     let ended = tokio::time::timeout(std::time::Duration::from_secs(60), drain).await;
-    let limit = fgds_shell::STREAM_SEND_TIMEOUT_MS.load(std::sync::atomic::Ordering::Relaxed);
-    assert!(ended.is_ok(), "the connection does not end: {received} records, last {last}, time-out {limit}");
+    assert!(ended.is_ok(), "the connection does not end: {received} records, last {last}");
     if last["type"] == "lagged" {
         assert_eq!(last["last_seq"], last_record.as_str());
     }
@@ -429,7 +431,8 @@ async fn a_slow_stream_client_is_told_it_lagged_and_one_that_does_not_read_is_dr
     assert_eq!(last["type"], "lagged", "{last}");
 
     // A client that does not read within the time-out is closed without the message.
-    fgds_shell::STREAM_SEND_TIMEOUT_MS.store(200, std::sync::atomic::Ordering::Relaxed);
+    let stream_send = std::time::Duration::from_millis(200);
+    let server = Server::within(fgds_shell::Limits { stream_send, ..Default::default() }).await;
     // Fewer records than the subscriber queue, so the send time-out is what ends it.
     let total = 12_000;
     // The client stays idle for several time-outs: longer only makes the drop more certain.
@@ -462,6 +465,10 @@ async fn a_request_for_a_host_that_is_not_this_server_is_refused() {
         assert_eq!(server.get_as(path, &format!("rebound.example:{port}")).await, 403, "{path}");
         assert_eq!(server.get_as(path, "192.0.2.7").await, 403, "{path}");
     }
+    // What is not `name` or `name:port` is no name of this server, whatever it begins with.
+    for host in [format!("127.0.0.1:{port}@evil.example"), "localhost:".into(), "localhost:80x".into()] {
+        assert_eq!(server.get_as("/api/v1/status", &host).await, 403, "{host}");
+    }
     for host in [format!("localhost:{port}"), "LOCALHOST".into(), format!("127.0.0.1:{port}"), format!("[::1]:{port}")]
     {
         assert_eq!(server.get_as("/api/v1/status", &host).await, 200, "{host}");
@@ -474,7 +481,7 @@ async fn the_bind_address_and_the_configured_names_are_this_server() {
     let gds = FakeGds::start_with(&[&TestPlugin], empty_dictionary(), config).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, std::future::pending()));
+    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, Default::default(), std::future::pending()));
     let server = Server { gds, address, http: reqwest::Client::new() };
     // Bound to every interface: any address of the machine, never a name that was not given.
     for host in ["192.0.2.7:5000", "gds.example", "GDS.example:5000"] {
@@ -493,7 +500,8 @@ async fn a_request_sent_by_a_page_of_another_site_is_refused() {
     // Another site, another port of this machine, a page without an origin of its own.
     let port = server.address.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
     let neighbour = format!("http://127.0.0.1:{}", port.wrapping_add(1));
-    for origin in ["http://evil.example", &neighbour, "null"] {
+    let (user, other_scheme) = (format!("http://evil.example@{}", server.address), format!("ftp://{}", server.address));
+    for origin in ["http://evil.example", &neighbour, "null", &user, &other_scheme, &server.address] {
         assert_eq!(server.post_from("/api/v1/link", Some(origin), off.clone()).await, 403, "{origin}");
         assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected", "{origin}");
     }
@@ -504,6 +512,16 @@ async fn a_request_sent_by_a_page_of_another_site_is_refused() {
     assert_eq!(server.post_from("/api/v1/link", Some(&own), json!({"enabled": true})).await, 200);
     assert_eq!(server.post_from("/api/v1/link", None, off).await, 200);
     assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "disabled");
+}
+
+#[tokio::test]
+async fn every_route_the_core_keeps_from_plugins_is_one_it_serves() {
+    // The other direction (a route served is in the list) is asserted where the routes are built.
+    let server = Server::start().await;
+    for name in fgds_core::CORE_ROUTES {
+        let (_, answer) = server.get(&format!("/api/v1/{name}")).await;
+        assert_ne!(answer["error"]["code"], "not_found", "{name}");
+    }
 }
 
 #[tokio::test]
