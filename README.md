@@ -66,6 +66,7 @@ target/release/fgds run --dictionary <path to the JSON dictionary>
 | [Dashboard](docs/dashboard.md) | The definition file of the Dashboard tab |
 | [API](docs/api.md) | The HTTP and WebSocket API, the record JSON |
 | [Python client](docs/python-client.md) | Scripting and integration tests (`fprime_test_api`) |
+| [Comparison with fprime-gds](docs/comparison.md) | Feature by feature: what is the same, what is added, what is missing |
 | [Coming from fprime-gds](docs/migrating-from-fprime-gds.md) | Option names, what differs, what was dropped |
 | [Writing plugins](docs/plugins.md) | A project binary with its own decoders, tabs, framing, adapters |
 | [Architecture](docs/architecture.md) | How the parts fit, what is a plugin and what is not |
