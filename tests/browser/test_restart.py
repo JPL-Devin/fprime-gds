@@ -96,3 +96,18 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
     page.click("#command-send")
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
     assert len(flown(gds)) == sent
+
+
+def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_queued(page, gds):
+    """The file goes through `gds.api` as a command does: with the run the page takes for the live one."""
+    seen = []
+    page.on("request", lambda request: seen.append(request.headers.get("x-fgds-run")) if "/files/uplink?" in request.url else None)
+    live = gds.client.status()["run"]
+    queued = len(gds.client.get("/files/uplink")["files"])
+    page.route("**/api/v1/files/uplink?*", lambda route: route.continue_(headers={**route.request.headers, "x-fgds-run": str(live - 1)}))
+    show(page, "uplink")
+    uplink = page.locator("fgds-uplink")
+    uplink.locator("#files").set_input_files({"name": "late.bin", "mimeType": "application/octet-stream", "buffer": b"late"})
+    uplink.get_by_role("button", name="Begin Uplink").click()
+    expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
+    assert seen == [str(live)] and len(gds.client.get("/files/uplink")["files"]) == queued

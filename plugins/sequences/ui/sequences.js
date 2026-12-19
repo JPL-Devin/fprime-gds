@@ -185,17 +185,12 @@ class SequencesTab extends LitElement {
     try {
       const directory = this.field("sequence-directory").value.trim() || "/seq";
       const destination = directory.replace(/\/$/, "") + "/" + built.name;
-      const query = new URLSearchParams({ name: built.name, destination });
       if (this.stop) this.stop();
       this.events = [];
       this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: this.gds.status.current.cursor }, (records) => {
         this.events = [...this.events, ...records.filter((r) => r.body.display_text.includes(destination))];
       });
-      const response = await fetch("/api/v1/files/uplink?" + query, { method: "POST", body: built.bytes });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error ? body.error.message : response.statusText);
-      }
+      await this.gds.api.post("/files/uplink", built.bytes, { name: built.name, destination });
       this.output += `Uplinking to ${destination}. Please confirm uplink EVRs before running.\n`;
       this.uplinked = destination;
     } catch (e) {

@@ -48,8 +48,9 @@ First version.
 - `FramingLayer` is built by a `FramingFactory` (`Fn(&PluginConfig, &Dictionary) -> Result<Arc<dyn FramingLayer>>`);
   `deframer` takes the peer, `framer` and `trial_framer` take nothing. `Adapter::app_arguments` tells
   `--app` how a local flight application reaches the adapter. `StatusHandle::link` gives a `LinkState`.
-- Files: a downlink left unfinished (`<name>.part`) is neither listed nor served; an upload answers 429
-  `queue_full` beyond 100 files or 1 GiB waiting; without `--logs` and `--files-directory` transfers are refused.
+- Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
+  canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
+  429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
 - A request with the header `x-fgds-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
@@ -58,6 +59,17 @@ First version.
   `[workspace.dependencies]`. `fgds_core::hex`, `unhex` and `seconds`; `fgds-client` has `url_arg`,
   `Client::for_cli`, `block_on` and `Client::dictionary`.
 - `fgds_client` needs Python 3.12 or newer.
+- The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
+  a request whose header or body stops arriving for 30 s is ended.
+- `fgds` and `fgds_client` name the API versions (`GET /api`) of a GDS that does not serve theirs.
+- A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
+  the status, for TCP and UDP.
+- Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
+  that no plugin registers, so the shell works without the events or channels plugin. A page that shows a
+  stored run stays on it, read only, when the GDS is restarted.
+- `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.
+- The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are in
+  `fgds_core::options`, no longer in the prelude.
 - Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

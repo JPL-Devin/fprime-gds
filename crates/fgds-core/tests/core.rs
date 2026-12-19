@@ -131,6 +131,30 @@ async fn transient_records_are_live_only() {
 }
 
 #[tokio::test]
+async fn a_handler_that_falls_behind_transient_records_is_reported() {
+    let gds = gds().await;
+    let records = gds.core.records.clone();
+    let mut live = records.subscribe(Filter::kinds(&["t.transient"]), None);
+    // More than the queue of a subscription holds (10,000, rounded up to a power of two), before the handler reads one.
+    for n in 0..20_000 {
+        records.publish(NewRecord::new("t.transient", json!({"n": n}))).await.unwrap();
+    }
+    assert_eq!(gds.core.status.snapshot()["counters"]["subscriber_lagged"], json!(null));
+    records.publish(NewRecord::new("t.transient", json!({"n": "last"}))).await.unwrap();
+    records.flush().await;
+    // They are not in storage to be read again: the handler continues with what comes next, and the status says so.
+    let next = tokio::spawn(async move { live.next().await.unwrap() });
+    let status = &gds.core.status;
+    while status.snapshot()["counters"]["subscriber_lagged"] != json!(1) {
+        tokio::task::yield_now().await;
+    }
+    let warnings = status.snapshot()["warnings"].to_string();
+    assert!(warnings.contains("t.transient") && warnings.contains("fell behind"), "{warnings}");
+    records.publish(NewRecord::new("t.transient", json!({"n": "after"}))).await.unwrap();
+    assert_eq!(next.await.unwrap().body["n"], "after");
+}
+
+#[tokio::test]
 async fn subscription_replays_then_continues_live_without_gap_or_repeat() {
     let gds = gds().await;
     let records = gds.core.records.clone();

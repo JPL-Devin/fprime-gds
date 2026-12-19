@@ -167,6 +167,10 @@ log directory of the run: write files under it) and `shutdown`. A handler that p
 `gds.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
 note that says `panic`.
 
+A handler that reads slower than records arrive is given the stored records it missed again. Records of a
+transient kind are not stored: those it missed are lost to it, which the status says (a warning and the
+counter `subscriber_lagged`).
+
 ## A route
 
 ```rust
@@ -243,7 +247,11 @@ and ends with its default export, which names that element: the last line of
   `var(--accent)`, `var(--bad)`, `var(--good)`), so the tab follows the light and the dark theme.
 - Add `live: true` to the default export when the tab only makes sense on the live GDS; the shell then shows
   the reason in its place while a stored run is displayed. Otherwise read `gds.run` and use
-  `gds.records.follow`, which reads the run shown.
+  `gds.records.follow`, which reads the run shown. A kind that no plugin of the binary registers is left
+  out of what is followed: a tab works in a composition without the plugin of a kind it also shows.
+- Call the API with `gds.api.get(path)` and `gds.api.post(path, body, query)`, not `fetch`: they name the
+  live run to the server, so that a page left open across a restart does not act on the new run. `body` is
+  sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.
 - `order` places the tab; `[tab_order]` in the configuration file overrides it. A `UiBundle` with
   `title: None` has no tab: its module is loaded for what it defines.
 - A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin.

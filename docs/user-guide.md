@@ -61,7 +61,7 @@ build-artifacts/Linux/Ref/bin/Ref -a 127.0.0.1 -p 50000
 
 The defaults take flight software on this machine only. For flight software on another machine, name the
 address of an interface, or `0.0.0.0` for all of them: whoever reaches that port can send bytes the GDS decodes
-and read the commands it sends. The same holds for `--bind`: there is no sign-in, so whoever reaches the page
+and read the commands it sends. The GDS says so in its log and in the warnings of its status for every such address. The same holds for `--bind`: there is no sign-in, so whoever reaches the page
 can command the flight software.
 
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
@@ -243,8 +243,8 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `files/downlink/` | Downlinked files |
 | `files/uplink/` | Copies of the files uploaded through the page or the API |
 
-`--files-directory <directory>` keeps the files of every run in one place instead. A downlink that did not
-finish stays as `<name>.part`, which the page does not list. At most 100 files or 1 GiB wait in the uplink
+`--files-directory <directory>` keeps the files of every run in one place instead. A downlink is
+written under `files/downlink/.partial/` until it is finished; one that fails or is canceled is removed. At most 100 files or 1 GiB wait in the uplink
 queue; an upload beyond that is refused.
 
 The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they

@@ -1,7 +1,7 @@
 //! Routes under `/api/v1/files`: upload and queue control, downlink list and download.
 
 use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK};
-use fgds_core::axum::body::Body;
+use fgds_core::axum::body::{Body, HttpBody};
 use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -191,8 +191,14 @@ async fn upload(
     let directory = options.uplink_dir().map_err(no_directory)?;
     let fits = |chunk| crate::chunk_fits(chunk, ctx.uplink.max_packet(), ctx.uplink.packet_limit(), &ctx.dictionary);
     let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
-    // Before the content is read, and with its size as it arrives.
-    if let Some(message) = shared.state().full(0, options.max_upload) {
+    // Before the content is read, with the size the request announces if it does, and again with its
+    // size as it arrives.
+    let announced = body.size_hint().lower();
+    if announced > options.max_upload as u64 {
+        let message = format!("the file is larger than {} bytes", options.max_upload);
+        return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", message));
+    }
+    if let Some(message) = shared.state().full(announced, options.max_upload) {
         return Err(queue_full(message));
     }
     // Two uploads of one name are two transfers to one path of the spacecraft: each has its own copy.
