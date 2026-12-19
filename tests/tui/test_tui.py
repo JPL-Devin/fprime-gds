@@ -74,11 +74,12 @@ def session(gds, dictionary):
         require("Ref answers: OpCodeDispatched, NoOpReceived and OpCodeCompleted are in the events pane", answered, screen.text())
         require("the offers are gone and the command line is empty", OFFERS not in screen.text() and screen.command_line() == "fgds>", screen.text())
 
+        # The counter is telemetry, a second behind the commands: the first value may not count the command above yet.
         first = screen.expect(lambda: screen.channel(COUNT))
         require(f"the channel table shows {COUNT}: {first}", first and first.isdigit(), screen.text())
         screen.type(f"cmd {NO_OP}\r")
         second = screen.expect(lambda: screen.channel(COUNT) not in (None, first) and screen.channel(COUNT))
-        require(f"and its value after one more command, in the same row: {second}", first and second and int(second) == int(first) + 1,
+        require(f"and its value after one more command, in the same row: {second}", first and second and int(second) > int(first),
                 f"{first} {second}\n{screen.text()}")
         screen.expect(lambda: screen.events().count(events[2]) == 2)
         require("no channel sample is in the events pane", " CHAN " not in screen.events(), screen.text())
