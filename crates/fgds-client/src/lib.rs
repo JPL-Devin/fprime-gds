@@ -1,7 +1,9 @@
 //! The public API of a running GDS (`/api/v1`), as the command-line tools use it: requests, the record
 //! stream, and errors that say whether the GDS was reached and what it answered.
 
+use fgds_core::clap::{Arg, ArgMatches};
 use fgds_core::serde_json::{self, Value};
+use fgds_core::{CliEnv, Dictionary};
 use futures_util::StreamExt;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
@@ -58,6 +60,17 @@ pub fn base_url(url: &str) -> String {
     }
 }
 
+/// The `--url` of a subcommand that talks to a running GDS; `Client::for_cli` reads it.
+pub fn url_arg() -> Arg {
+    Arg::new("url").long("url").value_name("URL").help("Address of the running GDS [default: the configured --bind]")
+}
+
+/// Runs `future` to its end on a runtime of this thread: the body of a subcommand, which is not asynchronous.
+pub fn block_on<F: std::future::Future>(future: F) -> fgds_core::Result<F::Output> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(fgds_core::Error::Io)?;
+    Ok(runtime.block_on(future))
+}
+
 #[derive(Clone)]
 pub struct Client {
     base: String,
@@ -72,6 +85,15 @@ impl Client {
         // next request, and one made on another runtime is never answered.
         let http = reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap_or_default();
         Client { base, http, name }
+    }
+
+    /// The client of a subcommand: of the GDS at `--url` (`url_arg`), else at the configured `--bind`.
+    pub fn for_cli(args: &ArgMatches, env: &CliEnv, name: &str) -> fgds_core::Result<Client> {
+        let base = match args.try_get_one::<String>("url").ok().flatten() {
+            Some(url) => base_url(url),
+            None => (env.client)()?.base_url,
+        };
+        Ok(Client::new(base, name.to_string()))
     }
 
     pub fn base(&self) -> &str {
@@ -137,6 +159,13 @@ impl Client {
                 other.map_or("unknown".to_string(), |v| v.to_string())
             ))),
         }
+    }
+
+    /// The dictionary the GDS runs on, read as the GDS reads it: one it would refuse is an error here too.
+    pub async fn dictionary(&self) -> Result<Dictionary> {
+        let text = self.get_bytes("/dictionary").await?;
+        Dictionary::parse(&self.url("/dictionary"), &String::from_utf8_lossy(&text))
+            .map_err(|e| ClientError::Protocol(e.to_string()))
     }
 
     /// The record stream of `kinds` (comma separated): the records after `after`, then the live ones;
@@ -241,6 +270,40 @@ mod tests {
         assert_eq!(down.to_string(), "503 Service Unavailable: why");
         assert!(matches!(&down, ClientError::Status { message, .. } if message == "why"));
         assert!(matches!(fgds_core::Error::from(down), fgds_core::Error::Server(_)));
+    }
+
+    #[tokio::test]
+    async fn the_dictionary_is_read_typed_and_a_wrong_one_is_refused() {
+        let dictionary = |commands: Value| {
+            let all = json!({"commands": commands, "events": [], "telemetryChannels": [], "typeDefinitions": []});
+            Router::new().route("/api/v1/dictionary", get(move || async move { Json(all) }))
+        };
+        let good = dictionary(json!([{"name": "A.b.GO", "opcode": 7, "formalParams": [], "annotation": "Goes"}]));
+        let read = client(served(good).await).dictionary().await.unwrap();
+        assert_eq!((read.commands[0].opcode, read.commands[0].description.as_str()), (7, "Goes"));
+
+        let no_opcode = dictionary(json!([{"name": "A.b.GO", "formalParams": []}]));
+        let refused = client(served(no_opcode).await).dictionary().await.unwrap_err();
+        assert!(matches!(&refused, ClientError::Protocol(text) if text.contains("opcode")), "{refused}");
+    }
+
+    #[test]
+    fn a_subcommand_has_its_client_from_the_url_or_the_configuration() {
+        let config = fgds_core::Config::default();
+        let registry = fgds_core::Registry::default();
+        let env = CliEnv {
+            config: &config,
+            registry: &registry,
+            dictionary: &|| Err(fgds_core::Error::Invalid("unused".into())),
+            storage: &|| Err(fgds_core::Error::Invalid("unused".into())),
+            client: &|| Ok(fgds_core::ApiClient { base_url: "http://configured/api/v1".into() }),
+        };
+        let command = fgds_core::clap::Command::new("x").arg(url_arg());
+        let of = |line: &[&str]| Client::for_cli(&command.clone().get_matches_from(line), &env, "fgds-x").unwrap();
+        assert_eq!(of(&["x"]).base(), "http://configured/api/v1");
+        let given = of(&["x", "--url", "gds:5000"]);
+        assert_eq!((given.base(), given.name()), ("http://gds:5000/api/v1", "fgds-x"));
+        assert_eq!(block_on(async { 4 }).unwrap(), 4);
     }
 
     #[tokio::test]

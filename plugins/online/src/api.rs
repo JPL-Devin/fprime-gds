@@ -11,7 +11,7 @@ const PAGE: &str = "1000";
 /// A base64 packet of the API in hexadecimal.
 pub fn hex(packet: &str) -> Result<String> {
     let bytes = STANDARD.decode(packet).map_err(|_| Error::Invalid("the packet is not base64".into()))?;
-    Ok(hex::encode(bytes))
+    Ok(fgds_core::hex(&bytes))
 }
 
 /// Stored records of `kind` after `*after`, up to `until` when given, in the order of their

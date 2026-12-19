@@ -30,9 +30,15 @@ def channel(name, text):
             "body": {"name": name, "display_text": text}}
 
 
+def named(args):
+    """The arguments of a command as its record holds them: by name."""
+    return args if isinstance(args, dict) else {f"arg{at}": value for at, value in enumerate(args, 1)}
+
+
 class Fake:
     """`posts` holds (path, body) of every POST, as it arrives. `delay` is how long `/commands` waits
-    before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`."""
+    before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`. With `late`,
+    `/commands` answers with the number of a record that is not stored."""
 
     def __init__(self, port, dictionary, version="one", kinds=KINDS, first_seq=1):
         self.port, self.dictionary, self.version, self.kinds = port, dictionary, version, list(kinds)
@@ -40,7 +46,7 @@ class Fake:
         # `fail`: a path and the (status, message) it answers with; `no_stream`: `/stream` answers 404.
         # `stream_refusals`: how many times `/stream` answered so.
         self.fail, self.no_stream, self.stream_refusals = {}, False, 0
-        self.refuse_status = 400  # of the answer `refuse` asks for
+        self.late, self.refuse_status = False, 400  # of the answer `refuse` asks for
         self.records, self.seq, self.lock = [], first_seq - 1, threading.Lock()
         fake = self
 
@@ -80,8 +86,9 @@ class Fake:
                 elif path == "/kinds":
                     self.answer([{"id": kind} for kind in fake.kinds])
                 elif path == "/records":
-                    after = int(query.get("after_seq", ["-1"])[0])
-                    self.answer({"records": [r for r in fake.records if int(r["seq"]) > after][:1], "next": None})
+                    after, kinds = int(query.get("after_seq", ["-1"])[0]), query.get("kind", [",".join(KINDS)])[0].split(",")
+                    found = [r for r in fake.records if int(r["seq"]) > after and r["kind"] in kinds]
+                    self.answer({"records": found[:1], "next": None})
                 elif path == "/stream":
                     if not set(query.get("kind", [""])[0].split(",")) <= set(fake.kinds):
                         return self.answer({"error": {"message": "unknown kind"}}, 400)
@@ -115,8 +122,10 @@ class Fake:
                     time.sleep(fake.delay)
                     if fake.refuse:
                         return self.answer({"error": {"message": fake.refuse}}, fake.refuse_status)
+                    if fake.late:
+                        return self.answer({"seq": str(fake.seq + 1)})
                     record = fake.emit({"kind": "fprime.command", "raw": "",
-                                        "body": {"name": body["name"], "args": body["args"], "opcode": 16, "outcome": "sent",
+                                        "body": {"name": body["name"], "args": named(body["args"]), "opcode": 16, "outcome": "sent",
                                                  "client": self.headers.get("x-fgds-client", "?")}})
                     return self.answer({"seq": record["seq"]})
                 self.answer({})
@@ -134,7 +143,7 @@ class Fake:
         """Records `record` and sends it to every open stream."""
         with self.lock:
             self.seq += 1
-            record = {"seq": str(self.seq), "time": "2026-01-01T00:00:00.000000Z", **record}
+            record = {"seq": str(self.seq), "ground_time": "2026-01-01T00:00:00.000000Z", **record}
             self.records.append(record)
             data = json.dumps({"type": "record", "record": record}).encode()
             size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data))

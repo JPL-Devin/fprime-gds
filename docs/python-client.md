@@ -1,7 +1,7 @@
 # Python client and integration-test API
 
 `python/fgds_client` scripts a running `fgds` over its HTTP and WebSocket API. It needs only the Python
-standard library (Python 3.9 or newer), not the Rust build and not the Python GDS.
+standard library (Python 3.12 or newer, the version the checks run), not the Rust build and not the Python GDS.
 
 ```sh
 pip install ./python            # adds pytest only for the fixture: pip install './python[test]'

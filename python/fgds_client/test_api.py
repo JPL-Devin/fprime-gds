@@ -244,10 +244,11 @@ class TestApi:
                         continue
                     self._last_seq = seq
                     item = KINDS[record["kind"]](self._dictionaries.exact(record))
-                    for history in list(self._histories[type(item)]):
-                        history.add(item)
+                    # Logged before a search can find it: the log holds an event the test has seen.
                     if isinstance(item, EventData) and self.event_log_filter(item):
                         self.__log(f"Received EVR: {item.get_str(verbose=True)}", sender="GDS")
+                    for history in list(self._histories[type(item)]):
+                        history.add(item)
             except Lagged:
                 continue
             except Exception as error:  # noqa: BLE001 - reported to the test thread

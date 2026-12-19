@@ -4,16 +4,10 @@ use crate::filter::found;
 use crate::line::List;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use fgds_core::dictionary::{Param, Type};
 use fgds_core::kinds::{self, ChannelBody, CommandBody, EventBody};
 use fgds_core::serde_json::Value;
-
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value[key].as_str().unwrap_or("")
-}
-
-fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    value[key].as_array().into_iter().flatten()
-}
+use fgds_core::Dictionary;
 
 /// `text` as a terminal may be given it. Everything `fgds repl` and `fgds tui` print that comes
 /// from flight, from the dictionary or from what the operator typed goes through here, once.
@@ -62,96 +56,93 @@ pub fn command(record: &Value) -> String {
     let body: CommandBody = kinds::read(&record["body"]);
     let outcome = match body.outcome.as_deref().unwrap_or_default() {
         "sent" => {
-            let packet = hex::encode(STANDARD.decode(text(record, "raw")).unwrap_or_default());
+            let packet =
+                fgds_core::hex(&STANDARD.decode(record["raw"].as_str().unwrap_or_default()).unwrap_or_default());
             format!("sent, opcode {}, packet {packet}", body.opcode)
         }
         other => format!("{other}: {}", body.reason.as_deref().unwrap_or_default()),
     };
-    let time = text(record, "ground_time");
+    let time = record["ground_time"].as_str().unwrap_or_default();
     format!("{time} CMD   {} {} by {}: {outcome}", body.name, body.args, body.client.as_deref().unwrap_or_default())
 }
 
-fn type_name(ty: &Value) -> String {
-    match (text(ty, "kind"), ty["size"].as_u64()) {
-        ("string", Some(size)) => format!("string[{size}]"),
-        _ => text(ty, "name").to_string(),
+/// The type as the dictionary names it, a string with its size.
+fn type_name(declared: &str, ty: &Type) -> String {
+    match ty {
+        Type::String { max } => format!("string[{max}]"),
+        _ => declared.to_string(),
     }
 }
 
-fn parameters(definition: &Value) -> String {
-    let parameters: Vec<String> =
-        list(definition, "formalParams").map(|p| format!("{}: {}", text(p, "name"), type_name(&p["type"]))).collect();
-    parameters.join(", ")
-}
-
-fn key(list: List) -> (&'static str, &'static str) {
-    match list {
-        List::Commands => ("commands", "opcode"),
-        List::Events => ("events", "id"),
-        List::Channels => ("telemetryChannels", "id"),
-    }
+fn parameter(p: &Param) -> String {
+    format!("{}: {}", p.name, type_name(&p.declared, &p.ty))
 }
 
 /// One line per definition whose name fits `pattern`, sorted by name.
-pub fn definitions(dictionary: &Value, which: List, pattern: Option<&str>) -> Vec<String> {
-    let (key, id) = key(which);
-    let mut lines: Vec<String> = list(dictionary, key)
-        .filter(|d| pattern.is_none_or(|p| found(p, text(d, "name"))))
-        .map(|d| {
-            let (name, id) = (text(d, "name"), d[id].as_u64().unwrap_or(0));
-            match which {
-                List::Commands => format!("{name} (0x{id:x}) ({})", parameters(d)),
-                List::Events => format!("{name} (0x{id:x}) {}", text(d, "severity")),
-                List::Channels => format!("{name} (0x{id:x}) {}", type_name(&d["type"])),
-            }
-        })
-        .collect();
+pub fn definitions(dictionary: &Dictionary, which: List, pattern: Option<&str>) -> Vec<String> {
+    let fits = |name: &str| pattern.is_none_or(|p| found(p, name));
+    let mut lines: Vec<String> = match which {
+        List::Commands => dictionary
+            .commands
+            .iter()
+            .filter(|c| fits(&c.name))
+            .map(|c| {
+                let parameters: Vec<String> = c.params.iter().map(parameter).collect();
+                format!("{} (0x{:x}) ({})", c.name, c.opcode, parameters.join(", "))
+            })
+            .collect(),
+        List::Events => dictionary
+            .events
+            .iter()
+            .filter(|e| fits(&e.name))
+            .map(|e| format!("{} (0x{:x}) {}", e.name, e.id, e.severity))
+            .collect(),
+        List::Channels => dictionary
+            .channels
+            .iter()
+            .filter(|c| fits(&c.name))
+            .map(|c| format!("{} (0x{:x}) {}", c.name, c.id, type_name(&c.declared, &c.ty)))
+            .collect(),
+    };
     lines.sort();
     lines
 }
 
 /// The parameter names of the command called `name`; `None` when the dictionary has no such command.
-pub fn command_parameters(dictionary: &Value, name: &str) -> Option<Vec<String>> {
-    let command = list(dictionary, "commands").find(|c| c["name"] == name)?;
-    Some(list(command, "formalParams").map(|p| text(p, "name").to_string()).collect())
+pub fn command_parameters(dictionary: &Dictionary, name: &str) -> Option<Vec<String>> {
+    Some(dictionary.command(name)?.params.iter().map(|p| p.name.clone()).collect())
 }
 
 /// How the command called `name` is typed.
-pub fn usage(dictionary: &Value, name: &str) -> String {
+pub fn usage(dictionary: &Dictionary, name: &str) -> String {
     let parameters = command_parameters(dictionary, name).unwrap_or_default();
     let parameters: Vec<String> = parameters.iter().map(|p| format!(" <{p}>")).collect();
     format!("usage: cmd {name}{}", parameters.concat())
 }
 
 /// `help <name>`: the command, event or channel of that name.
-pub fn help(dictionary: &Value, name: &str) -> Vec<String> {
+pub fn help(dictionary: &Dictionary, name: &str) -> Vec<String> {
     let mut lines = Vec::new();
-    for which in [List::Commands, List::Events, List::Channels] {
-        let (key, id) = key(which);
-        let Some(d) = list(dictionary, key).find(|d| d["name"] == name) else { continue };
-        let id = d[id].as_u64().unwrap_or(0);
-        match which {
-            List::Commands => {
-                lines.push(format!("command {name}, opcode {id} (0x{id:x})"));
-                lines.extend(list(d, "formalParams").map(|p| {
-                    format!("  {}: {}  {}", text(p, "name"), type_name(&p["type"]), text(p, "annotation"))
-                        .trim_end()
-                        .to_string()
-                }));
-                lines.push(usage(dictionary, name));
-            }
-            List::Events => {
-                lines.push(format!("event {name}, id {id} (0x{id:x}), severity {}", text(d, "severity")));
-                lines.push(format!("  format: {}", text(d, "format")));
-                lines.extend(
-                    list(d, "formalParams").map(|p| format!("  {}: {}", text(p, "name"), type_name(&p["type"]))),
-                );
-            }
-            List::Channels => lines.push(format!("channel {name}, id {id} (0x{id:x}), type {}", type_name(&d["type"]))),
+    let described = |lines: &mut Vec<String>, description: &str| {
+        if !description.is_empty() {
+            lines.push(format!("  {description}"));
         }
-        if !text(d, "annotation").is_empty() {
-            lines.push(format!("  {}", text(d, "annotation")));
-        }
+    };
+    if let Some(c) = dictionary.command(name) {
+        lines.push(format!("command {name}, opcode {0} (0x{0:x})", c.opcode));
+        lines.extend(c.params.iter().map(|p| format!("  {}  {}", parameter(p), p.description).trim_end().to_string()));
+        lines.push(usage(dictionary, name));
+        described(&mut lines, &c.description);
+    }
+    if let Some(e) = dictionary.events.iter().find(|e| e.name == name) {
+        lines.push(format!("event {name}, id {0} (0x{0:x}), severity {1}", e.id, e.severity));
+        lines.push(format!("  format: {}", e.format));
+        lines.extend(e.params.iter().map(|p| format!("  {}", parameter(p))));
+        described(&mut lines, &e.description);
+    }
+    if let Some(c) = dictionary.channels.iter().find(|c| c.name == name) {
+        lines.push(format!("channel {name}, id {0} (0x{0:x}), type {1}", c.id, type_name(&c.declared, &c.ty)));
+        described(&mut lines, &c.description);
     }
     if lines.is_empty() {
         lines.push(format!("no command, event or channel is called {name} (try `cmds {name}`)"));
@@ -210,17 +201,20 @@ mod tests {
         assert!(coloured.contains("\u{1b}[36mACTIVITY_HI\u{1b}[0m A.b\\x1b[2J"), "{coloured:?}");
     }
 
-    fn dictionary() -> Value {
-        json!({
+    fn dictionary() -> Dictionary {
+        let u32 = json!({"name": "U32", "kind": "integer", "size": 32, "signed": false});
+        let written = json!({
+            "typeDefinitions": [],
             "commands": [
                 {"name": "B.c.SET", "opcode": 17, "annotation": "Set it", "formalParams": [
-                    {"name": "count", "type": {"name": "U32", "kind": "integer"}, "annotation": "How many"},
+                    {"name": "count", "type": u32, "annotation": "How many"},
                     {"name": "label", "type": {"name": "string", "kind": "string", "size": 40}}]},
                 {"name": "A.c.NO_OP", "opcode": 16, "formalParams": []}],
             "events": [{"name": "A.c.Done", "id": 2, "severity": "ACTIVITY_HI", "format": "Done {}",
-                "formalParams": [{"name": "count", "type": {"name": "U32", "kind": "integer"}}]}],
-            "telemetryChannels": [{"name": "A.c.Count", "id": 3, "type": {"name": "U32", "kind": "integer"}}],
-        })
+                "formalParams": [{"name": "count", "type": u32}]}],
+            "telemetryChannels": [{"name": "A.c.Count", "id": 3, "type": u32}],
+        });
+        Dictionary::parse("test", &written.to_string()).unwrap()
     }
 
     #[test]

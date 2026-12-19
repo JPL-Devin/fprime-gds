@@ -4,6 +4,7 @@
 use fgds_core::clap::ArgMatches;
 use fgds_core::kinds::{self, ChannelBody, EventBody};
 use fgds_core::serde_json::Value;
+use fgds_core::Dictionary;
 
 /// One printed item.
 pub struct Item {
@@ -77,58 +78,48 @@ fn sorted(mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value[key].as_str().unwrap_or("")
-}
-
-fn list<'a>(dictionary: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    dictionary[key].as_array().into_iter().flatten()
+/// The definitions of `key` as the dictionary file has them, in the order of the typed ones: what `--json` prints.
+fn written<'a>(dictionary: &'a Dictionary, key: &str) -> impl Iterator<Item = &'a Value> {
+    dictionary.json[key].as_array().into_iter().flatten()
 }
 
 /// The event definitions of a dictionary, sorted by identifier: name, identifier, severity and description;
 /// in JSON, the definition as the dictionary has it.
-pub fn events(dictionary: &Value) -> Vec<Item> {
-    let events = list(dictionary, "events").map(|e| {
-        let (id, name) = (e["id"].as_u64().unwrap_or(0), text(e, "name"));
-        let line = format!("{name} ({id}) {} : {}", text(e, "severity"), text(e, "annotation"));
-        Item::new(id, name.into(), line, dumps(e))
+pub fn events(dictionary: &Dictionary) -> Vec<Item> {
+    let events = dictionary.events.iter().zip(written(dictionary, "events")).map(|(e, json)| {
+        let line = format!("{} ({}) {} : {}", e.name, e.id, e.severity, e.description);
+        Item::new(e.id.into(), e.name.clone(), line, dumps(json))
     });
     sorted(events.collect())
 }
 
 /// The channel definitions of a dictionary, sorted by identifier.
-pub fn channels(dictionary: &Value) -> Vec<Item> {
-    let channels = list(dictionary, "telemetryChannels").map(|c| {
-        let (id, name) = (c["id"].as_u64().unwrap_or(0), text(c, "name"));
-        Item::new(id, name.into(), format!("{name} ({id}) : {}", text(c, "annotation")), dumps(c))
+pub fn channels(dictionary: &Dictionary) -> Vec<Item> {
+    let channels = dictionary.channels.iter().zip(written(dictionary, "telemetryChannels")).map(|(c, json)| {
+        Item::new(c.id.into(), c.name.clone(), format!("{} ({}) : {}", c.name, c.id, c.description), dumps(json))
     });
     sorted(channels.collect())
 }
 
 /// The command definitions of a dictionary, sorted by opcode: name, opcode, description and arguments;
 /// in JSON, the definition as the dictionary has it.
-pub fn commands(dictionary: &Value) -> Vec<Item> {
-    let commands = list(dictionary, "commands").map(|c| {
-        let (name, opcode) = (text(c, "name").to_string(), c["opcode"].as_u64().unwrap_or(0));
-        let params: Vec<&Value> = list(c, "formalParams").collect();
-        let mut lines = format!("{name} ({opcode}) | Takes {} arguments.\n", params.len());
+pub fn commands(dictionary: &Dictionary) -> Vec<Item> {
+    let commands = dictionary.commands.iter().zip(written(dictionary, "commands")).map(|(c, json)| {
+        let (name, opcode) = (c.name.clone(), c.opcode);
+        let mut lines = format!("{name} ({opcode}) | Takes {} arguments.\n", c.params.len());
         // The same lines with the texts of the dictionary made visible, each on its line.
         let v = fgds_core::visible;
-        let mut shown = format!("{} ({opcode}) | Takes {} arguments.\n", v(&name), params.len());
-        if !text(c, "annotation").is_empty() {
-            lines += &format!("Description: {}\n", text(c, "annotation"));
-            shown += &format!("Description: {}\n", v(text(c, "annotation")));
+        let mut shown = format!("{} ({opcode}) | Takes {} arguments.\n", v(&name), c.params.len());
+        if !c.description.is_empty() {
+            lines += &format!("Description: {}\n", c.description);
+            shown += &format!("Description: {}\n", v(&c.description));
         }
-        for p in params {
-            let (arg, kind) = (text(p, "name"), text(&p["type"], "name"));
-            let description = match text(p, "annotation") {
-                "" => "--no description--",
-                description => description,
-            };
-            lines += &format!("\t{arg} ({kind}): {description}\n");
-            shown += &format!("\t{} ({}): {}\n", v(arg), v(kind), v(description));
+        for p in &c.params {
+            let description = if p.description.is_empty() { "--no description--" } else { &p.description };
+            lines += &format!("\t{} ({}): {description}\n", p.name, p.declared);
+            shown += &format!("\t{} ({}): {}\n", v(&p.name), v(&p.declared), v(description));
         }
-        Item { id: opcode, text: lines, shown, json: dumps(c), name }
+        Item { id: opcode.into(), text: lines, shown, json: dumps(json), name }
     });
     sorted(commands.collect())
 }
@@ -205,21 +196,28 @@ mod tests {
     use super::*;
     use fgds_core::serde_json::json;
 
-    fn dictionary() -> Value {
+    fn written() -> Value {
+        let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
         json!({
+            "typeDefinitions": [{"kind": "alias", "qualifiedName": "a.Mode", "type": u8, "underlyingType": u8}],
             "events": [
-                {"name": "a.b.Second", "severity": "WARNING_HI", "id": 2, "format": "x {}", "annotation": "Second event"},
-                {"name": "a.c.First", "severity": "ACTIVITY_LO", "id": 1, "format": "y"},
+                {"name": "a.b.Second", "severity": "WARNING_HI", "id": 2, "format": "x {}", "annotation": "Second event",
+                 "formalParams": [{"name": "x", "type": u8}]},
+                {"name": "a.c.First", "severity": "ACTIVITY_LO", "id": 1, "format": "y", "formalParams": []},
             ],
-            "telemetryChannels": [{"name": "a.b.Count", "id": 7, "annotation": "A count"}],
+            "telemetryChannels": [{"name": "a.b.Count", "id": 7, "annotation": "A count", "type": u8}],
             "commands": [
                 {"name": "a.b.GO", "opcode": 16, "annotation": "Go", "formalParams": [
-                    {"name": "speed", "type": {"name": "U8", "kind": "integer"}, "annotation": "How fast"},
+                    {"name": "speed", "type": u8, "annotation": "How fast"},
                     {"name": "mode", "type": {"name": "a.Mode", "kind": "qualifiedIdentifier"}},
                 ]},
                 {"name": "a.b.STOP", "opcode": 3, "formalParams": []},
             ],
         })
+    }
+
+    fn dictionary() -> Dictionary {
+        Dictionary::parse("test", &written().to_string()).unwrap()
     }
 
     #[test]
@@ -264,7 +262,7 @@ mod tests {
         );
         assert_eq!(
             fgds_core::serde_json::from_str::<Value>(&commands[1].line(true)).unwrap(),
-            dictionary()["commands"][0]
+            written()["commands"][0]
         );
     }
 

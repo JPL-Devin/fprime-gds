@@ -37,12 +37,14 @@ IDS = {d["name"]: d.get("id", d.get("opcode")) for group in DEFINITIONS.values()
 
 
 class FakeGds:
-    """Records are published by the test, or by `on_command(name, args)` when a command arrives."""
+    """Records are published by the test, by `on_command(name, args)` when a command arrives, or by
+    `after_records()` once the next `GET /records` is answered: while the client waits for more."""
 
     def __init__(self):
         self.records, self.sockets, self.lock = [], [], threading.Lock()
         self.uploads, self.downlinked, self.products = {}, {}, {}
         self.on_command = lambda name, args: None
+        self.after_records = None
         self.clock = 100
         fake = self
 
@@ -115,7 +117,7 @@ class FakeGds:
             if command["name"] not in IDS:
                 status, answer = 400, {"error": {"code": "unknown_command", "message": command["name"]}}
             else:
-                sent = self.publish("fprime.command", command["name"], {"args": command["args"], "client": request.headers["x-fgds-client"]})
+                sent = self.publish("fprime.command", command["name"], {"args": named(command["args"]), "client": request.headers["x-fgds-client"]})
                 answer = {"seq": sent["seq"]}
                 self.on_command(command["name"], command["args"])
         elif path == "files/uplink":
@@ -137,6 +139,9 @@ class FakeGds:
         request.send_header("content-length", str(len(content)))
         request.end_headers()
         request.wfile.write(content)
+        if path == "records" and self.after_records:
+            publish, self.after_records = self.after_records, None
+            publish()
 
     def stream(self, request, query):
         accept = hashlib.sha1((request.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
@@ -151,6 +156,11 @@ class FakeGds:
             self.sockets.append((kinds, request.connection))
         while request.connection.recv(4096):  # until the client closes
             pass
+
+
+def named(args):
+    """The arguments of a command as its record holds them: by name."""
+    return args if isinstance(args, dict) else {f"arg{at}": value for at, value in enumerate(args, 1)}
 
 
 def text_frame(payload):

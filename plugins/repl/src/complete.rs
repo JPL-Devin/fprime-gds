@@ -1,7 +1,8 @@
 //! Tab completion from the dictionary of the GDS.
 
 use crate::line::WORDS;
-use fgds_core::serde_json::Value;
+use fgds_core::dictionary::Type;
+use fgds_core::Dictionary;
 
 /// The names of a dictionary, sorted.
 #[derive(Default)]
@@ -12,32 +13,15 @@ pub struct Names {
     pub channels: Vec<String>,
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    value[key].as_array().into_iter().flatten()
-}
-
-/// The constants of an enumeration type (through aliases), `true` and `false` of a boolean.
-fn choices<'a>(dictionary: &'a Value, mut ty: &'a Value) -> Vec<String> {
-    for _ in 0..8 {
-        if ty["kind"] == "bool" {
-            return vec!["true".into(), "false".into()];
+/// The constants of an enumeration type, `true` and `false` of a boolean.
+fn choices(ty: &Type) -> Vec<String> {
+    match ty {
+        Type::Bool => vec!["true".into(), "false".into()],
+        Type::Enum { constants, .. } => {
+            constants.iter().map(|(name, _)| name).filter(|name| plain(name)).cloned().collect()
         }
-        let Some(definition) = list(dictionary, "typeDefinitions").find(|t| t["qualifiedName"] == ty["name"]) else {
-            break;
-        };
-        match definition["kind"].as_str() {
-            Some("alias") => ty = &definition["underlyingType"],
-            Some("enum") => {
-                return list(definition, "enumeratedConstants")
-                    .filter_map(|c| c["name"].as_str())
-                    .filter(|name| plain(name))
-                    .map(str::to_string)
-                    .collect()
-            }
-            _ => break,
-        }
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
 /// A name a terminal may be given as it is.
@@ -47,25 +31,24 @@ pub fn plain(name: &str) -> bool {
 
 impl Names {
     /// A name that is not `plain` is left out: Tab would put it on the line being typed.
-    pub fn of(dictionary: &Value) -> Names {
-        let names = |key: &str| {
-            let mut names: Vec<String> = list(dictionary, key)
-                .filter_map(|d| d["name"].as_str())
-                .filter(|n| plain(n))
-                .map(str::to_string)
-                .collect();
+    pub fn of(dictionary: &Dictionary) -> Names {
+        fn sorted<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+            let mut names: Vec<String> = names.filter(|n| plain(n)).cloned().collect();
             names.sort();
             names
-        };
-        let mut commands: Vec<(String, Vec<Vec<String>>)> = list(dictionary, "commands")
-            .filter_map(|c| {
-                let parameters = list(c, "formalParams").map(|p| choices(dictionary, &p["type"])).collect();
-                let name = c["name"].as_str().filter(|name| plain(name))?;
-                Some((name.to_string(), parameters))
-            })
+        }
+        let mut commands: Vec<(String, Vec<Vec<String>>)> = dictionary
+            .commands
+            .iter()
+            .filter(|c| plain(&c.name))
+            .map(|c| (c.name.clone(), c.params.iter().map(|p| choices(&p.ty)).collect()))
             .collect();
         commands.sort();
-        Names { commands, events: names("events"), channels: names("telemetryChannels") }
+        Names {
+            commands,
+            events: sorted(dictionary.events.iter().map(|e| &e.name)),
+            channels: sorted(dictionary.channels.iter().map(|c| &c.name)),
+        }
     }
 
     /// What Tab offers for `line` with the cursor at byte `pos`: where the word under the cursor
@@ -116,23 +99,31 @@ mod tests {
     use fgds_core::serde_json::json;
 
     fn names() -> Names {
-        Names::of(&json!({
+        let u32 = json!({"name": "U32", "kind": "integer", "size": 32, "signed": false});
+        let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+        let choice = json!({"name": "Ref.Choice", "kind": "qualifiedIdentifier"});
+        let event = |name: &str, id: u32| json!({"name": name, "id": id, "severity": "ACTIVITY_HI", "format": "", "formalParams": []});
+        let channel = |name: &str, id: u32| json!({"name": name, "id": id, "type": u32});
+        let written = json!({
             "typeDefinitions": [
-                {"kind": "enum", "qualifiedName": "Ref.Choice", "enumeratedConstants": [{"name": "ONE", "value": 0}, {"name": "TWO", "value": 1}]},
-                {"kind": "alias", "qualifiedName": "Ref.Other", "underlyingType": {"name": "Ref.Choice", "kind": "qualifiedIdentifier"}},
+                {"kind": "enum", "qualifiedName": "Ref.Choice", "representationType": u8, "default": "Ref.Choice.ONE",
+                 "enumeratedConstants": [{"name": "ONE", "value": 0}, {"name": "TWO", "value": 1}]},
+                {"kind": "alias", "qualifiedName": "Ref.Other", "type": choice, "underlyingType": choice},
             ],
             "commands": [
-                {"name": "Ref.sig.SET", "formalParams": [
-                    {"name": "count", "type": {"name": "U32", "kind": "integer"}},
+                {"name": "Ref.sig.SET", "opcode": 1, "formalParams": [
+                    {"name": "count", "type": u32},
                     {"name": "choice", "type": {"name": "Ref.Other", "kind": "qualifiedIdentifier"}},
                     {"name": "on", "type": {"name": "bool", "kind": "bool"}},
                 ]},
-                {"name": "Cdh.disp.CMD_NO_OP", "formalParams": []},
-                {"name": "Cdh.disp.CMD_NO_OP_STRING", "formalParams": [{"name": "arg1", "type": {"name": "string", "kind": "string"}}]},
+                {"name": "Cdh.disp.CMD_NO_OP", "opcode": 2, "formalParams": []},
+                {"name": "Cdh.disp.CMD_NO_OP_STRING", "opcode": 3, "formalParams": [
+                    {"name": "arg1", "type": {"name": "string", "kind": "string", "size": 40}}]},
             ],
-            "events": [{"name": "Cdh.disp.NoOpReceived"}, {"name": "Ref.sig.Changed"}],
-            "telemetryChannels": [{"name": "Ref.sig.Count"}, {"name": "Cdh.disp.Dispatched"}],
-        }))
+            "events": [event("Cdh.disp.NoOpReceived", 1), event("Ref.sig.Changed", 2)],
+            "telemetryChannels": [channel("Ref.sig.Count", 1), channel("Cdh.disp.Dispatched", 2)],
+        });
+        Names::of(&Dictionary::parse("test", &written.to_string()).unwrap())
     }
 
     fn complete(line: &str) -> (usize, Vec<String>) {

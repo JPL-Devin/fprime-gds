@@ -120,7 +120,7 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
     terminal = prompt(fgds_bin, fake, env)
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
-    answered = terminal.expect(r"CMD   A\.b\.GO \[\] by fgds-repl-\d+: sent", at)
+    answered = terminal.expect(r"CMD   A\.b\.GO \{\} by fgds-repl-\d+: sent", at)
     require("a command whose record has sequence number 0 is answered", answered and [r["seq"] for r in fake.records] == ["0"],
             f"{fake.records} {terminal.seen[at:]!r}")
     at = len(terminal.seen)
@@ -128,7 +128,7 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
     terminal.type("cmd A.b.GO x\u202e\u009b\u200b\ufeffZ")
     terminal.type(b"\x16\x07\x11\x07")
     terminal.type("\r")
-    sent = terminal.expect(r"CMD   A\.b\.GO \[\"xZ\"\] by fgds-repl-\d+: sent", at)
+    sent = terminal.expect(r"CMD   A\.b\.GO \{\"arg1\":\"xZ\"\} by fgds-repl-\d+: sent", at)
     require("characters that would not be shown as they are do not enter the line: the argument sent is what the row shows",
             sent and fake.posts[-1] == ("/commands", {"name": "A.b.GO", "args": ["xZ"]}) and "cmd A.b.GO xZ" in terminal.rows()[-5:-1].__str__(),
             f"{fake.posts} {terminal.seen[at:]!r}")
@@ -136,7 +136,7 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
     # A paste as the terminal marks it, and one that holds the marks itself: read key by key all the same.
     for number, (begin, end) in enumerate((("\x1b[200~", "\x1b[201~"), ("\x1b[200~\x1b[200~", "\x1b[201~"))):
         terminal.type(f"cmd A.b.GO {begin}p\u202eq\u009b31mr\x07\x1b]0;PWN\x07\x1b[2Js{end}\r")
-        sent = terminal.expect(r"CMD   A\.b\.GO \[\"[^\r\n]*\"\] by fgds-repl-\d+: sent", at)
+        sent = terminal.expect(r"CMD   A\.b\.GO \{\"arg1\":\"[^\r\n]*\"\} by fgds-repl-\d+: sent", at)
         argument = fake.posts[-1][1]["args"] if sent else None
         require(f"a marked paste ({number}) leaves in the line only what is shown as it is: {argument}",
                 sent and all(c.isascii() and c.isprintable() for c in argument[0]) and argument[0].startswith("pq") and argument[0].endswith("s"),
@@ -186,7 +186,7 @@ def test_a_gds_that_refuses_the_stream(fgds_bin, out, env):
     require("one line says so, and more refusals add none", lost and terminal.seen.count(LOST) == 1 and "404" in terminal.seen, terminal.seen)
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
-    require("a command still goes through", terminal.expect(r"CMD   A\.b\.GO \[\] by fgds-repl-\d+: sent", at), terminal.seen[at:])
+    require("a command still goes through", terminal.expect(r"CMD   A\.b\.GO \{\} by fgds-repl-\d+: sent", at), terminal.seen[at:])
     fake.no_stream = False
     require("the stream is there again: one line", terminal.expect(BACK, at, 40.0) and terminal.seen.count(BACK) == 1, terminal.seen[at:])
     terminal.type("quit\r")
@@ -205,7 +205,7 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out
 
         at = len(terminal.seen)
         terminal.type("cmd Other.x.NEW 1\r")
-        sent = terminal.expect(r"CMD   Other\.x\.NEW \[\"1\"\] by fgds-repl-\d+: sent", at)
+        sent = terminal.expect(r"CMD   Other\.x\.NEW \{\"arg1\":\"1\"\} by fgds-repl-\d+: sent", at)
         require("a command the dictionary read here does not have is left to the GDS, which accepts it",
                 sent and fake.posts == [("/commands", {"name": "Other.x.NEW", "args": ["1"]})], f"{fake.posts} {terminal.seen[at:]}")
         fake.refuse = "unknown command Other.x.NEW"
@@ -236,7 +236,7 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out
         terminal.type("cmd NE\t")
         require("Tab completes from it", terminal.expect(r"cmd Other\.x\.NEW", at), terminal.seen[at:])
         terminal.type("\r")
-        require("and a command reaches the new GDS", terminal.expect(r"CMD   Other\.x\.NEW \[\] by fgds-repl-\d+: sent", at)
+        require("and a command reaches the new GDS", terminal.expect(r"CMD   Other\.x\.NEW \{\} by fgds-repl-\d+: sent", at)
                 and fake.posts == [("/commands", {"name": "Other.x.NEW", "args": []})], f"{fake.posts} {terminal.seen[at:]}")
         terminal.type("quit\r")
         require("quit leaves with exit code 0", terminal.ended() == 0)
@@ -271,3 +271,16 @@ def test_signals_put_the_terminal_back_and_keep_the_history(fgds_bin, out, env):
         require(f"{number.name}: the history has the line entered before", kept and f"cmds {number.name}" in kept, f"{kept!r}")
     fake.stop()
 
+
+
+def test_a_command_whose_record_is_not_stored_yet(fgds_bin, out, env):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    fake.late = True
+    terminal = prompt(fgds_bin, fake, env)
+    at = len(terminal.seen)
+    terminal.type("cmd A.b.GO\r")
+    said = terminal.expect(r"sent; its record is not stored yet", at)
+    require("the prompt says the command is sent, and prints no record it does not have", said and "CMD" not in terminal.seen[at:], repr(terminal.seen[at:]))
+    terminal.type("quit\r")
+    require("quit leaves with exit code 0", terminal.ended() == 0)
+    fake.stop()

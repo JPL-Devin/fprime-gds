@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -24,12 +25,21 @@ def completes(gds, events=()):
     gds.on_command = on_command
 
 
-def later(action, *args):
-    threading.Timer(0.2, action, args).start()
-
-
 def log_text(api):
     return next(Path(api.logpath).glob("test-*.log")).read_text()
+
+
+def later(api, action, *args):
+    """Run `action` once the next search of `api` waits for new items, which its log says."""
+    def waits():
+        return log_text(api).count("now awaiting")
+
+    def run(before):
+        while waits() == before:
+            time.sleep(0.01)
+        action(*args)
+
+    threading.Thread(target=run, args=(waits(),), daemon=True).start()
 
 
 def test_64_bit_integers_are_numbers(gds, api):
@@ -72,7 +82,7 @@ def test_await_event_waits_for_new_events_and_assert_event_searches_the_history(
     gds.event("a.b.Done", {"code": 1})
     api.assert_event("a.b.Done", timeout=2)
     assert api.await_event("a.b.Done", timeout=0.3) is None, "await starts from now"
-    later(gds.event, "a.b.Done", {"code": 2}, "WARNING_HI")
+    later(api, gds.event, "a.b.Done", {"code": 2}, "WARNING_HI")
     found = api.await_event("Done", args=[predicates.greater_than(1)], severity=EventSeverity.WARNING_HI, timeout=5)
     assert found.get_args() == [2]
     assert api.assert_event(0x101, args=[1]).get_args() == [1]
@@ -92,7 +102,7 @@ def test_event_sequence_and_count(gds, api):
         api.assert_event_sequence([last, first])
     with pytest.raises(AssertionError):
         api.assert_event_count(predicates.greater_than(3), "a.b.Done")
-    later(gds.event, "a.b.Done", {"code": 4})
+    later(api, gds.event, "a.b.Done", {"code": 4})
     assert len(api.await_event_count(1, timeout=5)) == 1
 
 
@@ -104,7 +114,7 @@ def test_telemetry_awaits_and_asserts(gds, api):
     api.assert_telemetry_sequence(["Count", "Mode"])
     with pytest.raises(AssertionError):
         api.assert_telemetry("a.b.Count", value=predicates.greater_than(1))
-    later(gds.channel, "a.b.Count", 2)
+    later(api, gds.channel, "a.b.Count", 2)
     late = api.await_telemetry("a.b.Count", time_pred=predicates.greater_than(api.get_latest_time()), timeout=5)
     assert late.get_val() == 2
     assert len(api.await_telemetry_count(2, "a.b.Count", start=0, timeout=1)) == 2
@@ -154,7 +164,7 @@ def test_subhistories_keep_what_their_filter_accepts_until_removed(gds, api):
 def test_wait_for_dataflow(gds, api):
     gds.channel("a.b.Count", 1)
     api.assert_telemetry_count(1, timeout=2)
-    later(gds.channel, "a.b.Count", 2)
+    later(api, gds.channel, "a.b.Count", 2)
     api.wait_for_dataflow(timeout=5)
     with pytest.raises(AssertionError, match="Failed to detect any data flow for 0.3 s"):
         api.wait_for_dataflow(timeout=0.3)
@@ -180,9 +190,12 @@ def test_log_holds_test_cases_commands_assertions_and_filtered_events(gds, api):
         assert expected in log
     assert "Received EVR" in log and "OpCodeCompleted (33)" not in log, "only the filtered events are interlaced"
     api.set_event_log_filter()
+    # An event is in the log by the time a search can find it: the history is asked at each arrival.
+    logged, add = [], api.event_history.add
+    api.event_history.add = lambda item: (logged.append("OpCodeCompleted (33)" in log_text(api)), add(item))
     gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x10})
-    api.assert_event("OpCodeCompleted", timeout=2)
-    assert "OpCodeCompleted (33)" in log_text(api)
+    api.assert_event_count(2, "OpCodeCompleted", timeout=2)  # the one of the command, and this one
+    assert logged == [True] and "OpCodeCompleted (33)" in log_text(api)
 
 
 def test_file_uplink(gds, api, tmp_path):
@@ -205,7 +218,7 @@ def test_await_file_downlink_gives_the_content_of_a_finished_downlink(gds, api):
     assert api.await_file_downlink("old.bin", timeout=0.3) is None, "ended before the test case"
     gds.downlinked["down.bin"] = b"data"
     downlink(gds, "down.bin", "transferring")
-    later(downlink, gds, "down.bin", "finished")
+    gds.after_records = lambda: downlink(gds, "down.bin", "finished")
     assert api.await_file_downlink("down.bin", timeout=5) == b"data"
     downlink(gds, "bad.bin", "failed", "checksum mismatch")
     assert api.await_file_downlink("bad.bin") is None
@@ -219,7 +232,7 @@ def test_await_data_product_gives_the_decoded_product(gds, api):
     detail = {"product": {"hash": "abc", "name": "one.fdp"}, "decoded": {"header": {"Id": 1}, "records": []}, "error": None}
     gds.products["abc"] = detail
     assert api.await_data_product(timeout=0.2) is None
-    later(gds.publish, "fprime.data_product", "one.fdp", {"hash": "abc"})
+    gds.after_records = lambda: gds.publish("fprime.data_product", "one.fdp", {"hash": "abc"})
     assert api.await_data_product("one.fdp", timeout=5) == detail
     assert api.await_data_product("other.fdp", timeout=0.2) is None
     assert api.client.data_products() == [detail["product"]]

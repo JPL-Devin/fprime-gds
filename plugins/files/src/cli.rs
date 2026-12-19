@@ -1,6 +1,6 @@
 //! `fgds files`: the file routes of a running GDS from the command line.
 
-use fgds_client::{Client, ClientError};
+use fgds_client::{block_on, url_arg, Client, ClientError};
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::Value;
@@ -15,13 +15,7 @@ impl Subcommand for Files {
         Command::new("files")
             .about("File uplink and downlink of a running GDS")
             .subcommand_required(true)
-            .arg(
-                Arg::new("url")
-                    .long("url")
-                    .global(true)
-                    .value_name("URL")
-                    .help("Address of the running GDS [default: the configured --bind]"),
-            )
+            .arg(url_arg().global(true))
             .subcommand(
                 Command::new("upload")
                     .about("Uplink a file and wait for the flight software to confirm it")
@@ -51,9 +45,7 @@ impl Subcommand for Files {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let api = client(args, env)?;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
-        runtime.block_on(run(args, &api))
+        block_on(run(args, &Client::for_cli(args, env, "fgds-cli")?))?
     }
 }
 
@@ -81,12 +73,7 @@ impl Subcommand for FileUplink {
     fn command(&self) -> Command {
         Command::new("file-uplink")
             .about("Uplink a file through a running GDS and wait for the flight software to confirm it")
-            .arg(
-                Arg::new("url")
-                    .long("url")
-                    .value_name("URL")
-                    .help("Address of the running GDS [default: the configured --bind]"),
-            )
+            .arg(url_arg())
             .arg(Arg::new("file").value_name("file-path").required(true).help("Path to the local file to uplink"))
             .arg(Arg::new("destination").help("Destination path on the spacecraft"))
             .args(wait_args())
@@ -111,19 +98,8 @@ impl Subcommand for FileUplink {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let api = client(args, env)?;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
-        runtime.block_on(upload(args, &api))
+        block_on(upload(args, &Client::for_cli(args, env, "fgds-cli")?))?
     }
-}
-
-/// The GDS at `--url` when given, the configured one otherwise.
-fn client(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
-    let base = match args.get_one::<String>("url") {
-        Some(url) => fgds_client::base_url(url),
-        None => (env.client)()?.base_url,
-    };
-    Ok(Client::new(base, "fgds-cli".into()))
 }
 
 /// The message of an error answer of the GDS; any other failure ends the subcommand.
@@ -145,40 +121,57 @@ const FLIGHT_FAILURES: [&str; 7] = [
     "InvalidReceiveMode",
 ];
 
-/// `fgds file-uplink`: queue the file, wait until every packet is
-/// sent, then for the event of the flight software that confirms or refuses the file.
-async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
+/// A file to queue, as `fgds file-uplink` was asked.
+#[derive(Debug, PartialEq)]
+struct Request {
+    /// Only the name goes to the GDS: the source path of the start packet is that name in its uplink directory.
+    name: String,
+    content: Vec<u8>,
+    /// The query of `POST /files/uplink`.
+    query: Vec<(&'static str, String)>,
+}
+
+/// What the command line asks to queue, refused here as the GDS would refuse it; the inner error is the line to print.
+fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
     let file = std::path::Path::new(text(args, "file"));
     if !file.is_file() {
-        fgds_core::out!("Error: File not found at {}", file.display());
-        return Ok(ExitCode::FAILURE);
+        return Ok(Err(format!("Error: File not found at {}", file.display())));
     }
     let content = std::fs::read(file).map_err(|e| Error::Invalid(format!("{}: {e}", file.display())))?;
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    // Read before the file is queued: the events of this uplink come after it.
-    let cursor = api.get("/cursor", &[]).await?;
-    let mut after = cursor["seq"].as_str().unwrap_or("0").to_string();
-    let seconds = args.get_one::<f64>("timeout").copied().unwrap_or(60.0);
-    let deadline = tokio::time::Instant::now() + Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO);
-
-    // Only the name goes to the GDS: the source path of the start packet is that name in its uplink directory.
-    let mut query = vec![("name", name.clone())];
-    // Refused here as the GDS refuses it, before the file is sent to it.
     let Some(destination) = args.get_one::<String>("destination") else {
-        fgds_core::out!("Error: no destination on the spacecraft is given for {name}");
-        return Ok(ExitCode::FAILURE);
+        return Ok(Err(format!("Error: no destination on the spacecraft is given for {name}")));
     };
-    query.push(("destination", destination.clone()));
+    let mut query = vec![("name", name.clone()), ("destination", destination.clone())];
     if let Some(chunk) = args.try_get_one::<u16>("file-uplink-chunk-size").ok().flatten() {
         query.push(("chunk", chunk.to_string()));
     }
     if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
         if !(cooldown.is_finite() && *cooldown >= 0.0) {
-            fgds_core::out!("Error starting file uplink: --file-uplink-cooldown: a number of seconds, not negative");
-            return Ok(ExitCode::FAILURE);
+            let wrong = "--file-uplink-cooldown: a number of seconds, not negative";
+            return Ok(Err(format!("Error starting file uplink: {wrong}")));
         }
         query.push(("cooldown", cooldown.to_string()));
     }
+    Ok(Ok(Request { name, content, query }))
+}
+
+/// `fgds file-uplink`: queue the file, wait until every packet is
+/// sent, then for the event of the flight software that confirms or refuses the file.
+async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
+    let Request { name, content, query } = match request(args)? {
+        Ok(request) => request,
+        Err(refused) => {
+            fgds_core::out!("{refused}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    // Read before the file is queued: the events of this uplink come after it.
+    let cursor = api.get("/cursor", &[]).await?;
+    let after = cursor["seq"].as_str().unwrap_or("0").to_string();
+    let seconds = args.get_one::<f64>("timeout").copied().unwrap_or(60.0);
+    let deadline = tokio::time::Instant::now() + Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO);
+
     let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let json = match api.post_bytes("/files/uplink", &query, content).await {
         Ok(json) => json,
@@ -188,26 +181,33 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         }
     };
     // The path that is sent.
-    let shown = json["destination"].as_str().unwrap_or_default().to_string();
-    fgds_core::out!("Queued '{}' for uplink to '{shown}'", file.display());
+    let shown = json["destination"].as_str().unwrap_or_default();
+    fgds_core::out!("Queued '{}' for uplink to '{shown}'", text(args, "file"));
     if let Some(notice) = json["notice"].as_str() {
         fgds_core::out!("Note: {notice}");
     }
     if args.get_flag("no-wait") {
         return Ok(ExitCode::SUCCESS);
     }
-
-    let id = json["id"].as_str().unwrap_or_default().to_string();
-    let mut last = None;
-    loop {
-        if tokio::time::Instant::now() >= deadline {
+    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, deadline).await? {
+        Some(true) => wait_confirmed(api, after, deadline).await,
+        Some(false) => Ok(ExitCode::FAILURE),
+        None => {
             fgds_core::out!("Error: uplink of '{name}' did not complete within {seconds:?} seconds");
-            return Ok(ExitCode::FAILURE);
+            Ok(ExitCode::FAILURE)
         }
+    }
+}
+
+/// Follows the queue until every packet of the uplink `id` is sent (`true`) or it ended otherwise, which is
+/// said (`false`); `None` at `deadline`.
+async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::Instant) -> Result<Option<bool>> {
+    let mut last = None;
+    while tokio::time::Instant::now() < deadline {
         let queue = api.get("/files/uplink", &[]).await?;
-        let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id.as_str()) else {
+        let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id) else {
             fgds_core::out!("Error: '{name}' is no longer tracked by the uplinker");
-            return Ok(ExitCode::FAILURE);
+            return Ok(Some(false));
         };
         let percent = entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1);
         match entry["state"].as_str().unwrap_or_default() {
@@ -220,25 +220,29 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
                     "All uplink packets sent for '{name}' to '{}'",
                     entry["destination"].as_str().unwrap_or("-")
                 );
-                break;
+                return Ok(Some(true));
             }
             // Every packet is sent and the flight software said nothing about the file.
             "sent" => {
                 fgds_core::out!("Error: no 'FileReceived' event received for '{name}'; uplink unconfirmed");
-                return Ok(ExitCode::FAILURE);
+                return Ok(Some(false));
             }
             state @ ("failed" | "canceled") => {
                 match entry["reason"].as_str() {
                     Some(reason) => fgds_core::out!("Uplink of '{name}' {state}: {}", fgds_core::visible(reason)),
                     None => fgds_core::out!("Uplink of '{name}' {state}"),
                 }
-                return Ok(ExitCode::FAILURE);
+                return Ok(Some(false));
             }
             _ => {}
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+    Ok(None)
+}
 
+/// Reads the events after `after` until the flight software confirms or refuses the file, or `deadline`.
+async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::Instant) -> Result<ExitCode> {
     let ends = |record: &Value, names: &[&str]| {
         let name = kinds::read::<EventBody>(&record["body"]).name;
         names.iter().any(|n| name.ends_with(&format!(".{n}")))
@@ -350,4 +354,30 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(line: &[&str]) -> std::result::Result<Request, String> {
+        request(&FileUplink.command().get_matches_from([&["file-uplink"], line].concat())).unwrap()
+    }
+
+    #[test]
+    fn what_is_queued_is_checked_before_the_gds_is_asked() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let queued = asked(&[file, "/seq/a.bin", "--file-uplink-chunk-size", "64", "--file-uplink-cooldown", "0.5"]);
+        let queued = queued.unwrap();
+        assert_eq!((queued.name.as_str(), queued.content), ("Cargo.toml", std::fs::read(file).unwrap()));
+        let query = [("name", "Cargo.toml"), ("destination", "/seq/a.bin"), ("chunk", "64"), ("cooldown", "0.5")];
+        assert_eq!(queued.query, query.map(|(name, value)| (name, value.to_string())));
+
+        assert_eq!(asked(&["no/such.bin", "/a"]), Err("Error: File not found at no/such.bin".into()));
+        assert_eq!(asked(&[file]), Err("Error: no destination on the spacecraft is given for Cargo.toml".into()));
+        for cooldown in ["-1", "NaN", "inf"] {
+            let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
+            assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");
+        }
+    }
 }

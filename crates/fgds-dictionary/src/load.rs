@@ -38,9 +38,12 @@ impl Dictionary {
             list(item, "formalParams")?
                 .iter()
                 .map(|p| {
+                    let ty = resolver.resolve(&p["type"], &mut Vec::new())?;
                     Ok(Param {
                         name: str_field(p, "name")?.to_string(),
-                        ty: resolver.resolve(&p["type"], &mut Vec::new())?,
+                        declared: declared(&p["type"], &ty),
+                        ty,
+                        description: description(p),
                     })
                 })
                 .collect()
@@ -74,6 +77,7 @@ impl Dictionary {
                 name: str_field(item, "name").map_err(at)?.to_string(),
                 opcode: id32(item, "opcode").map_err(at)?,
                 params: params(item).map_err(at)?,
+                description: description(item),
             };
             if dict.command_by_name.insert(cmd.name.clone(), i).is_some()
                 || dict.command_by_opcode.insert(cmd.opcode, i).is_some()
@@ -90,6 +94,7 @@ impl Dictionary {
                 severity: str_field(item, "severity").map_err(at)?.to_string(),
                 format: str_field(item, "format").map_err(at)?.to_string(),
                 params: params(item).map_err(at)?,
+                description: description(item),
             };
             let named = |e: String| err(format!("event {}: {e}", event.name));
             crate::text::check_format(&event.format).map_err(named)?;
@@ -100,10 +105,13 @@ impl Dictionary {
         }
         for (i, item) in list(&json, "telemetryChannels").map_err(err)?.iter().enumerate() {
             let at = |e: String| err(format!("telemetryChannels[{i}]: {e}"));
+            let ty = resolver.resolve(&item["type"], &mut Vec::new()).map_err(at)?;
             let channel = Channel {
                 name: str_field(item, "name").map_err(at)?.to_string(),
                 id: id32(item, "id").map_err(at)?,
-                ty: resolver.resolve(&item["type"], &mut Vec::new()).map_err(at)?,
+                declared: declared(&item["type"], &ty),
+                ty,
+                description: description(item),
                 format: item["format"].as_str().map(str::to_string),
             };
             let named = |e: String| err(format!("channel {}: {e}", channel.name));
@@ -133,6 +141,16 @@ impl Dictionary {
 }
 
 /// A required top-level array; absent sections are an error so a wrong file is caught early.
+/// The annotation of a definition, empty when it has none.
+fn description(item: &Value) -> String {
+    item["annotation"].as_str().unwrap_or_default().to_string()
+}
+
+/// The name a type reference gives its type; a reference without one has the name of the type.
+fn declared(reference: &Value, ty: &Type) -> String {
+    reference["name"].as_str().map_or_else(|| ty.name(), str::to_string)
+}
+
 fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
     v[key].as_array().ok_or_else(|| format!("missing array \"{key}\""))
 }
