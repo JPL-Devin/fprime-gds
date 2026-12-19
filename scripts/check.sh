@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks of this repository, the same locally and in the workflow, in three levels:
 #
-#   fast     manifests, format, lints, `cargo deny`, `cargo test`, and the checks under tests/ that need the binaries only
+#   fast     manifests, format, lints, `cargo deny`, the licence notices, `cargo test`, and the checks under tests/ that need the binaries only
 #            (the page in Chromium on a GDS without a link among them)
 #   ref      the checks under tests/ against the `Ref` deployment of F Prime, the browser checks included
 #   compare  the bytes sent to the flight software and the data decoded, compared with the Python GDS
@@ -25,7 +25,9 @@ for level in $levels; do
 done
 out=target/check
 rm -rf "$out"
-mkdir -p "$out"
+mkdir -p "$out/tmp"
+# What a check writes outside its own directory is written here, not in the temporary directory of the machine.
+export TMPDIR=$PWD/$out/tmp
 tools=target/test-venv
 fgds=$PWD/target/debug/fgds
 
@@ -77,17 +79,23 @@ fast() {
     cargo deny --version >/dev/null 2>&1 || { echo "cargo deny is not installed: see Checks in CONTRIBUTING.md"; exit 1; }
     cargo deny --log-level error check
     echo "  ok: cargo deny check"
+    cargo about --version >/dev/null 2>&1 || { echo "cargo about is not installed: see Checks in CONTRIBUTING.md"; exit 1; }
+    cargo about generate --locked about.hbs -o "$out/THIRD_PARTY_RUST.txt"
+    cmp -s THIRD_PARTY_RUST.txt "$out/THIRD_PARTY_RUST.txt" \
+        || { echo "THIRD_PARTY_RUST.txt is not the licences of Cargo.lock: copy $out/THIRD_PARTY_RUST.txt there"; exit 1; }
+    echo "  ok: THIRD_PARTY_RUST.txt is the licence texts of the crates of Cargo.lock"
     cargo test --locked --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
-        | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}'
+        | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}' \
+        || { cat "$out/test.log"; exit 1; }
     cargo test --locked -p fgds-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
     cargo build --locked --workspace --quiet
     "$tools/bin/playwright" install chromium >/dev/null
-    PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
+    FGDS=$fgds PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
     python3 scripts/check-doc-code.py
-    echo "  ok: the Rust of docs/plugins.md is excerpts of code that compiles"
+    echo "  ok: the Rust of docs/plugins.md is excerpts of code that compiles; the files docs/requirements.md names exist"
 }
 
 ref() {

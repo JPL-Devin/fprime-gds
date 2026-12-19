@@ -118,6 +118,7 @@ def test_one_line_is_asked_at_a_time(fgds_bin, out):
         screen.type("cmd A.b.ONE\rcmd A.b.TWO\rcmd A.b.THREE\rmute channels\r")
         refusal = "not sent: the GDS has not answered `cmd A.b.ONE`; type the line again after its answer"
         refused = screen.expect(lambda: screen.events().count(refusal) == 2)
+        wait_for("the first request", lambda: len(fake.posts) == 1)
         require("while the first is not answered, the next two are refused on the screen", refused and len(fake.posts) == 1, f"{fake.posts} {screen.text()}")
         require("a line that asks the GDS nothing is answered meanwhile", "muted: channels" in screen.events(), screen.text())
         require("the command pane says what is waited for", "waiting for the GDS to answer `cmd A.b.ONE`" in screen.text(), screen.text())

@@ -132,3 +132,15 @@ fn a_malformed_dictionary_is_refused_with_what_is_wrong() {
     refused(bad, "'events' must be an array");
     refused(dictionary("Two", &[("a.GO", 1), ("a.STOP", 1)], &[]), "'commands' has two entries with opcode 1");
 }
+
+#[test]
+fn a_prefix_given_is_used_and_not_the_deployment_name() {
+    let input = |path: &str, deployment: &str, opcode: u32, prefix: &str| Input {
+        path: path.into(),
+        data: dictionary(deployment, &[("c.GO", opcode)], &[]),
+        prefix: Some(prefix.into()),
+    };
+    let (merged, report) =
+        merge(&input("one.json", "One", 1, "Left"), &input("two.json", "Two", 2, "Right.x"), &Options::default());
+    assert_eq!(commands(&merged), named(&[("Left.c.GO", 1), ("Right.x.c.GO", 2)]), "{:?}", report.errors);
+}

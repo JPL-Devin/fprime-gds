@@ -58,6 +58,7 @@ First version.
   `[workspace.dependencies]`. `fgds_core::hex`, `unhex` and `seconds`; `fgds-client` has `url_arg`,
   `Client::for_cli`, `block_on` and `Client::dictionary`.
 - `fgds_client` needs Python 3.12 or newer.
+- `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
 - Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

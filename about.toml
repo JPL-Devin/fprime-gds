@@ -1,5 +1,5 @@
-# `cargo about generate about.hbs`: the licence texts of the crates compiled into the binaries
-# (THIRD_PARTY.md). The licences are those deny.toml allows.
+# `cargo about generate about.hbs` writes THIRD_PARTY_RUST.txt (THIRD_PARTY.md). The licences are those
+# deny.toml allows: one added there and not here fails scripts/check.sh fast.
 accepted = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -10,3 +10,7 @@ accepted = [
     "Unicode-3.0",
     "Zlib",
 ]
+# The binaries as built for the targets the checks run on, without what only tests use.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true

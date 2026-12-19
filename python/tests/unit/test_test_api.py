@@ -1,4 +1,5 @@
 """`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
+import os
 import subprocess
 import sys
 import threading
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import fake_gds
 from fgds_client import ChData, EventSeverity, TestApi, predicates
 
 PYTHON_DIR = Path(__file__).resolve().parents[2]
@@ -204,6 +206,39 @@ def test_file_uplink(gds, api, tmp_path):
     assert gds.uploads == {"/fsw/up.bin": b"content"}
     with pytest.raises(NotImplementedError):
         api.uplink_file(source, packets=[0])
+
+
+def test_a_sequence_is_compiled_by_fgds_and_its_binary_is_queued(gds, tmp_path, monkeypatch):
+    """`$FGDS` names the binary; without it, the one `cargo build` made in this tree."""
+    fgds = os.environ.get("FGDS", str(PYTHON_DIR.parent / "target/debug/fgds"))
+    monkeypatch.setenv("FGDS", fgds)
+    dictionary = PYTHON_DIR.parent / "tests/data/dictionary.json"
+    (tmp_path / "noop.seq").write_text("R00:00:00 T.c.NO_OP\n")
+    (tmp_path / "wrong.seq").write_text("R00:00:00 T.c.NOPE\n")
+    subprocess.run([fgds, "seqgen", tmp_path / "noop.seq", tmp_path / "expected.bin", "--dictionary", dictionary], check=True)
+    with TestApi(gds.url, logpath=tmp_path, dictionary_path=dictionary) as api:
+        assert api.uplink_sequence_and_await_completion(tmp_path / "noop.seq", "/seq/noop.bin", timeout=5)
+        assert gds.uploads == {"/seq/noop.bin": (tmp_path / "expected.bin").read_bytes()}
+        with pytest.raises(RuntimeError, match="Failed to generate sequence binary from .*wrong.seq: .*T.c.NOPE"):
+            api.uplink_sequence(tmp_path / "wrong.seq")
+        assert list(gds.uploads) == ["/seq/noop.bin"]
+
+
+def test_set_tlm_packet_level_sends_each_set_level_command_of_the_dictionary(gds, api, tmp_path, monkeypatch):
+    api.set_tlm_packet_level(2)
+    assert "SET_LEVEL command not found in dictionary" in log_text(api) and not gds.records
+    level = {"name": "a.tlmSend.SET_LEVEL", "opcode": 0x12}
+    monkeypatch.setitem(fake_gds.DEFINITIONS, "commands", fake_gds.DEFINITIONS["commands"] + [level])
+    monkeypatch.setitem(fake_gds.IDS, level["name"], level["opcode"])
+
+    def on_command(_name, _args):
+        gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x12, "port": 1})
+        gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x12})
+
+    gds.on_command = on_command
+    with TestApi(gds.url, logpath=tmp_path / "with") as with_level:
+        with_level.set_tlm_packet_level(2, timeout=5)
+    assert [(r["body"]["name"], r["body"]["args"]) for r in gds.records if r["kind"] == "fprime.command"] == [(level["name"], {"arg1": 2})]
 
 
 def downlink(gds, name, state, reason=None):

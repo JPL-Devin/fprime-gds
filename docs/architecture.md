@@ -156,7 +156,7 @@ and returns the packet and the body of the record published for the send.
 | The link is down or disabled | `outcome: rejected` | 503 `link_down` |
 | The write fails or does not finish | `outcome: failed` | 502 `send_failed` |
 | Sent | `outcome: sent` | 200 with the `seq` of the record |
-| Dry run | none | 200 with the packet in hexadecimal |
+| Dry run | none | 200 with the packet (base64) |
 
 A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
 and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.

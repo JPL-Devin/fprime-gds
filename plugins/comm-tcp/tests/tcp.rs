@@ -11,6 +11,13 @@ fn adapter(name: &str, address: &str) -> Box<dyn Adapter> {
     (registry.adapters[name].1)(&cfg).unwrap()
 }
 
+/// A server on a port the system chose, and its address.
+fn server() -> (Box<dyn Adapter>, String) {
+    let server = adapter("tcp-server", "127.0.0.1:0");
+    let address = format!("127.0.0.1:{}", server.app_arguments().unwrap()[3]);
+    (server, address)
+}
+
 #[tokio::test]
 async fn client_connects_and_reports_failure_when_nobody_listens() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -42,10 +49,7 @@ async fn client_connects_and_reports_failure_when_nobody_listens() {
 
 #[tokio::test]
 async fn server_accepts_one_connection_after_another() {
-    let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = probe.local_addr().unwrap().to_string();
-    drop(probe);
-    let mut server = adapter("tcp-server", &address);
+    let (mut server, address) = server();
     for _ in 0..2 {
         let address = address.clone();
         let peer = tokio::spawn(async move {
@@ -82,13 +86,7 @@ async fn a_server_address_that_cannot_be_bound_fails_when_the_adapter_is_built()
 
 #[tokio::test]
 async fn a_second_peer_is_closed_while_the_first_is_connected() {
-    let mut server = adapter("tcp-server", "127.0.0.1:0");
-    // The adapter does not tell its port: bind a known one instead.
-    drop(server);
-    let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = probe.local_addr().unwrap().to_string();
-    drop(probe);
-    server = adapter("tcp-server", &address);
+    let (mut server, address) = server();
 
     let mut first = TcpStream::connect(&address).await.unwrap();
     let (mut reader, _writer, _) = server.connect().await.unwrap();

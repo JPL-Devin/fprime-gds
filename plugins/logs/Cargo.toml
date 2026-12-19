@@ -12,3 +12,8 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
+
+[dev-dependencies]
+fgds-shell = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }

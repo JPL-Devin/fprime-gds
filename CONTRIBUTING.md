@@ -40,23 +40,34 @@ scripts/check.sh compare    # the comparison with the Python GDS
 ```
 
 [tests/README.md](tests/README.md) says what each level runs and needs, and what a test is given. In short:
-`fast` needs the Rust toolchain, Python 3.12 or newer and `cargo-deny`, and fetches the Chromium of Playwright
+`fast` needs the Rust toolchain, Python 3.12 or newer, `cargo-deny` and `cargo-about`, and fetches the Chromium of Playwright
 for the tests of the page that need no flight software; `ref` and
 `compare` build the `Ref` deployment of F Prime, which they fetch into `target/fprime` unless
 `FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
 leaves a file in the tree or a process running.
 
 `cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
-the network, which `cargo test` must not need. Install the version the workflow uses:
+the network, which `cargo test` must not need. `fast` also writes the licence texts of the crates with
+`cargo about` and fails when [THIRD_PARTY_RUST.txt](THIRD_PARTY_RUST.txt) is not that file
+([THIRD_PARTY.md](THIRD_PARTY.md#compiled-into-the-binary)). Install the versions the workflow uses:
 
 ```
 cargo install cargo-deny --locked --version 0.22.3
+cargo install cargo-about --locked --version 0.9.3 --features cli
 ```
 
 Every Cargo command of the checks uses `Cargo.lock` as committed (`--locked`); a change of a dependency is a
-change of `Cargo.toml` and `Cargo.lock` in one commit. `.github/dependabot.yml` proposes the updates of crates,
-of the Python test tools and of the actions. Nothing watches the vendored JavaScript: at each release, compare
-the versions of [THIRD_PARTY.md](THIRD_PARTY.md) with upstream.
+change of `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_RUST.txt` in one commit.
+
+`.github/dependabot.yml` proposes the updates of crates, of the toolchain (`rust-toolchain.toml`), of the Python
+test tools and of the actions, once this branch is the default branch of the repository: GitHub reads that file
+nowhere else, so until then nothing is proposed and these are compared by hand too. Nothing ever watches the
+following; compare each with upstream at each release:
+
+- the vendored JavaScript ([THIRD_PARTY.md](THIRD_PARTY.md));
+- `cargo-deny` and `cargo-about`, whose versions are in `.github/workflows/check.yml` and above;
+- the F Prime revision the checks build `Ref` from (`scripts/fprime.rev`), and its `requirements.txt`, which
+  `scripts/fprime.sh` installs without hashes.
 
 `fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
 plugin depends on no other plugin) and `scripts/check-doc-code.py`: each Rust block of

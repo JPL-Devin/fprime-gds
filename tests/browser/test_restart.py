@@ -14,10 +14,14 @@ def gds(fgds_bin, ref_bin, dictionary, module_out):
 
 @pytest.fixture
 def page(browser, gds):
-    """The browser reports each request a stopped GDS does not answer, and each one refused: no error of the page."""
-    page = open_page(browser, gds.url, [])
+    """A page of the GDS, ready. The test fails when the page had a script error."""
+    problems = []
+    page = open_page(browser, gds.url, problems)
     yield page
     page.context.close()
+    # The browser logs each request a stopped GDS does not answer, and each one refused: no error of the page.
+    errors = [problem for problem in problems if not problem.startswith(("Failed to load resource", "WebSocket connection"))]
+    assert not errors, errors
 
 
 def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run_keeps_its_data_product(page, gds):

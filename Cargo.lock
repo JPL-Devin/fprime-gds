@@ -769,6 +769,9 @@ name = "fgds-logs"
 version = "0.1.0"
 dependencies = [
  "fgds-core",
+ "fgds-shell",
+ "reqwest",
+ "tokio",
 ]
 
 [[package]]

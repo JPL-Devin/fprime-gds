@@ -118,7 +118,7 @@ come from the page of the same server.
 
 | Route | Does |
 |---|---|
-| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer holds the packet |
+| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and arguments of each definition |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `files` |
 | `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown`. 429 `queue_full` when 100 files or 1 GiB wait to be sent |

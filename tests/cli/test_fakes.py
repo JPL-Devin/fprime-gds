@@ -5,6 +5,8 @@ stand-in does not follow fails here and not nowhere.
 import importlib.util
 import json
 import socket
+import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,16 @@ from lib.gds import COMMAND, Gds
 from lib.process import free_port, wait_for
 
 ROOT = Path(__file__).resolve().parents[2]
+FLOWN = ("fprime.event", "fprime.channel")
+TIME = bytes([0, 2, 0, 0, 0, 0, 100, 0, 0, 0, 7])
+# T.c.NoOp and T.c.Count = 256 of tests/data/dictionary.json, as flight software sends them.
+PACKETS = (bytes([0, 2, 0, 0, 2, 0]) + TIME, bytes([0, 1, 0, 0, 3, 0]) + TIME + bytes([0, 0, 1, 0]))
+
+
+def frame(packet):
+    """F Prime framing: start word, size, packet, CRC-32 of all three."""
+    head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+    return head + struct.pack(">I", zlib.crc32(head))
 
 
 def shape(value):
@@ -37,8 +49,12 @@ def differences(fake, real, where=""):
 
 
 def answers(client, command, streaming=lambda: True):
-    """What the clients read of a GDS, by request: the shapes of the answers to the same requests."""
+    """What the clients read of a GDS that holds an event and a channel sample, by request: the shapes of the
+    answers to the same requests."""
     seen = {"version": client.version()}
+    for kind in FLOWN:  # what most checks on a stand-in read
+        wait_for(f"a record of {kind}", lambda: client.get("records", kind=kind)["records"])
+        seen[kind] = client.get("records", kind=kind)["records"][0]
     try:
         seen["cursor"] = client.get("cursor")
     except ApiError as absent:  # a stand-in has the routes its checks use
@@ -59,11 +75,12 @@ def answers(client, command, streaming=lambda: True):
 
 @pytest.fixture(scope="module")
 def real(fgds_bin, module_out):
-    gds = Gds(fgds_bin, module_out, dictionary=ROOT / "tests/data/dictionary.json")
+    gds = Gds(fgds_bin, module_out, "--framing", "fprime", dictionary=ROOT / "tests/data/dictionary.json")
     # A command is sent on a link that is up: this end of it reads nothing.
     link = socket.create_connection(("127.0.0.1", gds.link_port))
     try:
         wait_for("the link", lambda: up(gds))
+        link.sendall(b"".join(frame(packet) for packet in PACKETS))
         yield answers(gds.client, "T.c.NO_OP")
     finally:
         link.close()
@@ -83,6 +100,7 @@ def test_the_stand_in_of_the_terminal_checks_answers_as_fgds_does(real):
     try:
         client = Client(fake.url, name="check", check_version=False)
         fake.emit(fake_gds.event("A.b.Seen", "an event"))  # a cursor to read
+        fake.emit(fake_gds.channel("A.b.Count", "256"))
         seen = answers(client, "A.b.GO", lambda: fake.streams)
     finally:
         fake.stop()
@@ -96,6 +114,8 @@ def test_the_stand_in_of_the_python_client_answers_as_fgds_does(real):
     spec.loader.exec_module(module)
     fake = module.FakeGds()
     try:
+        fake.event("a.b.Done")
+        fake.channel("a.b.Count", 256)
         seen = answers(Client(fake.url, name="check", check_version=False), "a.b.RUN")
     finally:
         fake.close()

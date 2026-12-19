@@ -26,9 +26,12 @@ SQLite, as the C source that the crate `libsqlite3-sys` carries (`rusqlite` with
 version is that of the crate in `Cargo.lock`. SQLite is in the public domain and asks for no notice.
 
 The Rust crates are those of `Cargo.lock`; `cargo deny check` refuses a licence that `deny.toml` does not allow.
-Most of these licences ask that their text go with a binary. A binary handed to anyone is handed with the
-file this writes (`cargo install cargo-about --locked --features cli`; `about.toml`, `about.hbs`), and with the
-three licence files of the table above:
+Most of these licences ask that their text go with a binary. [THIRD_PARTY_RUST.txt](THIRD_PARTY_RUST.txt) holds
+them, for the crates compiled into the binaries (`about.toml`: no crate that only a test or a build script
+uses). A binary handed to anyone is handed with that file and with the three licence files of the table above.
+
+The file is written by `cargo-about` 0.9.3 ([CONTRIBUTING.md](CONTRIBUTING.md#checks)), and
+`scripts/check.sh fast` fails when it is not what this command writes: run it after a change of `Cargo.lock`.
 
 ```
 cargo about generate --locked about.hbs -o THIRD_PARTY_RUST.txt

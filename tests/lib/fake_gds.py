@@ -98,8 +98,8 @@ class Fake:
                     self.send_header("Upgrade", "websocket")
                     self.send_header("Connection", "Upgrade")
                     self.send_header("Sec-WebSocket-Accept", accept)
-                    self.end_headers()
-                    with fake.lock:
+                    with fake.lock:  # listed before `emit` can run: a client that saw the answer misses no record
+                        self.end_headers()
                         fake.streams.append(self.connection)
                         fake.opened += 1
                     try:  # until the client or `stop` closes it

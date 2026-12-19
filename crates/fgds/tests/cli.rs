@@ -154,3 +154,56 @@ fn a_timeout_too_long_to_wait_is_refused_with_a_message() {
         assert!(!stderr.contains("panicked"), "{stderr}");
     }
 }
+
+/// A dictionary file of one command `c.GO`, and its path.
+fn dictionary_file(dir: &std::path::Path, deployment: &str, opcode: u32, framework: &str) -> String {
+    let path = dir.join(format!("{deployment}.json"));
+    let text = format!(
+        r#"{{"metadata": {{"deploymentName": "{deployment}", "projectVersion": "1", "frameworkVersion": "{framework}",
+            "dictionarySpecVersion": "1"}}, "typeDefinitions": [], "constants": [],
+            "commands": [{{"name": "c.GO", "opcode": {opcode}}}], "parameters": [], "events": [],
+            "telemetryChannels": [], "records": [], "containers": [], "telemetryPacketSets": []}}"#
+    );
+    std::fs::write(&path, text).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn merge_dictionary_takes_its_prefixes_and_each_flag_from_the_command_line() {
+    let dir = scratch("merge");
+    let one = dictionary_file(&dir, "One", 1, "4");
+    let (two, newer) = (dictionary_file(&dir, "Two", 2, "4"), dictionary_file(&dir, "Newer", 2, "5"));
+    // The options, and the names of the two commands in the file written (none: refused, nothing written).
+    let cases: [(&[&str], &[&str]); 6] = [
+        (&[&one, &newer, "--prefix", "Left", "--prefix", "Right.x", "--permissive"], &["Left.c.GO", "Right.x.c.GO"]),
+        (&[&one, &newer, "--prefix", "Left", "--prefix", "Right.x", "--prefer-primary"], &[]),
+        (&[&one, &two, "--no-namespace", "--prefer-primary"], &["c.GO"]),
+        (&[&one, &two, "--no-namespace", "--permissive"], &[]),
+        (&[&one, &two, "--no-namespace"], &[]),
+        (&[&one, &two, "--namespace-all"], &["One.c.GO", "Two.c.GO"]),
+    ];
+    for (options, names) in cases {
+        let output = dir.join("merged.json");
+        let _ = std::fs::remove_file(&output);
+        let (status, _, stderr) = fgds(&[&["merge-dictionary", "--output", "merged.json"], options].concat(), &dir);
+        if names.is_empty() {
+            assert!(status.status.code() == Some(1) && !output.exists(), "{options:?}: {stderr}");
+            continue;
+        }
+        assert!(status.status.success(), "{options:?}: {stderr}");
+        let merged = std::fs::read_to_string(&output).unwrap();
+        let written: Vec<&str> =
+            merged.lines().filter_map(|line| line.trim().strip_prefix("\"name\": \"")?.strip_suffix("\",")).collect();
+        assert_eq!(written, names, "{options:?}");
+    }
+    for (options, problem) in [
+        (&["--prefix", "Left"][..], "--prefix must be given exactly twice, once per dictionary"),
+        (&["--prefix", "Left", "--prefix", "Left"], "--prefix values must be distinct dotted identifiers"),
+        (&["--prefix", "Left", "--prefix", "not a name"], "--prefix values must be distinct dotted identifiers"),
+        (&["--prefix", "Left", "--prefix", "Right", "--no-namespace"], "cannot be used with"),
+    ] {
+        let (status, _, stderr) = fgds(&[&["merge-dictionary", &one, &two], options].concat(), &dir);
+        assert!(status.status.code() == Some(2) && stderr.contains(problem), "{options:?}: {stderr}");
+        assert!(!dir.join("MergedAppDictionary.json").exists(), "{options:?}");
+    }
+}

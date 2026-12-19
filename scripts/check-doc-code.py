@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The Rust of docs/plugins.md is code that compiles; `scripts/check.sh fast` runs this.
+"""The Rust of docs/plugins.md is code that compiles, and the files docs/requirements.md names exist;
+`scripts/check.sh fast` runs this.
 
 Every ```rust block of the guide is an excerpt of a source file of the workspace, which the checks compile
 and test: its lines, without their indentation, are consecutive lines of one file. A line `// ...` in a
@@ -46,5 +47,10 @@ for block in re.finditer(r"^```rust\n(.*?)^```", guide, re.M | re.S):
         known = {text for source in sources.values() for text in source}
         unknown = next((text for part in parts for text in part if text not in known), None)
         broken.append(f"{GUIDE}:{line}: not an excerpt of a source file" + (f"; no file has `{unknown}`" if unknown else ""))
+# The files the status column of the requirements names are files of the tree.
+for row, text in enumerate(Path("docs/requirements.md").read_text().splitlines(), 1):
+    for name in re.findall(r"`([\w.-]+/[\w./-]*\.\w+)`", text):
+        if not Path(name).exists():
+            broken.append(f"docs/requirements.md:{row}: no file {name}")
 print("\n".join(broken))
 sys.exit(1 if broken else 0)

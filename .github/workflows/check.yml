@@ -5,7 +5,8 @@ name: check
 # the workflow file of the default branch: on any other branch `compare` runs on request only
 # (`gh workflow run check.yml --ref <branch>`).
 #
-# Actions are pinned by commit, with the release in a comment; .github/dependabot.yml moves them.
+# Actions are pinned by commit, with the release in a comment; .github/dependabot.yml moves them once this
+# is the default branch (CONTRIBUTING.md).
 on:
   push:
   pull_request:
@@ -52,7 +53,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
-          tool: cargo-deny@0.22.3
+          tool: cargo-deny@0.22.3,cargo-about@0.9.3
       - run: scripts/check.sh fast
       - name: Output of the checks
         if: failure()

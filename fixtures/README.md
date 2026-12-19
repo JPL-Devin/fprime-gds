@@ -3,7 +3,7 @@
 Reference inputs and expected outputs taken from the Python F Prime GDS. The Rust GDS is tested
 against them (requirement MNT-11 of `docs/requirements.md`).
 
-- Source repository: `JPL-Devin/fprime-gds`, branch `devel`, commit `de71b640e9ad95d5d4e0b4aa49fc954de873575b`.
+- Source repository: `nasa/fprime-gds`, branch `devel`, commit `de71b640e9ad95d5d4e0b4aa49fc954de873575b`.
 - Tool versions: `VERSIONS.txt` (Python 3.12.16, fprime-tools 4.4.0, pytest 9.2.0, lark 1.3.1; the
   file lists every installed package).
 - The fixtures are frozen: `cargo test` checks `fgds` against them on every push, and they change only when
@@ -15,7 +15,7 @@ against them (requirement MNT-11 of `docs/requirements.md`).
 ## Regenerating
 
 ```sh
-git clone -b devel https://github.com/JPL-Devin/fprime-gds python-gds
+git clone -b devel https://github.com/nasa/fprime-gds python-gds
 git -C python-gds checkout de71b640e9ad95d5d4e0b4aa49fc954de873575b
 python3 -m venv python-gds/.venv
 python-gds/.venv/bin/pip install -e python-gds pytest

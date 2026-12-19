@@ -1,5 +1,5 @@
-# One grouped pull request a week per ecosystem. The vendored JavaScript (THIRD_PARTY.md) is watched by
-# nothing: its versions are reviewed at each release (CONTRIBUTING.md).
+# One grouped pull request a week per ecosystem. GitHub reads this file on the default branch only: on
+# any other branch it proposes nothing. What it never watches is listed in CONTRIBUTING.md (Checks).
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -9,6 +9,10 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
   - package-ecosystem: pip
     directory: /tests
     schedule:

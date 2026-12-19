@@ -4,7 +4,7 @@
 
 | Level | Needs | What runs | On every push |
 |---|---|---|---|
-| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
+| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, `cargo-about`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
 | `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the revision of `scripts/fprime.rev` | the tests here that run against the `Ref` deployment, the browser tests included | yes |
 | `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fgds` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
