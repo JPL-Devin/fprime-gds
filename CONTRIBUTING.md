@@ -114,7 +114,7 @@ design, to discuss before it is written.
 | Text from flight, a file or the dictionary is shown as text: `fgds_core::visible` on a terminal, text nodes in the page | `tests/cli/test_visible.py`, `tests/browser/test_commanding.py` |
 | The page has no build step and loads nothing from another host | `tests/browser/test_shell.py` |
 | The files of `fixtures/` are frozen results of the Python tools. A test that fails against one shows a fault of `fgds`; a fixture changes only when the Python tool it came from changed | [fixtures/README.md](fixtures/README.md) |
-| A check uses free ports, writes under `target/check` only and leaves no process | The end of `scripts/check.sh` |
+| A check uses free ports, writes under `target/check` only and leaves no process | `scripts/check.sh`: its `TMPDIR` is under `target/check`, and its end looks at the tree and at the processes |
 
 ## Style
 
