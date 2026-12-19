@@ -28,11 +28,12 @@ mkdir -p "$out"
 tools=target/test-venv
 fgds=$PWD/target/debug/fgds
 
-# What the checks under tests/ run with (tests/requirements.txt), installed once.
+# What the checks under tests/ run with, installed once: the packages of tests/requirements.txt and no other
+# (each has its hash there; tests/requirements.in says how the file is made).
 test_tools() {
     if ! cmp -s tests/requirements.txt "$tools/requirements.txt"; then
         python3 -m venv "$tools"
-        "$tools/bin/pip" install --quiet -r tests/requirements.txt
+        "$tools/bin/pip" install --quiet --require-hashes -r tests/requirements.txt
         cp tests/requirements.txt "$tools/requirements.txt"
     fi
 }
