@@ -50,7 +50,6 @@ two seeds and from a second clone with a new virtual environment).
 | `dictionary/RefTopologyDictionary.json` | `loaders/resources/` | Ref dictionary |
 | `dictionary/RefTopologyDictionary.expected.json` | generated | what the Python loaders build from it |
 | `vectors/` | generated | byte vectors (below) |
-| `command-messages/python-page.json` | recorded | messages of the Commanding tab of the Python GDS page (release 4.4.0, Ref dictionary) for empty and invalid arguments; `tests/browser/messages.py record URL FILE` against a running `fprime-gds -g html` |
 
 ### Data products (`dp/`)
 
@@ -170,4 +169,4 @@ calls between framers are part of the outer call.
 | `executables/test_dictionary_merge.py` | Dictionary merge tool, built on temporary dictionaries created in the test; outside the listed sets. |
 | `yamcs_transport_test.py` | Name mapping and mocks for an optional YAMCS transport; no bytes. |
 | `data_types/test_cmd_data.py` argument error strings | The valid arguments are in `encoders.json`; the string rendering of a Python object is not. |
-| A capture of the live `Ref` deployment (section 6.1 scenario) | Needs a built `Ref` deployment; not available from the Python test suite. |
+| A capture of the live `Ref` deployment (the scenario of `tests/compare`) | Needs a built `Ref` deployment; not available from the Python test suite. |

@@ -13,7 +13,7 @@ The licence of CodeMirror is `plugins/sequences/ui/codemirror/LICENSE.md`, the o
 `plugins/charts/ui/chart.LICENSE.md`. `lit.js` carries its copyright and licence identifier in its first lines.
 
 To update a library: replace its files with the same files of the new release, change the version in this table
-and run `tests/browser/run.sh`. The version of each file is in the file itself: `CodeMirror.version` in
+and run `scripts/check.sh ref`, which runs the browser checks. The version of each file is in the file itself: `CodeMirror.version` in
 `codemirror.js`, the first comment of `chart.umd.js`, and `litHtmlVersions` in `lit.js`.
 
 The Rust dependencies are listed in `Cargo.lock`; `cargo deny check` reads their licences against `deny.toml`.
