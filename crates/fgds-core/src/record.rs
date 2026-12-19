@@ -502,12 +502,7 @@ pub fn flight_time_text(flight: &serde_json::Value) -> (String, String) {
 /// time, name, identifier, raw time, severity, text.
 pub fn event_line(record: &serde_json::Value) -> String {
     let (time, raw) = flight_time_text(&record["flight_time"]);
-    let body = &record["body"];
-    format!(
-        "{time}: {} ({}) {raw} {} : {}",
-        body["name"].as_str().unwrap_or("?"),
-        record["id"].as_u64().unwrap_or(0),
-        body["severity"].as_str().unwrap_or("?"),
-        body["display_text"].as_str().unwrap_or("")
-    )
+    let body: crate::kinds::EventBody = crate::kinds::read(&record["body"]);
+    let id = record["id"].as_u64().unwrap_or(0);
+    format!("{time}: {} ({id}) {raw} {} : {}", body.name, body.severity, body.display_text)
 }

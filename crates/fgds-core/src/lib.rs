@@ -7,6 +7,7 @@
 mod config;
 mod error;
 mod http;
+pub mod kinds;
 mod link;
 mod pipeline;
 mod plugin;

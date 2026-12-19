@@ -375,7 +375,7 @@ impl Plugin for FilesPlugin {
             name: NAME,
             version: env!("CARGO_PKG_VERSION"),
             // The events of the flight software end an uplink.
-            requires_kinds: vec!["fprime.event"],
+            requires_kinds: vec![fgds_core::kinds::EVENT],
             options: vec![
                 option(
                     "directory",

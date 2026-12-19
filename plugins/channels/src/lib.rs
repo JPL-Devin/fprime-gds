@@ -5,6 +5,7 @@ use fgds_core::axum::extract::State;
 use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::{Channel, Reader, Type, TypeError};
+use fgds_core::kinds::{self, ChannelBody};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::UiBundle;
 use fgds_core::{
@@ -13,7 +14,7 @@ use fgds_core::{
 };
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.channel";
+pub const KIND: &str = kinds::CHANNEL;
 
 /// The tab module, embedded in the binary.
 const UI_FILES: &[(&str, &[u8])] = &[("channels.js", include_bytes!("../ui/channels.js"))];
@@ -78,12 +79,13 @@ fn sample(channel: &Channel, time: FlightTime, r: &mut Reader, dict: &Dictionary
         Some(format) => dict.format(format, &[(&channel.ty, &value)]),
         None => dict.display_channel(&channel.ty, &value),
     };
-    let mut body = json!({"name": channel.name, "value": value, "display_text": display_text});
     // An array or a struct without a format string: its members, each leaf as text.
-    if let (None, Some(members)) = (&channel.format, dict.display_channel_members(&channel.ty, &value)) {
-        body["display_members"] = members;
-    }
-    Ok(NewRecord { id: Some(channel.id), flight_time: Some(time), ..NewRecord::new(KIND, body) })
+    let display_members = match channel.format {
+        None => dict.display_channel_members(&channel.ty, &value),
+        Some(_) => None,
+    };
+    let body = ChannelBody { name: channel.name.clone(), value, display_text, display_members };
+    Ok(NewRecord { id: Some(channel.id), flight_time: Some(time), ..NewRecord::new(KIND, kinds::write(&body)) })
 }
 
 pub struct ChannelDecoder;

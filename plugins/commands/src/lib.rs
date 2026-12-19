@@ -7,6 +7,7 @@ use fgds_core::axum::http::HeaderMap;
 use fgds_core::axum::routing::{get, post};
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::Type;
+use fgds_core::kinds::{self, CommandBody};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::UiBundle;
 use fgds_core::{
@@ -15,7 +16,7 @@ use fgds_core::{
 };
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.command";
+pub const KIND: &str = kinds::COMMAND;
 /// The request kind of the uplink service (section 4.5).
 pub const REQUEST: &str = "command";
 
@@ -111,7 +112,12 @@ impl Encoder for CommandEncoder {
         Ok(Encoded {
             packet: packet.into(),
             id: Some(command.opcode),
-            body: json!({"name": name, "opcode": command.opcode, "args": command.args}),
+            body: kinds::write(&CommandBody {
+                name: name.into(),
+                opcode: command.opcode,
+                args: command.args.into(),
+                ..Default::default()
+            }),
             meta: Default::default(),
         })
     }

@@ -4,6 +4,7 @@ use crate::filter::found;
 use crate::line::List;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use fgds_core::kinds::{self, ChannelBody, CommandBody, EventBody};
 use fgds_core::serde_json::Value;
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -36,39 +37,38 @@ pub fn typed(c: char) -> bool {
 
 /// An event as a terminal may be given it, with its severity in colour when `colour` is set.
 pub fn event(record: &Value, colour: bool) -> String {
-    let body = &record["body"];
-    let severity = text(body, "severity");
-    let code = match severity {
+    let body: EventBody = kinds::read(&record["body"]);
+    let code = match body.severity.as_str() {
         "FATAL" | "WARNING_HI" => "31",
         "WARNING_LO" => "33",
         "COMMAND" => "32",
         "ACTIVITY_HI" => "36",
         _ => "0",
     };
-    let severity = visible(severity);
+    let severity = visible(&body.severity);
     let shown = if colour { format!("\x1b[{code}m{severity}\x1b[0m") } else { severity };
-    let rest = visible(&format!("{}: {}", text(body, "name"), text(body, "display_text")));
+    let rest = visible(&format!("{}: {}", body.name, body.display_text));
     format!("{} EVENT {shown} {rest}", flight_time(record))
 }
 
 /// Not yet `visible`, as `command` and the lists below: `View::line` and `Session::handle` see to it.
 pub fn channel(record: &Value) -> String {
-    let body = &record["body"];
-    format!("{} CHAN  {} = {}", flight_time(record), text(body, "name"), text(body, "display_text"))
+    let body: ChannelBody = kinds::read(&record["body"]);
+    format!("{} CHAN  {} = {}", flight_time(record), body.name, body.display_text)
 }
 
 /// A command record: what was sent, or why it was not.
 pub fn command(record: &Value) -> String {
-    let body = &record["body"];
-    let outcome = match text(body, "outcome") {
+    let body: CommandBody = kinds::read(&record["body"]);
+    let outcome = match body.outcome.as_deref().unwrap_or_default() {
         "sent" => {
             let packet = hex::encode(STANDARD.decode(text(record, "raw")).unwrap_or_default());
-            format!("sent, opcode {}, packet {packet}", body["opcode"].as_u64().unwrap_or(0))
+            format!("sent, opcode {}, packet {packet}", body.opcode)
         }
-        other => format!("{other}: {}", text(body, "reason")),
+        other => format!("{other}: {}", body.reason.as_deref().unwrap_or_default()),
     };
     let time = text(record, "ground_time");
-    format!("{time} CMD   {} {} by {}: {outcome}", text(body, "name"), body["args"], text(body, "client"))
+    format!("{time} CMD   {} {} by {}: {outcome}", body.name, body.args, body.client.as_deref().unwrap_or_default())
 }
 
 fn type_name(ty: &Value) -> String {

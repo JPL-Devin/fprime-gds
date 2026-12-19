@@ -2,6 +2,7 @@
 
 use crate::packet::{self, Checksum, FilePacket};
 use crate::{publish, Options, Shared, Transfer, KIND_UPLINK};
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::{async_trait, Context, Filter, Handler, PacketMeta, Record, RecordStream, Result, SendError};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -36,22 +37,20 @@ pub(crate) enum Seen {
 /// What an event record says about the uplink to `destination`. A refusal that names a file counts for
 /// that file only; one that names none counts for the transfer the flight software is receiving.
 pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
-    if record.kind != "fprime.event" {
+    if record.kind != kinds::EVENT {
         return None;
     }
-    let name = record.body["name"].as_str().unwrap_or_default();
-    let text = record.body["display_text"].as_str().unwrap_or_default();
-    let reason = || Seen::Failed(format!("the flight software reported {name}: {text}"));
-    if record.body["severity"] == "FATAL" {
+    let event: EventBody = kinds::read(&record.body);
+    let reason = || Seen::Failed(format!("the flight software reported {}: {}", event.name, event.display_text));
+    if event.severity == "FATAL" {
         return Some(reason());
     }
-    let short = name.rsplit('.').next().unwrap_or_default();
-    let args = record.body["args"].as_object();
-    let file = args.and_then(|args| args.get("fileName")).and_then(|v| v.as_str());
+    let short = event.name.rsplit('.').next().unwrap_or_default();
+    let file = event.args["fileName"].as_str();
     if short == "FileReceived" {
         return file.is_some_and(|file| names(file, destination)).then_some(Seen::Received);
     }
-    let warning = record.body["severity"] == "WARNING_HI" && REFUSALS.contains(&short);
+    let warning = event.severity == "WARNING_HI" && REFUSALS.contains(&short);
     (warning && file.is_none_or(|file| names(file, destination))).then(reason)
 }
 
@@ -91,7 +90,7 @@ enum Stop {
 impl Handler for UplinkHandler {
     fn subscription(&self) -> Filter {
         // Events tell how the flight side took a transfer; its own records are read and dropped.
-        Filter::kinds(&[KIND_UPLINK, "fprime.event"])
+        Filter::kinds(&[KIND_UPLINK, kinds::EVENT])
     }
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {

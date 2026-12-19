@@ -5,6 +5,7 @@
 use crate::complete::Names;
 use crate::{loaded, reload, show, url_arg, view, Item, Session, PROMPT};
 use fgds_core::clap::{ArgMatches, Command};
+use fgds_core::kinds::{self, ChannelBody, EventBody};
 use fgds_core::serde_json::Value;
 use fgds_core::{CliEnv, Error, Result, Subcommand};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -38,11 +39,11 @@ enum Tone {
 
 impl Tone {
     fn of_event(record: &Value) -> Tone {
-        match record["body"]["severity"].as_str() {
-            Some("FATAL" | "WARNING_HI") => Tone::Bad,
-            Some("WARNING_LO") => Tone::Warning,
-            Some("COMMAND") => Tone::Good,
-            Some("ACTIVITY_HI") => Tone::Notice,
+        match kinds::read::<EventBody>(&record["body"]).severity.as_str() {
+            "FATAL" | "WARNING_HI" => Tone::Bad,
+            "WARNING_LO" => Tone::Warning,
+            "COMMAND" => Tone::Good,
+            "ACTIVITY_HI" => Tone::Notice,
             _ => Tone::Plain,
         }
     }
@@ -87,11 +88,10 @@ impl Panes {
     }
 
     fn sample(&mut self, record: &Value) {
-        let body = &record["body"];
+        let body: ChannelBody = kinds::read(&record["body"]);
         let time = show::flight_time(record);
         let time = time.split_once('T').map_or(time.as_str(), |(_, time)| time).chars().take(12).collect();
-        let value = show::visible(body["display_text"].as_str().unwrap_or(""));
-        self.channels.insert(show::visible(body["name"].as_str().unwrap_or("?")), (value, time));
+        self.channels.insert(show::visible(&body.name), (show::visible(&body.display_text), time));
     }
 
     /// The `height` rows of the log that end `back` lines before its end, `width` wide, long
@@ -424,9 +424,9 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let own = api.client().to_string();
         let on = |item: Item| match item {
-            Item::Record(record) if record["kind"] == "fprime.channel" => panes(&panes_of_stream).sample(record),
+            Item::Record(record) if record["kind"] == kinds::CHANNEL => panes(&panes_of_stream).sample(record),
             Item::Record(record) => {
-                let tone = if record["kind"] == "fprime.event" { Tone::of_event(record) } else { Tone::Plain };
+                let tone = if record["kind"] == kinds::EVENT { Tone::of_event(record) } else { Tone::Plain };
                 let line = view(&follower.shared).line(record, &own, false);
                 line.into_iter().for_each(|line| panes(&panes_of_stream).add(line, tone));
             }

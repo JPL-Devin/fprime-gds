@@ -9,6 +9,7 @@ use api::Api;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use fgds_core::kinds;
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result, Subcommand};
 use items::{Filter, Item};
@@ -24,15 +25,15 @@ impl Plugin for OnlinePlugin {
         Manifest {
             name: "online",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec!["fprime.event"],
+            requires_kinds: vec![kinds::EVENT, kinds::CHANNEL],
             requires_routes: vec!["commands"],
             ..Default::default()
         }
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_subcommand(Arc::new(Records { name: "events", what: "events", kind: "fprime.event" }))?;
-        reg.add_subcommand(Arc::new(Records { name: "channels", what: "channel samples", kind: "fprime.channel" }))?;
+        reg.add_subcommand(Arc::new(Records { name: "events", what: "events", kind: kinds::EVENT }))?;
+        reg.add_subcommand(Arc::new(Records { name: "channels", what: "channel samples", kind: kinds::CHANNEL }))?;
         reg.add_subcommand(Arc::new(Commands))?;
         reg.add_subcommand(Arc::new(CommandSend))?;
         reg.add_subcommand(Arc::new(SendRaw))
@@ -182,7 +183,7 @@ impl Subcommand for Records {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;
                 let definitions =
-                    if self.kind == "fprime.event" { items::events(&dictionary) } else { items::channels(&dictionary) };
+                    if self.kind == kinds::EVENT { items::events(&dictionary) } else { items::channels(&dictionary) };
                 definitions.iter().filter(|item| filter.accepts(item, json)).for_each(|item| print(item, json));
                 return Ok(ExitCode::SUCCESS);
             }

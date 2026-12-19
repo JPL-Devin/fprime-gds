@@ -14,7 +14,7 @@ impl Plugin for ChartsPlugin {
         Manifest {
             name: "charts",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec!["fprime.channel"],
+            requires_kinds: vec![fgds_core::kinds::CHANNEL],
             ..Default::default()
         }
     }

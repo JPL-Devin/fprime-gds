@@ -15,6 +15,7 @@ use api::Api;
 use base64::Engine;
 use complete::Names;
 use fgds_core::clap::{Arg, ArgMatches};
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result};
 use filter::Filter;
@@ -29,7 +30,7 @@ impl Plugin for ReplPlugin {
         Manifest {
             name: "repl",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec!["fprime.event", "fprime.command"],
+            requires_kinds: vec![kinds::EVENT, kinds::CHANNEL, kinds::COMMAND],
             requires_routes: vec!["commands"],
             ..Default::default()
         }
@@ -58,8 +59,9 @@ impl View {
     /// Whether `record` is an event about a command this prompt has just sent.
     fn result_of_ours(&mut self, record: &Value) -> bool {
         self.sent.retain(|(_, at)| at.elapsed() < RESULT);
-        record["body"]["severity"] == "COMMAND"
-            && record["body"]["args"].as_object().is_some_and(|args| {
+        let event: EventBody = kinds::read(&record["body"]);
+        event.severity == "COMMAND"
+            && event.args.as_object().is_some_and(|args| {
                 args.values().any(|v| self.sent.iter().any(|(opcode, _)| v.as_u64() == Some(*opcode)))
             })
     }
@@ -68,12 +70,12 @@ impl View {
     fn line(&mut self, record: &Value, own: &str, colour: bool) -> Option<String> {
         let name = record["body"]["name"].as_str().unwrap_or("?");
         match record["kind"].as_str()? {
-            "fprime.event" => {
+            kinds::EVENT => {
                 (self.result_of_ours(record) || self.filter.allows(true, name)).then(|| show::event(record, colour))
             }
-            "fprime.channel" => self.filter.allows(false, name).then(|| show::visible(&show::channel(record))),
+            kinds::CHANNEL => self.filter.allows(false, name).then(|| show::visible(&show::channel(record))),
             // The prompt prints the outcome of its own commands itself.
-            "fprime.command" => (record["body"]["client"] != own).then(|| show::visible(&show::command(record))),
+            kinds::COMMAND => (record["body"]["client"] != own).then(|| show::visible(&show::command(record))),
             _ => None,
         }
     }
@@ -327,7 +329,7 @@ impl Session {
             let Some(seq) = api::seq(&sent["seq"]) else { return vec!["sent".to_string()] };
             // The record itself: the first after the one before it, or the first of all.
             let after = seq.checked_sub(1).map(|before| before.to_string());
-            let mut query = vec![("kind", "fprime.command"), ("limit", "1")];
+            let mut query = vec![("kind", kinds::COMMAND), ("limit", "1")];
             query.extend(after.as_deref().map(|after| ("after_seq", after)));
             match self.api.get("/records", &query).await {
                 Ok(page) => {

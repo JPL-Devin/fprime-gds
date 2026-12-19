@@ -2,6 +2,7 @@
 //! line for a person; with `--json` the record of the API, or the definition of the dictionary, on one line.
 
 use fgds_core::clap::ArgMatches;
+use fgds_core::kinds::{self, ChannelBody, EventBody};
 use fgds_core::serde_json::Value;
 
 /// One printed item.
@@ -59,17 +60,15 @@ impl Item {
 
     /// A record of kind `fprime.event` or `fprime.channel`.
     pub fn from_record(record: &Value) -> Item {
-        let body = &record["body"];
         let id = record["id"].as_u64().unwrap_or(0);
-        let name = body["name"].as_str().unwrap_or("?").to_string();
-        let line = match body["severity"].is_string() {
-            true => fgds_core::event_line(record),
-            false => {
-                let (time, raw) = fgds_core::flight_time_text(&record["flight_time"]);
-                format!("{time}: {name} ({id}) {raw} {}", body["display_text"].as_str().unwrap_or(""))
-            }
-        };
-        Item::new(id, name, line, dumps(record))
+        if record["kind"] == kinds::EVENT {
+            let name = kinds::read::<EventBody>(&record["body"]).name;
+            return Item::new(id, name, fgds_core::event_line(record), dumps(record));
+        }
+        let body: ChannelBody = kinds::read(&record["body"]);
+        let (time, raw) = fgds_core::flight_time_text(&record["flight_time"]);
+        let line = format!("{time}: {} ({id}) {raw} {}", body.name, body.display_text);
+        Item::new(id, body.name, line, dumps(record))
     }
 }
 

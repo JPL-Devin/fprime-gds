@@ -1,6 +1,7 @@
 //! `fgds files`: the file routes of a running GDS from the command line.
 
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::Value;
 use fgds_core::{CliEnv, Error, Result, Subcommand};
 use std::process::ExitCode;
@@ -250,7 +251,7 @@ async fn upload(args: &ArgMatches, base: &str) -> Result<ExitCode> {
     }
 
     let ends = |record: &Value, names: &[&str]| {
-        let name = record["body"]["name"].as_str().unwrap_or_default();
+        let name = kinds::read::<EventBody>(&record["body"]).name;
         names.iter().any(|n| name.ends_with(&format!(".{n}")))
     };
     // At least one second is given to the event, as `fprime-cli` does.

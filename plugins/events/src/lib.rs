@@ -5,6 +5,7 @@ use fgds_core::axum::extract::State;
 use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::Reader;
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::{json, Map, Value};
 use fgds_core::UiBundle;
 use fgds_core::{
@@ -13,7 +14,7 @@ use fgds_core::{
 };
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.event";
+pub const KIND: &str = kinds::EVENT;
 
 /// The tab module, embedded in the binary.
 const UI_FILES: &[(&str, &[u8])] = &[("events.js", include_bytes!("../ui/events.js"))];
@@ -111,7 +112,12 @@ impl Decoder for EventDecoder {
                 }),
                 ..NewRecord::new(
                     KIND,
-                    json!({"name": event.name, "severity": event.severity, "args": args, "display_text": display_text}),
+                    kinds::write(&EventBody {
+                        name: event.name.clone(),
+                        severity: event.severity.clone(),
+                        args: args.into(),
+                        display_text,
+                    }),
                 )
             });
         }
