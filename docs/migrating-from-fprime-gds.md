@@ -4,7 +4,7 @@
 `fprime-prm-decode`, `fprime-merge-dictionary`, `fprime-dp`) for the same flight software. It is not a copy.
 This page lists what a user of `fprime-gds` meets.
 
-Kept equal, and checked against the Python GDS by `COMPARE=1 scripts/check.sh`: the bytes sent to the flight
+Kept equal, and checked against the Python GDS by `scripts/check.sh compare`: the bytes sent to the flight
 software (frames, command packets, file packets), the binary files written (sequences, parameter databases),
 and the data decoded from the bytes received (events, channels, files, data products).
 
