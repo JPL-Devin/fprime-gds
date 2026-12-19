@@ -1,5 +1,4 @@
 """The Charts tab against Ref: what it offers, a channel plotted as it arrives, the views, export and Load."""
-import time
 from datetime import datetime
 
 import pytest
@@ -57,8 +56,9 @@ def test_a_chart_plots_from_the_first_sample_after_it_was_chosen_and_changes_siz
     # The samples the GDS held when the channel was chosen are not drawn.
     after = samples(gds, COUNTER)[len(before):]
     assert float(canvas.get_attribute("data-first")) == float(after[0]["body"]["value"]), (canvas.get_attribute("data-first"), after[0])
-    start = float(canvas.get_attribute("data-from"))
-    assert abs(time.time() * 1000 - 60000 - start) < 5000, start
+    # The range ends at the present of the drawing and holds the minute before it.
+    drawn = canvas.evaluate("(canvas) => ({ ...canvas.dataset })")
+    assert float(drawn["to"]) == float(drawn["now"]) and float(drawn["from"]) == float(drawn["now"]) - 60000, drawn
     assert page.evaluate(DRAWN) > 100
     # The chart box changes size when its bottom right corner is dragged, as the Help text says.
     box = canvas.first.bounding_box()
@@ -94,8 +94,11 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
     """Zoom, pan, Reset Zoom, Lock Scale and collapse of the Python GDS page, each done with the pointer on two charts."""
     def view(index):
         chart = canvas.nth(index)
-        low, high, bottom, top = (float(chart.get_attribute(f"data-{name}")) for name in ("from", "to", "low", "high"))
-        return {"from": low, "to": high, "width": high - low, "height": top - bottom, "low": bottom, "zoomed": chart.get_attribute("data-zoomed")}
+        # One drawing, read at once: its range and the present it was drawn for.
+        drawn = chart.evaluate("(canvas) => ({ ...canvas.dataset })")
+        low, high, bottom, top, now = (float(drawn[name]) for name in ("from", "to", "low", "high", "now"))
+        return {"from": low, "to": high, "width": high - low, "height": top - bottom, "low": bottom, "zoomed": drawn["zoomed"],
+                "behind": now - high}
 
     def settled(what, condition):
         wait_for(what, condition)
@@ -143,17 +146,17 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
 
     charts.locator(".chart-reset").first.click()
     again, _ = settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false" and near(view(0)["width"], 60000))
-    assert near(again["height"], first["height"], 0.001) and abs(again["to"] - time.time() * 1000) < 3000, (first, again)
+    assert near(again["height"], first["height"], 0.001) and again["behind"] == 0, (first, again)
 
     drag(0, "Shift", (0.4, 0.4), (0.6, 0.6))
     moved, other = settled("the chart panned by SHIFT and a drag", lambda: view(0)["zoomed"] == "true")
-    behind = time.time() * 1000 - moved["to"]
+    behind = moved["behind"]
     assert near(moved["width"], 60000) and 7000 < behind < 20000, f"a drag over a fifth of the chart moves the time range by {behind} ms"
     assert near(moved["height"], first["height"], 0.001) and moved["low"] > first["low"], (first, moved)
     assert other["zoomed"] == "false", other
     # The panned range scrolls with the clock: a second later it is as far behind the present.
     wait_for("the panned range to move on", lambda: view(0)["to"] >= moved["to"] + 1000)
-    assert near(time.time() * 1000 - view(0)["to"], behind, 0.1), "the panned range no longer scrolls with the clock"
+    assert near(view(0)["behind"], behind, 0.001), "the panned range no longer scrolls with the clock"
     charts.locator(".chart-reset").first.click()
     settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false")
 
@@ -172,7 +175,7 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
     one, two = settled("both charts on the time range zoomed in the second", lambda: near(view(1)["width"], 60000 * 0.9 ** 4) and near(view(0)["width"], 60000 * 0.9 ** 4))
     assert abs(one["from"] - two["from"]) < 500 and abs(one["to"] - two["to"]) < 500, (one, two)
     drag(0, "Shift", (0.4, 0.5), (0.6, 0.5))
-    one, two = settled("both charts on the time range panned in the first", lambda: time.time() * 1000 - view(1)["to"] > 4000)
+    one, two = settled("both charts on the time range panned in the first", lambda: view(1)["behind"] > 4000)
     assert abs(one["from"] - two["from"]) < 500 and abs(one["to"] - two["to"]) < 500, (one, two)
     pause = charts.locator(".chart-pause")
     pause.first.click()
@@ -202,6 +205,20 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
     expect(canvas.first).to_be_visible()
     assert int(canvas.first.get_attribute("data-points")) >= points > 0, "the samples of the collapsed chart are lost"
     wait_for("the chart drawn again after Expand", lambda: page.evaluate(DRAWN) > 100)
+
+
+def test_a_paused_chart_keeps_the_newest_samples_up_to_a_count(page, charts, two_charts):
+    charts.locator(".chart-pause").first.click()
+    kept = page.evaluate("""(name) => {
+        const tab = document.querySelector("charts-tab");
+        const data = tab.data.get(tab.charts[0].id);
+        data.length = 0;
+        for (let n = 0; n <= 200000; n += 1) {
+            tab.accept({ ground_time: "2026-01-01T00:00:00Z", flight_time: { seconds: n, microseconds: 0 }, body: { name, value: n } });
+        }
+        return [data.length, data[0].y, data.at(-1).y]; }""", COUNTER)
+    charts.locator(".chart-pause").first.click()
+    assert kept == [200000, 1, 200000], kept
 
 
 def test_export_gives_the_points_as_csv_and_the_chart_as_png(page, charts, two_charts):
