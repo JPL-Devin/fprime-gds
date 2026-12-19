@@ -4,6 +4,7 @@
 Usage: check.py <directory of the built binaries> <dictionary> <directory for the database and logs>
 """
 import json
+import pathlib
 import socket
 import struct
 import subprocess
@@ -158,4 +159,35 @@ finally:
         gds.wait(timeout=10)
     except subprocess.TimeoutExpired:
         gds.kill()
+
+# SEC-6: the value of an option declared secret is in nothing the binary prints, serves or writes.
+SECRET = "s3cret-of-the-station"
+link = free_port()
+login = ["--dictionary", DICTIONARY, "--station-login-password", SECRET, "--comm-tcp-address", f"127.0.0.1:{link}"]
+check = run("secret", "check", *login)
+assert check.returncode == 0, check.stderr
+assert "--station-login-password = <set>" in check.stdout, check.stdout
+assert SECRET not in check.stdout + check.stderr, check.stdout + check.stderr
+http = free_port()
+api = f"http://127.0.0.1:{http}"
+with open(f"{OUT}/secret.log", "w") as log:
+    gds = subprocess.Popen(
+        [f"{BIN}/secret", "run", *login, "--logs", f"{OUT}/secret/logs",
+         "--bind", f"127.0.0.1:{http}"], stdout=log, stderr=log)
+try:
+    wait_for("the server", lambda: call("/api/v1/version")[0] == 200)
+    # Once a record is stored, the database and the logs have what a run writes.
+    with wait_for("the link", lambda: socket.create_connection(("127.0.0.1", link), timeout=5)) as flight:
+        flight.sendall(b"noise" * 20)
+        wait_for("a stored record", lambda: get("/api/v1/records")["records"])
+    served = b"".join(call(path)[1] for path in ("/api/v1/status", "/api/v1/version", "/api/v1/records", "/ui/tabs", "/"))
+    assert b"link" in served and SECRET.encode() not in served
+finally:
+    gds.terminate()
+    gds.wait(timeout=10)
+written = [path for path in pathlib.Path(OUT).rglob("*") if path.is_file() and "secret" in str(path.relative_to(OUT))]
+assert any(path.suffix == ".db" for path in written) and any("logs" in path.parts for path in written), written
+leaks = [str(path) for path in written if SECRET.encode() in path.read_bytes()]
+assert not leaks, f"the secret is in {leaks}"
+step(f"an option declared secret: shown as <set> by `check`, absent from the API and from {len(written)} files written")
 print("example: all shown")
