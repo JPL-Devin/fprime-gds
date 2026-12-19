@@ -1,0 +1,102 @@
+"""The two stand-ins for the GDS (`lib/fake_gds.py`, `python/tests/unit/fake_gds.py`) against `fgds`: what a
+stand-in answers has the keys and the types of the answer of the real one, so a change of the API that a
+stand-in does not follow fails here and not nowhere.
+"""
+import importlib.util
+import json
+import socket
+from pathlib import Path
+
+import pytest
+
+from fgds_client import ApiError, Client
+from lib import fake_gds
+from lib.gds import COMMAND, Gds
+from lib.process import free_port, wait_for
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def shape(value):
+    """Keys and types of an answer; a list is the shape of its first element."""
+    if isinstance(value, dict):
+        return {key: shape(inner) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [shape(value[0])] if value else []
+    return "number" if isinstance(value, (int, float)) and not isinstance(value, bool) else type(value).__name__
+
+
+def differences(fake, real, where=""):
+    """Where the shape `fake` is not a part of the shape `real`. An empty list or a null says nothing of its type."""
+    if isinstance(fake, dict) and isinstance(real, dict):
+        missing = [f"{where}.{key}: not in the answer of fgds" for key in fake if key not in real]
+        return missing + [d for key in fake if key in real for d in differences(fake[key], real[key], f"{where}.{key}")]
+    if isinstance(fake, list) and isinstance(real, list):
+        return differences(fake[0], real[0], f"{where}[]") if fake and real else []
+    return [] if fake == real or "NoneType" in (fake, real) else [f"{where}: {fake}, fgds answers {real}"]
+
+
+def answers(client, command, streaming=lambda: True):
+    """What the clients read of a GDS, by request: the shapes of the answers to the same requests."""
+    seen = {"version": client.version()}
+    try:
+        seen["cursor"] = client.get("cursor")
+    except ApiError as absent:  # a stand-in has the routes its checks use
+        assert absent.status == 404, absent
+    seen["command"] = client.post("commands", {"name": command, "args": []})
+    try:
+        client.post("commands", {"name": "No.such.COMMAND", "args": []})
+    except ApiError as refused:
+        seen["refusal"] = {"status": refused.status}
+    wait_for("the command record", lambda: client.get("records", kind=COMMAND)["records"])
+    seen["records"] = client.get("records", kind=COMMAND)
+    with client.stream(COMMAND) as stream:
+        wait_for("the stream to be open", streaming)
+        client.post("commands", {"name": command, "args": []})
+        seen["stream"] = next(iter(stream))
+    return {request: shape(answer) for request, answer in seen.items()}
+
+
+@pytest.fixture(scope="module")
+def real(fgds_bin, module_out):
+    gds = Gds(fgds_bin, module_out, dictionary=ROOT / "tests/data/dictionary.json")
+    # A command is sent on a link that is up: this end of it reads nothing.
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        wait_for("the link", lambda: up(gds))
+        yield answers(gds.client, "T.c.NO_OP")
+    finally:
+        link.close()
+        gds.stop()
+
+
+def up(gds):
+    try:
+        return gds.send("T.c.NO_OP")
+    except ApiError as refused:
+        assert refused.code == "link_down", refused
+        return None
+
+
+def test_the_stand_in_of_the_terminal_checks_answers_as_fgds_does(real):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    try:
+        client = Client(fake.url, name="check", check_version=False)
+        fake.emit(fake_gds.event("A.b.Seen", "an event"))  # a cursor to read
+        seen = answers(client, "A.b.GO", lambda: fake.streams)
+    finally:
+        fake.stop()
+    seen.pop("refusal", None)  # refuses when a check asks it to (`refuse`), not by the dictionary
+    assert not differences(seen, real), "\n".join(differences(seen, real))
+
+
+def test_the_stand_in_of_the_python_client_answers_as_fgds_does(real):
+    spec = importlib.util.spec_from_file_location("python_fake_gds", ROOT / "python/tests/unit/fake_gds.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    fake = module.FakeGds()
+    try:
+        seen = answers(Client(fake.url, name="check", check_version=False), "a.b.RUN")
+    finally:
+        fake.close()
+    assert not differences(seen, real), "\n".join(differences(seen, real))
