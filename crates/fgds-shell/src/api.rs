@@ -142,7 +142,7 @@ async fn stream(
     State(core): Shared,
     Params(params): Pairs,
     headers: axum::http::HeaderMap,
-    upgrade: Option<WebSocketUpgrade>,
+    upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     // A page of another site must not read the stream through the operator's browser:
     // a browser always sends `Origin`, and it must be this server.
@@ -160,7 +160,7 @@ async fn stream(
     }
     // Checks the kinds exist before the upgrade, so a mistake is a 400 answer.
     core.records.query(Query { kinds: q.kinds.clone(), limit: 1, ..Default::default() }).await?;
-    let upgrade = upgrade.ok_or_else(|| ApiError::bad_request("the stream is a WebSocket"))?;
+    let upgrade = upgrade.map_err(|_| ApiError::bad_request("the stream is a WebSocket"))?;
     Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q)))
 }
 
@@ -174,7 +174,7 @@ async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query) {
                 Err(StreamEnd::Lagged { last_seq }) => {
                     let lagged = json!({"type": "lagged", "last_seq": last_seq.to_string()});
                     let limit = std::time::Duration::from_secs(1);
-                    let _ = tokio::time::timeout(limit, socket.send(Message::Text(lagged.to_string()))).await;
+                    let _ = tokio::time::timeout(limit, socket.send(Message::Text(lagged.to_string().into()))).await;
                     return;
                 }
                 Err(StreamEnd::Closed) => return,
@@ -187,7 +187,7 @@ async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query) {
         };
         // A client that stopped reading must not hold the task and its records for ever.
         let limit = std::time::Duration::from_millis(crate::STREAM_SEND_TIMEOUT_MS.load(Ordering::Relaxed));
-        match tokio::time::timeout(limit, socket.send(Message::Text(message.to_string()))).await {
+        match tokio::time::timeout(limit, socket.send(Message::Text(message.to_string().into()))).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => return,
             Err(_) => {

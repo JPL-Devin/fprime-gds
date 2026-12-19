@@ -358,9 +358,9 @@ pub(crate) fn routes() -> Routes {
         prefix: "data-products",
         router: Router::new()
             .route("/", get(list))
-            .route("/:hash", get(detail))
-            .route("/:hash/export", get(export))
-            .route("/:hash/raw", get(raw)),
+            .route("/{hash}", get(detail))
+            .route("/{hash}/export", get(export))
+            .route("/{hash}/raw", get(raw)),
     }
 }
 

@@ -28,7 +28,7 @@ impl Plugin for LogsPlugin {
     fn register(&self, reg: &mut Registry) -> Result<()> {
         reg.add_routes(Routes {
             prefix: "logs",
-            router: Router::new().route("/", get(list)).route("/:name", get(lines)),
+            router: Router::new().route("/", get(list)).route("/{name}", get(lines)),
         })?;
         reg.add_tab(UiBundle { tab_id: "logs", title: Some("Logs"), order: 80, module: "logs.js", files: FILES })
     }

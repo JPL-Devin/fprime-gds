@@ -18,7 +18,7 @@ pub fn routes(core: Arc<Core>) -> Router {
         // Lit 4.1.1 (lit-core bundle, BSD-3-Clause), vendored: nothing is fetched from elsewhere.
         .route("/ui/lit.js", get(|| async { file("lit.js", include_bytes!("../ui/lit.js")) }))
         .route("/ui/tabs", get(tabs))
-        .route("/ui/plugins/:tab/*path", get(plugin_file))
+        .route("/ui/plugins/{tab}/{*path}", get(plugin_file))
         .with_state(core)
 }
 

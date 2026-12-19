@@ -267,7 +267,7 @@ mod tests {
                     json!({"type": "live", "seq": "4"}),
                     json!({"type": "lagged", "last_seq": "9"}),
                 ] {
-                    socket.send(Sent::Text(message.to_string())).await.unwrap();
+                    socket.send(Sent::Text(message.to_string().into())).await.unwrap();
                 }
             })
         };

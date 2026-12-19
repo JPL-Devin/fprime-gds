@@ -22,9 +22,9 @@ pub(crate) fn routes(shared: Arc<Shared>) -> Routes {
         .route("/uplink/pause", post(pause))
         .route("/uplink/resume", post(resume))
         .route("/uplink/cancel-packet", post(cancel_packet))
-        .route("/uplink/:id/cancel", post(cancel))
+        .route("/uplink/{id}/cancel", post(cancel))
         .route("/downlink", get(downlinks))
-        .route("/downlink/:name", get(download))
+        .route("/downlink/{name}", get(download))
         .layer(Extension(shared));
     Routes { prefix: "files", router }
 }
