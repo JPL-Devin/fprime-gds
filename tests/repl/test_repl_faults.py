@@ -7,6 +7,7 @@ and a healthy GDS do not do.
   the GDS stops: one line, then silence; it starts again with another dictionary under the same version: one line, and that dictionary is used
   an error before the prompt, and the line being typed or pasted, show no control either
   a paste is read key by key and runs nothing; an answer 503 is printed as a refusal
+  what is typed while a command is sent is not echoed by the terminal
   a GDS that answers and refuses the stream: one line
   SIGTERM, SIGHUP, SIGQUIT, SIGINT, SIGALRM, SIGUSR1 and SIGUSR2 put the terminal back and keep the history
 """
@@ -14,6 +15,7 @@ import os
 import re
 import signal
 import subprocess
+import termios
 
 import pytest
 
@@ -144,7 +146,7 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
         at = len(terminal.seen)
     posts = len(fake.posts)
     terminal.type("\x1b[200~cmds GO\r\ncmd A.b.GO one\ncmd A.b.GO\ttwo\x1b[201~")
-    terminal.expect(r"cmd A\.b\.GO two", at)
+    terminal.expect("two", at)  # the last word: the row is drawn again at each line break of the paste
     require("a paste of several lines runs nothing: its line breaks and tabs are spaces in the line",
             len(fake.posts) == posts and "cmds GO  cmd A.b.GO one cmd A.b.GO two" in terminal.rows()[-1], f"{fake.posts[posts:]} {terminal.rows()[-3:]}")
     terminal.type("\x15")
@@ -174,6 +176,23 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
     require("nothing reached the terminal as a control", not obeyed(terminal.seen), f"{obeyed(terminal.seen)} {terminal.seen!r}")
     kept = open(history).read()
     require("and the history holds the line as sent", "cmd A.b.GO xZ\n" in kept and not obeyed(kept.replace("\x07\u202e", "", 1)), repr(kept))
+    fake.stop()
+
+
+def test_what_is_pasted_while_a_command_is_sent(fgds_bin, out, env):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    terminal = prompt(fgds_bin, fake, env)
+    fake.delay = 1.0  # of the link: the prompt is not reading keys meanwhile
+    at = len(terminal.seen)
+    terminal.type("cmd A.b.GO\r")
+    wait_for("the command at the GDS", lambda: fake.posts)
+    terminal.type("cmd A.b.GO p\u202e\u009bq\r")
+    sent = terminal.expect(r"CMD   A\.b\.GO \{\"arg1\":\"pq\"\} by fgds-repl-\d+: sent", at)
+    require("what is typed while a command is sent is the next line", sent, f"{fake.posts} {terminal.seen[at:]!r}")
+    require("and the terminal did not echo its controls", not obeyed(terminal.seen[at:]), f"{obeyed(terminal.seen[at:])} {terminal.seen[at:]!r}")
+    terminal.type("quit\r")
+    require("quit leaves with exit code 0", terminal.ended() == 0)
+    require("and the terminal echoes again", termios.tcgetattr(terminal.master)[3] & termios.ECHO)
     fake.stop()
 
 

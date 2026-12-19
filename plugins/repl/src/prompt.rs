@@ -208,9 +208,17 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     }
     println!("fgds repl on {}: `help` lists what can be typed, `quit` leaves.", show::visible(session.api.base()));
     // Ctrl-C is a key of the editor here, not a signal: SIGINT comes from another process.
-    if let Ok(modes) = rustix::termios::tcgetattr(std::io::stdin()) {
+    let modes = rustix::termios::tcgetattr(std::io::stdin()).ok();
+    let restore = |modes: &rustix::termios::Termios| {
+        let _ = rustix::termios::tcsetattr(std::io::stdin(), rustix::termios::OptionalActions::Now, modes);
+    };
+    if let Some(modes) = modes.clone() {
+        // While a line runs the editor is not reading: the terminal would echo what is typed then, controls too.
+        let mut silent = modes.clone();
+        silent.local_modes.remove(rustix::termios::LocalModes::ECHO);
+        restore(&silent);
         restore_on_signal(move || {
-            let _ = rustix::termios::tcsetattr(std::io::stdin(), rustix::termios::OptionalActions::Now, &modes);
+            restore(&modes);
             // Bracketed paste off, as the editor leaves it.
             let _ = std::io::stdout().write_all(b"\x1b[?2004l\r\n");
         });
@@ -220,7 +228,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     std::thread::spawn(move || {
         let _ = fgds_client::block_on(stream_lines(api, follower, colour, |line| print_above(&above, &line)));
     });
-    loop {
+    let ended = loop {
         *screen(&shown) = Screen { state: Row::Typed, ..Default::default() };
         let read = editor.readline(PROMPT);
         let held = std::mem::take(&mut *screen(&shown)).held;
@@ -238,20 +246,21 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
                 }
                 match session.handle(&line) {
                     Some(lines) => lines.iter().for_each(|line| print_above(&shown, line)),
-                    None => break,
+                    None => break Ok(ExitCode::SUCCESS),
                 }
             }
             // Ctrl-C drops the line being typed.
             Err(ReadlineError::Interrupted) => continue,
-            Err(ReadlineError::Eof) => break,
+            Err(ReadlineError::Eof) => break Ok(ExitCode::SUCCESS),
             Err(ReadlineError::Io(error)) if error.kind() != std::io::ErrorKind::InvalidData => {
-                return Err(Error::Io(error))
+                break Err(Error::Io(error))
             }
             // Bytes that are not text (a paste): the line is dropped, the prompt goes on.
             Err(error) => print_above(&shown, &show::visible(&format!("line dropped: {error}"))),
         }
-    }
-    Ok(ExitCode::SUCCESS)
+    };
+    modes.iter().for_each(restore);
+    ended
 }
 
 /// `fgds repl`.
