@@ -74,10 +74,10 @@ is read: events, channel samples and commands are printed, one per line, until i
 Text from flight, from the GDS and from the dictionary is never written to the terminal as it is, with or without a terminal on the output.
 Text is shown by the rule of every text output of fgds (`fgds_core::visible`): ASCII control characters are printed as text (`\x1b`, `\r`, `\n`, `\t`, others `\xNN`), a backslash is doubled, and the C1 control characters and the characters that change the direction of text or have no width (U+2028, U+2029, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069, U+200B to U+200D, U+2060, U+FEFF) are printed as `\u{9b}`, `\u{202e}` (hexadecimal, small letters).
 
-## Signals
-
 An error before the prompt (no GDS at `--url`, an error answer of the GDS) is printed escaped by the same rule, also without a terminal. A character the rule would change does not enter the line being typed, typed or pasted, and Ctrl-V and Ctrl-Q insert nothing; a line of `~/.fgds_history` that holds one is not recalled. Bytes that are not UTF-8 drop the line (`line dropped: ...`) and the prompt goes on.
 
 A paste is read key by key between the marks the terminal puts around it (bracketed paste), marks inside the pasted text included. In a paste no key is a command: a line break or a tab becomes a space, so nothing pasted runs before Enter is pressed, and a paste of several lines is one line to look at. A paste whose end mark does not come is over half a second after its last key. On a terminal without bracketed paste, a pasted line break is Enter: the first line runs and the editor discards the lines after it.
+
+## Signals
 
 SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGUSR1 and SIGUSR2, and no other signal, put the terminal back (with bracketed paste off) as it was before the process ends with status 128 plus the signal. Each line is added to `~/.fgds_history` when it is entered.
