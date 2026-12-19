@@ -17,7 +17,7 @@ pub enum ClientError {
     #[error("{0}")]
     NoServer(String),
     /// The GDS answered with an error: its status, and `code` and `message` of the answer.
-    #[error("{}{code}: {message}", if status.is_client_error() { String::new() } else { format!("{status}: ") })]
+    #[error("{}{message}", if status.is_client_error() { String::new() } else { format!("{status}: ") })]
     Status { status: StatusCode, code: String, message: String },
     /// No answer, or one that is not of this API: whether the request took effect is not known.
     #[error("{0}")]
@@ -235,10 +235,10 @@ mod tests {
         assert!(matches!(api.get("/text", &[]).await, Err(ClientError::Protocol(_))));
 
         let wrong = api.get("/wrong", &[]).await.unwrap_err();
-        assert_eq!(wrong.to_string(), "invalid: why");
+        assert_eq!(wrong.to_string(), "why");
         assert!(matches!(fgds_core::Error::from(wrong), fgds_core::Error::Invalid(_)));
         let down = api.get("/down", &[]).await.unwrap_err();
-        assert_eq!(down.to_string(), "503 Service Unavailable: link_down: why");
+        assert_eq!(down.to_string(), "503 Service Unavailable: why");
         assert!(matches!(&down, ClientError::Status { message, .. } if message == "why"));
         assert!(matches!(fgds_core::Error::from(down), fgds_core::Error::Server(_)));
     }

@@ -5,7 +5,7 @@
 use crate::decode::{decode, read_header, DecodeOptions, DpError};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid};
-use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS, PLUGIN};
+use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS};
 use fgds_core::axum::extract::{Path as UrlPath, Query as UrlQuery, State};
 use fgds_core::axum::http::{header, StatusCode};
 use fgds_core::axum::response::{IntoResponse, Response};
@@ -85,7 +85,7 @@ impl Options {
     pub fn from_config(config: &PluginConfig) -> Result<Options> {
         let dir = config.get(OPTION_DIR);
         if let Some(dir) = &dir {
-            fgds_core::check_directory(&format!("[plugins.{PLUGIN}] {OPTION_DIR}"), dir)?;
+            fgds_core::check_directory(OPTION_DIR, dir)?;
         }
         Ok(Options {
             dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),

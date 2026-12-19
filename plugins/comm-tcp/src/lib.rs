@@ -38,7 +38,7 @@ impl Plugin for TcpPlugin {
 
 fn address(cfg: &PluginConfig) -> Result<String> {
     let address: String = cfg.parse("address")?;
-    fgds_core::check_address("comm-tcp address", &address)?;
+    fgds_core::check_address("address", &address)?;
     Ok(address)
 }
 

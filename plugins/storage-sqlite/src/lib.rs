@@ -212,7 +212,7 @@ fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
 fn number(options: &PluginConfig, name: &str) -> Result<Option<u64>> {
     options.get(name).map(|text| text.parse()).transpose().map_err(|_| {
         let text = options.get(name).unwrap_or_default();
-        Error::Config(format!("[plugins.storage-sqlite] {name}: \"{text}\" is not a whole number"))
+        Error::Config(format!("{name}: \"{text}\" is not a whole number"))
     })
 }
 
@@ -220,7 +220,7 @@ fn number(options: &PluginConfig, name: &str) -> Result<Option<u64>> {
 fn options(options: &PluginConfig) -> Result<(Option<u64>, u64)> {
     let keep_runs = number(options, "keep-runs")?;
     if keep_runs == Some(0) {
-        return Err(Error::Config("[plugins.storage-sqlite] keep-runs: at least 1, the run that starts".into()));
+        return Err(Error::Config("keep-runs: at least 1, the run that starts".into()));
     }
     Ok((keep_runs, number(options, "min-free-mb")?.unwrap_or(0)))
 }

@@ -52,9 +52,9 @@ fn flight_frame_size(cfg: &PluginConfig, otherwise: usize) -> Result<usize> {
     match cfg.parse_optional::<usize>(FLIGHT_FRAME_SIZE)? {
         None => Ok(otherwise),
         Some(size) if (least..=most).contains(&size) => Ok(size),
-        Some(size) => Err(Error::Config(format!(
-            "framing-fprime {FLIGHT_FRAME_SIZE}: {size} is not a number of bytes from {least} to {most}"
-        ))),
+        Some(size) => {
+            Err(Error::Config(format!("{FLIGHT_FRAME_SIZE}: {size} is not a number of bytes from {least} to {most}")))
+        }
     }
 }
 

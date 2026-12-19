@@ -58,21 +58,22 @@ impl Options {
             None => Ok(default),
             Some(text) => match text.parse::<f64>() {
                 Ok(n) if n.is_finite() && n >= 0.0 => Ok(n),
-                _ => Err(Error::Config(format!("[plugins.files] {name}: \"{text}\" is not a positive number"))),
+                _ => Err(Error::Config(format!("{name}: \"{text}\" is not a positive number"))),
             },
         };
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
         let chunk = number("chunk-size", 256.0)?;
         if chunk.fract() != 0.0 || chunk < 1.0 || chunk > f64::from(u16::MAX) {
-            return Err(Error::Config("[plugins.files] chunk-size: a whole number between 1 and 65535".into()));
+            return Err(Error::Config("chunk-size: a whole number between 1 and 65535".into()));
         }
         let chunk = chunk as usize;
         if let Some(text) = config.get("directory") {
-            fgds_core::check_directory("[plugins.files] directory", &text)?;
+            fgds_core::check_directory("directory", &text)?;
         }
         let max_upload = number("max-upload-bytes", 64.0 * 1024.0 * 1024.0)?;
         if max_upload.fract() != 0.0 || max_upload > f64::from(u32::MAX) {
-            let message = "[plugins.files] max-upload-bytes: a whole number of at most 4294967295 (the file packet carries the size in 32 bits)";
+            let message =
+                "max-upload-bytes: a whole number of at most 4294967295 (the file packet carries the size in 32 bits)";
             return Err(Error::Config(message.into()));
         }
         Ok(Options {
@@ -81,7 +82,7 @@ impl Options {
             cooldown: Duration::from_secs_f64(number("cooldown", 0.01)?),
             timeout: match number("timeout", 20.0)? {
                 // Every transfer would fail at once.
-                0.0 => return Err(Error::Config("[plugins.files] timeout: more than 0 seconds".into())),
+                0.0 => return Err(Error::Config("timeout: more than 0 seconds".into())),
                 seconds => Duration::from_secs_f64(seconds),
             },
             max_upload: max_upload as usize,
@@ -428,7 +429,7 @@ impl Plugin for FilesPlugin {
         reg.add_option_check(Arc::new(move |config, startup| {
             let options = for_check.read(config)?;
             chunk_fits(options.chunk, startup.max_packet, startup.packet_limit.clone(), startup.dictionary)
-                .map_err(|e| Error::Config(format!("[plugins.files] {e}")))
+                .map_err(Error::Config)
         }));
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {

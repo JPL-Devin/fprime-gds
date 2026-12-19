@@ -357,7 +357,16 @@ impl Session {
             let after = seq.checked_sub(1).map(|before| before.to_string());
             let mut query = vec![("kind", kinds::COMMAND), ("limit", "1")];
             query.extend(after.as_deref().map(|after| ("after_seq", after)));
-            match self.api.get("/records", &query).await {
+            // The GDS answers before it has stored the record: wait for it, for a second at most.
+            let mut page = self.api.get("/records", &query).await;
+            for _ in 0..20 {
+                if !matches!(&page, Ok(page) if page["records"][0].is_null()) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                page = self.api.get("/records", &query).await;
+            }
+            match page {
                 Ok(page) => {
                     let record = &page["records"][0];
                     if let Some(opcode) = record["body"]["opcode"].as_u64() {

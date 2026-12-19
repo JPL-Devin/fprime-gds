@@ -58,9 +58,9 @@ struct Options {
 impl Options {
     fn read(cfg: &PluginConfig) -> Result<Options> {
         let address: String = cfg.parse("address")?;
-        fgds_core::check_address("comm-udp address", &address)?;
+        fgds_core::check_address("address", &address)?;
         if address.ends_with(":0") {
-            return Err(Error::Config(format!("comm-udp address: {address:?} names no port to send to")));
+            return Err(Error::Config(format!("address: {address:?} names no port to send to")));
         }
         Ok(Options { address, recv_address: cfg.parse("recv-address")?, recv_port: cfg.parse("recv-port")? })
     }

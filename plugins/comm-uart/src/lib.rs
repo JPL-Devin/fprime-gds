@@ -61,11 +61,11 @@ impl Uart {
     fn new(cfg: &PluginConfig) -> Result<Uart> {
         let (device, text) = (cfg.parse::<String>("device")?, cfg.parse::<String>("baud")?);
         if device.is_empty() {
-            return Err(Error::Config("comm-uart device: is empty".into()));
+            return Err(Error::Config("device: is empty".into()));
         }
         let baud = text.parse().ok().filter(|baud| RATES.contains(baud)).ok_or_else(|| {
             let rates: Vec<_> = RATES.iter().map(u32::to_string).collect();
-            Error::Config(format!("comm-uart baud: {text:?} is not one of {}", rates.join(", ")))
+            Error::Config(format!("baud: {text:?} is not one of {}", rates.join(", ")))
         })?;
         Ok(Uart { device, baud })
     }
