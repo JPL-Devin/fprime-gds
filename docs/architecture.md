@@ -240,7 +240,7 @@ one. `cargo deny check` (`deny.toml`) checks licences and advisories.
 
 `reqwest` is kept, without TLS and with its `json` feature only: the client of `hyper-util` would take its
 packages out of the tree only if the route tests of four crates stopped using it too, and `fgds-client` would
-then build URLs, queries and bodies by hand. A client for a GDS behind HTTPS needs it.
+then build URLs, queries and bodies by hand.
 
 The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
 are re-exported by `fgds-core`; a plugin uses them through it.
