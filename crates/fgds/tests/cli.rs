@@ -145,12 +145,15 @@ fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_statu
 fn a_timeout_too_long_to_wait_is_refused_with_a_message() {
     let dir = scratch("timeout");
     for subcommand in ["events", "channels"] {
-        let (output, _, stderr) = fgds(&[subcommand, "--dictionary", DICTIONARY, "--timeout", "1e300"], &dir);
-        assert_eq!(output.status.code(), Some(1), "{stderr}");
-        assert!(
-            stderr.contains("--timeout: 1") && stderr.contains("is not a number of seconds that can be waited"),
-            "{stderr}"
-        );
-        assert!(!stderr.contains("panicked"), "{stderr}");
+        // `1e19` is a duration, but not one that can be added to now.
+        for timeout in ["1e300", "1e19"] {
+            let (output, _, stderr) = fgds(&[subcommand, "--dictionary", DICTIONARY, "--timeout", timeout], &dir);
+            assert_eq!(output.status.code(), Some(1), "{stderr}");
+            assert!(
+                stderr.contains("--timeout: 1") && stderr.contains("is not between 0 and 1000000000 seconds"),
+                "{stderr}"
+            );
+            assert!(!stderr.contains("panicked"), "{stderr}");
+        }
     }
 }
