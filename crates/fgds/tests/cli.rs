@@ -108,3 +108,34 @@ fn a_refused_option_of_run_leaves_no_run_directory() {
         assert!(!dir.join("logs").exists(), "{options:?} left a run directory");
     }
 }
+
+/// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.
+#[test]
+fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_status() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    for (bind, warned) in [("0.0.0.0:0", true), ("127.0.0.1:0", false)] {
+        let dir = scratch(if warned { "exposed" } else { "loopback" });
+        let mut server = Command::new(env!("CARGO_BIN_EXE_fgds"))
+            .args(["run", "--dictionary", DICTIONARY, "--storage", "memory", "--comm-tcp-address", "127.0.0.1:0"])
+            .args(["--bind", bind])
+            .current_dir(&dir)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+        let listening = lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+        let port = listening.rsplit(':').next().unwrap().split(' ').next().unwrap().to_string();
+        let mut connection = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        let request = format!("GET /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        connection.write_all(request.as_bytes()).unwrap();
+        let mut status = String::new();
+        connection.read_to_string(&mut status).unwrap();
+        server.kill().unwrap();
+        server.wait().unwrap();
+        let said: Vec<String> = lines.filter(|line| line.contains("no sign-in")).collect();
+        assert_eq!((said.len() == 1, status.contains("no sign-in")), (warned, warned), "{said:?}\n{status}");
+        if warned {
+            assert!(said[0].contains(&format!("--bind 0.0.0.0:{port}")) && said[0].contains("command the spacecraft"));
+        }
+    }
+}
