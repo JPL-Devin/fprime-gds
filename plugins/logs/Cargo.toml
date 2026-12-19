@@ -3,6 +3,7 @@ name = "logs"
 description = "Text logs of the records, per kind, and the Logs tab"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

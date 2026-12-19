@@ -8,13 +8,10 @@ use fgds_core::axum::response::{IntoResponse, Response};
 use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::serde_json::{json, Value};
-use fgds_core::{
-    Access, ApiError, Context, Manifest, Plugin, Query, Record, Registry, Result, RouteAccess, Routes, StaticFiles,
-    UiBundle,
-};
+use fgds_core::{ApiError, Context, Manifest, Plugin, Query, Record, Registry, Result, Routes, UiBundle};
 use std::collections::HashMap;
 
-static FILES: StaticFiles = StaticFiles(&[("logs.js", include_bytes!("../ui/logs.js"))]);
+const FILES: &[(&str, &[u8])] = &[("logs.js", include_bytes!("../ui/logs.js"))];
 
 /// The log of the GDS itself.
 const GDS_LOG: &str = "gds";
@@ -31,13 +28,9 @@ impl Plugin for LogsPlugin {
     fn register(&self, reg: &mut Registry) -> Result<()> {
         reg.add_routes(Routes {
             prefix: "logs",
-            router: Router::new().route("/", get(list)).route("/:name", get(lines)),
-            access: vec![
-                RouteAccess { method: "GET", path: "/", access: Access::Read },
-                RouteAccess { method: "GET", path: "/:name", access: Access::Read },
-            ],
+            router: Router::new().route("/", get(list)).route("/{name}", get(lines)),
         })?;
-        reg.add_tab(UiBundle { tab_id: "logs", title: Some("Logs"), order: 80, module: "logs.js", files: &FILES })
+        reg.add_tab(UiBundle { tab_id: "logs", title: Some("Logs"), order: 80, module: "logs.js", files: FILES })
     }
 }
 

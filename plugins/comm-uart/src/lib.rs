@@ -1,5 +1,5 @@
 //! Link adapter `uart`: the GDS reads and writes a serial device, 8 data bits, no parity, one stop bit, no
-//! flow control, as `fprime-gds --comm-adapter uart` (pyserial's defaults).
+//! flow control.
 
 use async_trait::async_trait;
 use bytes::{BufMut, BytesMut};
@@ -41,17 +41,8 @@ impl Plugin for UartPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| match cfg.get("device") {
-            Some(device) if device.is_empty() => Err(Error::Config("comm-uart device: is empty".into())),
-            _ => speed(cfg).map(|_| ()),
-        }));
-        reg.add_adapter(
-            "uart",
-            Arc::new(|cfg| {
-                let device = cfg.get("device").unwrap_or_default();
-                Ok(Box::new(Uart { speed: speed(cfg)?, baud: cfg.get("baud").unwrap_or_default(), device }))
-            }),
-        )
+        reg.add_option_check(Arc::new(|cfg, _| Uart::new(cfg).map(|_| ())));
+        reg.add_adapter("uart", Arc::new(|cfg| Ok(Box::new(Uart::new(cfg)?))))
     }
 }
 
@@ -61,18 +52,23 @@ const RATES: [u32; 30] = [
     500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 3500000, 4000000,
 ];
 
-fn speed(cfg: &PluginConfig) -> Result<u32> {
-    let text = cfg.get("baud").unwrap_or_else(|| "9600".into());
-    text.parse::<u32>().ok().filter(|baud| RATES.contains(baud)).ok_or_else(|| {
-        let rates: Vec<_> = RATES.iter().map(u32::to_string).collect();
-        Error::other(format!("comm-uart baud: {text:?} is not one of {}", rates.join(", ")))
-    })
-}
-
 struct Uart {
     device: String,
-    baud: String,
-    speed: u32,
+    baud: u32,
+}
+
+impl Uart {
+    fn new(cfg: &PluginConfig) -> Result<Uart> {
+        let (device, text) = (cfg.parse::<String>("device")?, cfg.parse::<String>("baud")?);
+        if device.is_empty() {
+            return Err(Error::Config("device: is empty".into()));
+        }
+        let baud = text.parse().ok().filter(|baud| RATES.contains(baud)).ok_or_else(|| {
+            let rates: Vec<_> = RATES.iter().map(u32::to_string).collect();
+            Error::Config(format!("baud: {text:?} is not one of {}", rates.join(", ")))
+        })?;
+        Ok(Uart { device, baud })
+    }
 }
 
 type Halves = (Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo);
@@ -80,7 +76,7 @@ type Halves = (Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo);
 #[async_trait]
 impl Adapter for Uart {
     async fn connect(&mut self) -> Result<Halves> {
-        let port = open(&self.device, self.speed).map_err(|e| Error::other(format!("uart {}: {e}", self.device)))?;
+        let port = open(&self.device, self.baud).map_err(|e| Error::link(format!("uart {}: {e}", self.device)))?;
         // The file is owned by the `AsyncFd` until both halves are dropped, which is what the newer, unsafe
         // constructor asks its caller to promise; unsafe code is not allowed in this workspace.
         #[allow(deprecated)]

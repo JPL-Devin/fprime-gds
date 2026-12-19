@@ -83,14 +83,11 @@ pub fn words(line: &str) -> Result<Vec<String>, String> {
 }
 
 fn hex(text: &str) -> Result<Vec<u8>, String> {
-    let digits: Vec<u32> = text
-        .chars()
-        .map(|c| c.to_digit(16).ok_or(format!("`{c}` is not a hexadecimal digit")))
-        .collect::<Result<_, _>>()?;
-    if digits.is_empty() || !digits.len().is_multiple_of(2) {
-        return Err("the bytes are pairs of hexadecimal digits".into());
+    match hex::decode(text) {
+        Ok(bytes) if !bytes.is_empty() => Ok(bytes),
+        Err(hex::FromHexError::InvalidHexCharacter { c, .. }) => Err(format!("`{c}` is not a hexadecimal digit")),
+        _ => Err("the bytes are pairs of hexadecimal digits".into()),
     }
-    Ok(digits.chunks(2).map(|pair| (pair[0] * 16 + pair[1]) as u8).collect())
 }
 
 pub fn parse(line: &str) -> Result<Line, String> {

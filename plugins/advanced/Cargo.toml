@@ -3,6 +3,7 @@ name = "advanced"
 description = "The Advanced tab: status, statistics, plugins, versions and browser settings"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

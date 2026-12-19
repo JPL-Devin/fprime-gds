@@ -112,7 +112,7 @@ struct Open {
 pub struct SqliteStorage(Mutex<Option<Arc<Open>>>);
 
 fn sql(e: rusqlite::Error) -> Error {
-    Error::other(format!("sqlite: {e}"))
+    Error::storage(format!("sqlite: {e}"))
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -212,7 +212,7 @@ fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
 fn number(options: &PluginConfig, name: &str) -> Result<Option<u64>> {
     options.get(name).map(|text| text.parse()).transpose().map_err(|_| {
         let text = options.get(name).unwrap_or_default();
-        Error::Config(format!("[plugins.storage-sqlite] {name}: \"{text}\" is not a whole number"))
+        Error::Config(format!("{name}: \"{text}\" is not a whole number"))
     })
 }
 
@@ -220,7 +220,7 @@ fn number(options: &PluginConfig, name: &str) -> Result<Option<u64>> {
 fn options(options: &PluginConfig) -> Result<(Option<u64>, u64)> {
     let keep_runs = number(options, "keep-runs")?;
     if keep_runs == Some(0) {
-        return Err(Error::Config("[plugins.storage-sqlite] keep-runs: at least 1, the run that starts".into()));
+        return Err(Error::Config("keep-runs: at least 1, the run that starts".into()));
     }
     Ok((keep_runs, number(options, "min-free-mb")?.unwrap_or(0)))
 }
@@ -427,11 +427,11 @@ impl Open {
     /// The connection that writes. A write that is still running (a commit the pipeline gave up on)
     /// is an error, not a wait: writes never queue behind a disk that hangs.
     fn writer(&self) -> Result<MutexGuard<'_, Connection>> {
-        let writer = self.writer.as_ref().ok_or_else(|| Error::other("the database is open read-only"))?;
+        let writer = self.writer.as_ref().ok_or_else(|| Error::storage("the database is open read-only"))?;
         match writer.try_lock() {
             Ok(conn) => Ok(conn),
             Err(std::sync::TryLockError::Poisoned(e)) => Ok(e.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => Err(Error::other("the previous write has not finished")),
+            Err(std::sync::TryLockError::WouldBlock) => Err(Error::storage("the previous write has not finished")),
         }
     }
 
@@ -439,7 +439,7 @@ impl Open {
         let size = |file: PathBuf| file.metadata().map_or(0, |m| m.len());
         let size_bytes = size(self.path.clone()) + size(PathBuf::from(format!("{}-wal", self.path.display())));
         let directory = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let room = nix::sys::statvfs::statvfs(directory).map_err(Error::other)?;
+        let room = nix::sys::statvfs::statvfs(directory).map_err(|e| Error::Io(e.into()))?;
         let free_bytes = (room.blocks_available() as u64).saturating_mul(room.fragment_size() as u64);
         Ok(StorageInfo { size_bytes, free_bytes, low_space: free_bytes < self.min_free_bytes })
     }
@@ -631,8 +631,8 @@ fn page(mut records: Vec<Record>, limit: usize) -> Page {
 impl SqliteStorage {
     /// Run `work` on the open database, on a blocking thread.
     async fn with<T: Send + 'static>(&self, work: impl FnOnce(&Open) -> Result<T> + Send + 'static) -> Result<T> {
-        let open = locked(&self.0).clone().ok_or_else(|| Error::other("storage is not open"))?;
-        tokio::task::spawn_blocking(move || work(&open)).await.map_err(Error::other)?
+        let open = locked(&self.0).clone().ok_or_else(|| Error::storage("storage is not open"))?;
+        tokio::task::spawn_blocking(move || work(&open)).await.map_err(|e| Error::Io(e.into()))?
     }
 }
 
@@ -641,7 +641,7 @@ impl Storage for SqliteStorage {
     async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo> {
         let cfg = cfg.clone();
         let opening = move || if cfg.read_only { Open::read_only(&cfg) } else { Open::writable(&cfg) };
-        let (open, run) = tokio::task::spawn_blocking(opening).await.map_err(Error::other)??;
+        let (open, run) = tokio::task::spawn_blocking(opening).await.map_err(|e| Error::Io(e.into()))??;
         *locked(&self.0) = Some(Arc::new(open));
         Ok(run)
     }
@@ -701,7 +701,7 @@ impl Storage for SqliteStorage {
             }
         })
         .await
-        .map_err(Error::other)
+        .map_err(Error::storage)
     }
 }
 

@@ -3,6 +3,7 @@ name = "fgds-shell"
 description = "HTTP and WebSocket server of the GDS: the generic record API and the page shell"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

@@ -1,4 +1,4 @@
-//! Link adapter `udp`: datagrams both ways, as `fprime-gds --communication-selection udp`. Frames go to the
+//! Link adapter `udp`: datagrams both ways. Frames go to the
 //! flight software at `address`; its datagrams are received on `recv-port` of `recv-address`, this machine only by default.
 
 use async_trait::async_trait;
@@ -6,6 +6,8 @@ use bytes::BytesMut;
 use fgds_core::{
     Adapter, Error, LinkReader, LinkWriter, Manifest, OptionSpec, PeerInfo, Plugin, PluginConfig, Registry, Result,
 };
+use std::net::Ipv4Addr;
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
 
@@ -42,16 +44,25 @@ impl Plugin for UdpPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| {
-            let address = cfg.get("address").unwrap_or_default();
-            fgds_core::check_address("comm-udp address", &address)?;
-            if address.ends_with(":0") {
-                return Err(Error::other(format!("comm-udp address: {address:?} names no port to send to")));
-            }
-            recv_address(cfg)?;
-            port(cfg).map(|_| ())
-        }));
-        reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(cfg)?))))
+        reg.add_option_check(Arc::new(|cfg, _| Options::read(cfg).map(|_| ())));
+        reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(Options::read(cfg)?)?))))
+    }
+}
+
+struct Options {
+    address: String,
+    recv_address: Ipv4Addr,
+    recv_port: NonZeroU16,
+}
+
+impl Options {
+    fn read(cfg: &PluginConfig) -> Result<Options> {
+        let address: String = cfg.parse("address")?;
+        fgds_core::check_address("address", &address)?;
+        if address.ends_with(":0") {
+            return Err(Error::Config(format!("address: {address:?} names no port to send to")));
+        }
+        Ok(Options { address, recv_address: cfg.parse("recv-address")?, recv_port: cfg.parse("recv-port")? })
     }
 }
 
@@ -64,32 +75,16 @@ struct Udp {
 
 impl Udp {
     /// Must be called inside the runtime.
-    fn bind(cfg: &PluginConfig) -> Result<Udp> {
-        let address = cfg.get("address").unwrap_or_default();
-        let port = port(cfg)?;
+    fn bind(options: Options) -> Result<Udp> {
+        let (at, port) = (options.recv_address, options.recv_port.get());
         let socket = |at: (&str, u16)| -> std::io::Result<Arc<UdpSocket>> {
             let socket = std::net::UdpSocket::bind(at)?;
             socket.set_nonblocking(true)?;
             Ok(Arc::new(UdpSocket::from_std(socket)?))
         };
-        let at = recv_address(cfg)?;
-        let receive = socket((&at.to_string(), port)).map_err(|e| Error::other(format!("udp {at}:{port}: {e}")))?;
-        let send = socket(("0.0.0.0", 0)).map_err(|e| Error::other(format!("udp: {e}")))?;
-        Ok(Udp { address, receive, send })
-    }
-}
-
-fn recv_address(cfg: &PluginConfig) -> Result<std::net::Ipv4Addr> {
-    // Without the option (a registry built by hand): this machine only.
-    let text = cfg.get("recv-address").unwrap_or_else(|| "127.0.0.1".into());
-    text.parse().map_err(|_| Error::other(format!("comm-udp recv-address: {text:?} is not an IPv4 address")))
-}
-
-fn port(cfg: &PluginConfig) -> Result<u16> {
-    let text = cfg.get("recv-port").unwrap_or_default();
-    match text.parse::<u16>() {
-        Ok(port) if port > 0 => Ok(port),
-        _ => Err(Error::other(format!("comm-udp recv-port: {text:?} is not a port (1 to 65535)"))),
+        let receive = socket((&at.to_string(), port)).map_err(|e| Error::link(format!("udp {at}:{port}: {e}")))?;
+        let send = socket(("0.0.0.0", 0)).map_err(|e| Error::link(format!("udp: {e}")))?;
+        Ok(Udp { address: options.address, receive, send })
     }
 }
 
@@ -101,8 +96,8 @@ impl Adapter for Udp {
             .await
             .ok()
             .and_then(|mut found| found.find(|a| a.is_ipv4()))
-            .ok_or_else(|| Error::other(format!("udp {}: no such address", self.address)))?;
-        // As the Python adapter, the datagrams are read as one stream of bytes.
+            .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
+        // The datagrams are read as one stream of bytes: a frame may span two.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
         Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
     }
@@ -142,7 +137,8 @@ mod tests {
         let mut cfg = PluginConfig::default();
         cfg.set("address", address);
         cfg.set("recv-port", port);
-        Udp::bind(&cfg)
+        cfg.set("recv-address", "127.0.0.1");
+        Udp::bind(Options::read(&cfg)?)
     }
 
     #[tokio::test]

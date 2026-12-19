@@ -1,23 +1,15 @@
 //! What the offline tools share (sequence compiler, parameter tools): the dictionary file as they
-//! accept it, the JSON a sequence carries, and the checksum of their output.
-//! A library, not a plugin: plugins may not depend on each other (MNT-1).
+//! accept it, and the JSON a sequence carries.
 
-use fgds_core::serde_json::{self, json};
-use fgds_core::{CliEnv, Dictionary, Error, Result};
+use crate::{CliEnv, Dictionary, Error, Result};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 
 /// Largest sequence or dictionary file read (LNK-9).
 pub const MAX_INPUT: u64 = 256 * 1024 * 1024;
 
-const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-
-/// The checksum of sequence and parameter files (`zlib.crc32`).
-pub fn crc32(bytes: &[u8]) -> u32 {
-    CRC32.checksum(bytes)
-}
-
-/// JSON on one line with `, ` and `: ` between the parts and ASCII only: what a sequence carries in a
-/// string argument, so that the bytes sent to flight stay those of `fprime-seqgen`.
+/// JSON on one line with `, ` and `: ` between the parts and ASCII only: the one form a sequence
+/// carries in a string argument, so that the same sequence text always gives the same bytes.
 pub fn json_line(value: &serde_json::Value) -> String {
     use serde::Serialize;
     let mut out = Vec::new();
@@ -59,9 +51,9 @@ impl serde_json::ser::Formatter for Spaced {
 
 /// Read a file of at most `MAX_INPUT` bytes.
 pub fn read_file(path: &Path) -> std::result::Result<Vec<u8>, String> {
-    let meta = std::fs::metadata(path).map_err(|_| format!("Can't open file '{}'. ", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !meta.is_file() {
-        return Err(format!("Can't open file '{}'. ", path.display()));
+        return Err(format!("{}: not a file", path.display()));
     }
     if meta.len() > MAX_INPUT {
         return Err(format!("{}: larger than {MAX_INPUT} bytes", path.display()));
@@ -70,7 +62,7 @@ pub fn read_file(path: &Path) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// The JSON of a dictionary file for the offline tools. The sections a full dictionary has
-/// and these tools do not use may be absent, as the Python tools allow.
+/// and these tools do not use may be absent.
 pub fn read_dictionary_json(path: &Path) -> std::result::Result<serde_json::Value, String> {
     let bytes = read_file(path)?;
     let mut json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;

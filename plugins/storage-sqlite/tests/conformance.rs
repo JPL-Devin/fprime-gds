@@ -252,6 +252,6 @@ async fn keep_runs_deletes_the_older_runs_at_start() {
     for refused in ["0", "x"] {
         cfg.options.set("keep-runs", refused);
         let error = make().open(&cfg).await.unwrap_err().to_string();
-        assert!(error.contains("[plugins.storage-sqlite] keep-runs"), "{error}");
+        assert!(error.contains("keep-runs: "), "{error}");
     }
 }

@@ -3,6 +3,7 @@ name = "dictionary-tab"
 description = "The Dictionaries tab: commands, events, channels, parameters and types of the dictionary"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
@@ -10,4 +11,3 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-fgds-offline = { workspace = true }

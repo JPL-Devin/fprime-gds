@@ -7,7 +7,10 @@
 mod config;
 mod error;
 mod http;
+pub mod kinds;
 mod link;
+mod memory;
+pub mod offline;
 mod pipeline;
 mod plugin;
 mod record;
@@ -24,14 +27,18 @@ pub use config::{Config, PluginConfig, StorageConfig};
 pub use error::{Error, Result};
 pub use http::ApiError;
 pub use link::{max_packet, Link, LinkError};
+pub use memory::MemoryStorage;
 pub use pipeline::{PipelineOptions, RecordStream, Records, StreamEnd, StreamItem};
 pub use plugin::*;
 pub use record::*;
 pub use registry::Registry;
-pub use router::{keep_decoded, Router};
-pub use runtime::{
-    framing_layers, named, open_read_only, preflight, stored_dictionary, Context, Core, Preflight, ShutdownToken,
-};
+pub use router::keep_decoded;
+pub use runtime::{Context, ShutdownToken};
+// For the binary that runs the plugins (`fgds`, `fgds-shell`), not for a plugin: outside the versioned interface.
+#[doc(hidden)]
+pub use router::Router;
+#[doc(hidden)]
+pub use runtime::{framing_layers, named, open_read_only, preflight, stored_dictionary, Core, Preflight};
 pub use status::{Status, StatusHandle};
 pub use supervisor::{report_fault, spawn_supervised};
 pub use text::{visible, visible_lines};
@@ -43,8 +50,27 @@ pub use fgds_dictionary as dictionary;
 pub use fgds_dictionary::Dictionary;
 pub use {axum, bytes, clap, serde_json};
 
+/// What a plugin imports, `use fgds_core::prelude::*;`: the extension-point traits and what they take and
+/// give, records and their kinds, and the third-party crates those are written with. This is the
+/// versioned interface (CUS-11); the rest of the crate root serves the stock binary and the tests.
+pub mod prelude {
+    pub use crate::plugin::*;
+    pub use crate::record::*;
+    pub use crate::{async_trait, axum, bytes, clap, kinds, serde_json};
+    pub use crate::{keep_decoded, visible, visible_lines};
+    pub use crate::{ApiError, Context, Dictionary, Error, PluginConfig, Records, Registry, Result};
+    pub use crate::{RecordStream, StreamEnd, StreamItem};
+    pub use crate::{SendError, Sent, ShutdownToken, StatusHandle, Uplink};
+}
+
 /// Version of the extension-point interface and of the stock GDS.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// CRC-32 (ISO HDLC, as zlib): the checksum of F Prime frames, sequence, parameter and data product files.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
+    CRC32.checksum(bytes)
+}
 
 /// Completes on Ctrl-C. Never completes when the process was started with SIGINT ignored (a
 /// background job of a shell script): installing a handler would undo that, and `fprime-cli`

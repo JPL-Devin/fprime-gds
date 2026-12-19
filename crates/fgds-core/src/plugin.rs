@@ -240,39 +240,10 @@ pub trait Storage: Send + Sync {
 
 // Front ends
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    Read,
-    Write,
-}
-
-/// Declared access of one route; enforced when access control is added (section 3.9).
-#[derive(Debug, Clone)]
-pub struct RouteAccess {
-    pub method: &'static str,
-    pub path: &'static str,
-    pub access: Access,
-}
-
 /// Routes served under `/api/v1/<prefix>`.
 pub struct Routes {
     pub prefix: &'static str,
     pub router: axum::Router<Context>,
-    pub access: Vec<RouteAccess>,
-}
-
-/// Files compiled into a plugin crate.
-pub trait EmbeddedFiles: Send + Sync {
-    fn get(&self, path: &str) -> Option<&'static [u8]>;
-}
-
-/// Embedded files as a list of `(path, content)`, e.g. from `include_bytes!`.
-pub struct StaticFiles(pub &'static [(&'static str, &'static [u8])]);
-
-impl EmbeddedFiles for StaticFiles {
-    fn get(&self, path: &str) -> Option<&'static [u8]> {
-        self.0.iter().find(|(p, _)| *p == path).map(|(_, c)| *c)
-    }
 }
 
 /// A browser tab: an ES module served at `/ui/plugins/<tab_id>/<module>`.
@@ -283,7 +254,8 @@ pub struct UiBundle {
     pub title: Option<&'static str>,
     pub order: u32,
     pub module: &'static str,
-    pub files: &'static dyn EmbeddedFiles,
+    /// The files of the tab compiled into the plugin, as `(path, content)`, e.g. from `include_bytes!`.
+    pub files: &'static [(&'static str, &'static [u8])],
 }
 
 pub trait Subcommand: Send + Sync {

@@ -1,12 +1,15 @@
 //! The command line against a running GDS (CLI-3): `events`, `channels`, `commands`
-//! and `command-send`, the functions of `fprime-cli`. Everything goes through the
+//! and `command-send`. Everything goes through the
 //! public HTTP and WebSocket API (CLI-2); nothing here reads the GDS's own state.
 
 mod api;
 mod items;
 
-use api::Api;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use fgds_client::Client;
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use fgds_core::kinds;
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result, Subcommand};
 use items::{Filter, Item};
@@ -22,15 +25,15 @@ impl Plugin for OnlinePlugin {
         Manifest {
             name: "online",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec!["fprime.event"],
+            requires_kinds: vec![kinds::EVENT],
             requires_routes: vec!["commands"],
             ..Default::default()
         }
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_subcommand(Arc::new(Records { name: "events", what: "events", kind: "fprime.event" }))?;
-        reg.add_subcommand(Arc::new(Records { name: "channels", what: "channel samples", kind: "fprime.channel" }))?;
+        reg.add_subcommand(Arc::new(Records { name: "events", what: "events", kind: kinds::EVENT }))?;
+        reg.add_subcommand(Arc::new(Records { name: "channels", what: "channel samples", kind: kinds::CHANNEL }))?;
         reg.add_subcommand(Arc::new(Commands))?;
         reg.add_subcommand(Arc::new(CommandSend))?;
         reg.add_subcommand(Arc::new(SendRaw))
@@ -77,20 +80,12 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)
 }
 
-fn api(args: &ArgMatches, env: &CliEnv) -> Result<Api> {
+fn api(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
     let base = match args.get_one::<String>("url") {
-        Some(url) => {
-            let url = url.trim_end_matches('/');
-            let url = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
-            if url.ends_with("/api/v1") {
-                url
-            } else {
-                format!("{url}/api/v1")
-            }
-        }
+        Some(url) => fgds_client::base_url(url),
         None => (env.client)()?.base_url,
     };
-    Ok(Api::new(base))
+    Ok(Client::new(base, "fgds-cli".into()))
 }
 
 fn print(item: &Item, json: bool) {
@@ -109,12 +104,12 @@ fn named_dictionary(args: &ArgMatches) -> std::result::Result<Option<Value>, Str
 }
 
 /// The dictionary the names are listed from: the one `--dictionary` names, else the one of the running GDS.
-async fn dictionary_of(api: &Api, given: Option<Value>) -> Result<Value> {
+async fn dictionary_of(api: &Client, given: Option<Value>) -> Result<Value> {
     if let Some(dictionary) = given {
         return Ok(dictionary);
     }
     api.check_version().await?;
-    api.get("/dictionary", &[]).await
+    Ok(api.get("/dictionary", &[]).await?)
 }
 
 /// `fgds events` and `fgds channels`.
@@ -180,7 +175,7 @@ impl Subcommand for Records {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;
                 let definitions =
-                    if self.kind == "fprime.event" { items::events(&dictionary) } else { items::channels(&dictionary) };
+                    if self.kind == kinds::EVENT { items::events(&dictionary) } else { items::channels(&dictionary) };
                 definitions.iter().filter(|item| filter.accepts(item, json)).for_each(|item| print(item, json));
                 return Ok(ExitCode::SUCCESS);
             }
@@ -188,8 +183,8 @@ impl Subcommand for Records {
             // The cursor is read before anything else, so nothing falls between the
             // stored records and the live ones (API-6).
             let cursor = api.get("/cursor", &[]).await?;
-            let now =
-                api::seq(&cursor["seq"]).ok_or_else(|| Error::Other("the cursor has no sequence number".into()))?;
+            let now = fgds_client::seq(&cursor["seq"])
+                .ok_or_else(|| Error::Server("the cursor has no sequence number".into()))?;
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
             let mut on_record = |record: &Value| {
@@ -202,10 +197,10 @@ impl Subcommand for Records {
                 accepted
             };
             if args.get_flag("no-follow") {
-                api.history(self.kind, &mut after, Some(now), &mut on_record).await?;
+                api::history(&api, self.kind, &mut after, Some(now), &mut on_record).await?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let follow = api.follow(self.kind, &mut after, timeout.is_some(), &mut on_record);
+            let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &mut on_record);
             let limit = async {
                 match timeout {
                     Some(seconds) => tokio::time::sleep(Duration::from_secs_f64(seconds)).await,
@@ -354,7 +349,7 @@ fn hex_bytes(text: &str) -> std::result::Result<Vec<u8>, String> {
     if digits.len() & 1 == 1 {
         return Err(format!("{} hexadecimal digits are not a whole number of bytes", digits.len()));
     }
-    Ok((0..digits.len()).step_by(2).map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap_or_default()).collect())
+    hex::decode(digits).map_err(|e| e.to_string())
 }
 
 /// `fgds send-raw`: bytes sent as one packet, framed and nothing else.
@@ -403,11 +398,10 @@ impl Subcommand for SendRaw {
             if let Some(path) = args.get_one::<String>("bin-path") {
                 fgds_core::out!("Read {} bytes from {path}", data.len());
             }
-            let hex: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
             if args.get_flag("verbose") {
-                fgds_core::out!("Sending {} bytes of raw data: {hex}", data.len());
+                fgds_core::out!("Sending {} bytes of raw data: {}", data.len(), hex::encode(&data));
             }
-            api.post("/raw", &[], &json!({"data": api::base64(&data)})).await?;
+            api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await?;
             Ok(ExitCode::SUCCESS)
         })
     }

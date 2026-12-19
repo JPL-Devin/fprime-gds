@@ -3,6 +3,7 @@ name = "online"
 description = "Subcommands that talk to a running GDS: events, channels, commands, command-send"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
@@ -10,10 +11,9 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-fgds-offline = { workspace = true }
-futures-util = { workspace = true }
-reqwest = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+fgds-client = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { workspace = true }
 

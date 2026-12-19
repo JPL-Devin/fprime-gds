@@ -3,6 +3,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 /// Options of one plugin: its `[plugins.<name>]` table, then command-line values.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -15,6 +16,23 @@ impl PluginConfig {
             Value::String(s) => s.clone(),
             other => other.to_string(),
         })
+    }
+
+    /// The option as a `T`; the error names the option. Every option with a default in the manifest has a value.
+    pub fn parse<T: FromStr>(&self, name: &str) -> Result<T>
+    where
+        T::Err: std::fmt::Display,
+    {
+        self.parse_optional(name)?.ok_or_else(|| Error::Config(format!("{name}: the option has no value")))
+    }
+
+    /// As `parse`, for an option without a default: `None` when it is not given.
+    pub fn parse_optional<T: FromStr>(&self, name: &str) -> Result<Option<T>>
+    where
+        T::Err: std::fmt::Display,
+    {
+        let Some(text) = self.get(name) else { return Ok(None) };
+        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: {text:?} is not accepted: {e}")))
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
@@ -47,7 +65,7 @@ pub struct Config {
 
     /// Address of the HTTP server; local by default (SEC-1).
     pub bind: String,
-    /// Serve the network API alone: no page, no tab modules (`fprime-gds -g none`). The command-line
+    /// Serve the network API alone: no page, no tab modules. The command-line
     /// tools and clients of the API work as with the page.
     pub no_page: bool,
     pub disabled_plugins: Vec<String>,
@@ -143,4 +161,22 @@ pub struct StorageConfig {
     pub run_dir: Option<PathBuf>,
     /// Open without changing the store and without beginning a run (STO-12).
     pub read_only: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_option_is_parsed_once_and_its_error_names_it() {
+        let mut options = PluginConfig::default();
+        options.set("port", "5000");
+        options.set("size", "big");
+        assert_eq!(options.parse::<u16>("port").unwrap(), 5000);
+        assert_eq!(options.parse_optional::<u16>("absent").unwrap(), None);
+        let refused = options.parse::<u32>("size").unwrap_err().to_string();
+        assert!(refused.contains("size: \"big\" is not accepted"), "{refused}");
+        let unset = options.parse::<u32>("absent").unwrap_err().to_string();
+        assert!(unset.contains("absent: the option has no value"), "{unset}");
+    }
 }

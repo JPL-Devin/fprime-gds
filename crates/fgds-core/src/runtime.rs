@@ -195,7 +195,7 @@ impl Core {
             Ok(result) => result,
             Err(_) => {
                 tracing::error!("storage did not close in time: records not yet written are lost");
-                Err(Error::other("storage did not close in time: records not yet written are lost"))
+                Err(Error::storage("storage did not close in time: records not yet written are lost"))
             }
         }
     }
@@ -307,7 +307,11 @@ pub fn preflight(registry: &Registry, config: &Config, dictionary: &Dictionary) 
         packet_limit: crate::link::packet_limit(&layers),
     };
     for (plugin, check) in &registry.option_checks {
-        check(&config.plugin_config(registry, plugin)?, &startup)?;
+        // The plugin is named here, so a plugin's own message starts at the option.
+        check(&config.plugin_config(registry, plugin)?, &startup).map_err(|e| match e {
+            Error::Config(why) => Error::Config(format!("[plugins.{plugin}] {why}")),
+            other => other,
+        })?;
     }
     Ok(Preflight { layer_names, layers, decoders, encoders })
 }

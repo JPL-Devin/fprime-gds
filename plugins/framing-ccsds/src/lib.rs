@@ -88,9 +88,7 @@ fn checked(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<
     };
     match parsed {
         Ok(value) if (min..=max).contains(&value) => Ok(Some(value)),
-        _ => Err(Error::Config(format!(
-            "[plugins.framing-ccsds] {name}: \"{text}\" is not a number from {min} to {max}"
-        ))),
+        _ => Err(Error::Config(format!("{name}: \"{text}\" is not a number from {min} to {max}"))),
     }
 }
 

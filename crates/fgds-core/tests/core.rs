@@ -287,7 +287,7 @@ async fn invalid_queries_are_rejected() {
 }
 
 /// Memory storage whose `append` fails while the flag is set.
-struct FlakyStorage(testing::MemoryStorage, std::sync::atomic::AtomicBool);
+struct FlakyStorage(fgds_core::MemoryStorage, std::sync::atomic::AtomicBool);
 
 #[async_trait]
 impl Storage for FlakyStorage {
@@ -296,7 +296,7 @@ impl Storage for FlakyStorage {
     }
     async fn append(&self, batch: &[Record]) -> Result<()> {
         match self.1.load(std::sync::atomic::Ordering::SeqCst) {
-            true => Err(Error::other("disk full")),
+            true => Err(Error::storage("disk full")),
             false => self.0.append(batch).await,
         }
     }

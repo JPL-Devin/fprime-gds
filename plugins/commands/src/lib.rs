@@ -7,20 +7,21 @@ use fgds_core::axum::http::HeaderMap;
 use fgds_core::axum::routing::{get, post};
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::Type;
+use fgds_core::kinds::{self, CommandBody};
 use fgds_core::serde_json::{json, Value};
+use fgds_core::UiBundle;
 use fgds_core::{
-    Access, ApiError, Context, Dictionary, Encoded, Encoder, FieldSpec, FieldType, KindSpec, Manifest, PacketType,
-    Plugin, Registry, Result, RouteAccess, Routes, ValidationError,
+    ApiError, Context, Dictionary, Encoded, Encoder, FieldSpec, FieldType, KindSpec, Manifest, PacketType, Plugin,
+    Registry, Result, Routes, ValidationError,
 };
-use fgds_core::{StaticFiles, UiBundle};
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.command";
+pub const KIND: &str = kinds::COMMAND;
 /// The request kind of the uplink service (section 4.5).
 pub const REQUEST: &str = "command";
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[("commands.js", include_bytes!("../ui/commands.js"))]);
+const UI_FILES: &[(&str, &[u8])] = &[("commands.js", include_bytes!("../ui/commands.js"))];
 
 pub struct CommandsPlugin;
 
@@ -45,15 +46,11 @@ impl Plugin for CommandsPlugin {
             title: Some("Commanding"),
             order: 10,
             module: "commands.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
         reg.add_routes(Routes {
             prefix: "commands",
             router: Router::new().route("/", post(send)).route("/definitions", get(definitions)),
-            access: vec![
-                RouteAccess { method: "POST", path: "/", access: Access::Write },
-                RouteAccess { method: "GET", path: "/definitions", access: Access::Read },
-            ],
         })
     }
 }
@@ -115,7 +112,12 @@ impl Encoder for CommandEncoder {
         Ok(Encoded {
             packet: packet.into(),
             id: Some(command.opcode),
-            body: json!({"name": name, "opcode": command.opcode, "args": command.args}),
+            body: kinds::write(&CommandBody {
+                name: name.into(),
+                opcode: command.opcode,
+                args: command.args.into(),
+                ..Default::default()
+            }),
             meta: Default::default(),
         })
     }

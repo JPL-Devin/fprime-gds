@@ -167,7 +167,7 @@ impl Records {
                     biased;
                     result = &mut append => break result,
                     _ = tokio::time::sleep_until(accepted + limit) => {
-                        break Err(Error::other(format!("commit did not finish in {} ms", limit.as_millis())));
+                        break Err(Error::storage(format!("commit did not finish in {} ms", limit.as_millis())));
                     }
                     _ = self.0.work.notified(), if failed => {
                         // Live now; whether the batch is lost is known when the commit ends.
@@ -299,7 +299,7 @@ impl Records {
             let mut state = self.state();
             if state.closed {
                 let why = if self.0.options.read_only { "the storage is read-only" } else { "pipeline stopped" };
-                return Err(Error::other(why));
+                return Err(Error::storage(why));
             }
             let seq = state.next_seq;
             state.next_seq += 1;

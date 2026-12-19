@@ -3,6 +3,7 @@ name = "files"
 description = "F Prime file uplink and downlink: file packets, the uplink queue, routes, tabs and `fgds files`"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
@@ -10,9 +11,10 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-reqwest = { workspace = true }
+fgds-client = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
 fgds-shell = { workspace = true }
+reqwest = { workspace = true }

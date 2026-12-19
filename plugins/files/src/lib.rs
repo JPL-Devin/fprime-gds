@@ -17,7 +17,7 @@ use fgds_core::bytes::Bytes;
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{
     Context, DecodeError, Decoder, Dictionary, Error, FieldSpec, FieldType, KindSpec, Manifest, NewRecord, OptionSpec,
-    PacketMatch, PacketMeta, PacketType, Plugin, PluginConfig, Registry, Result, StaticFiles, UiBundle,
+    PacketMatch, PacketMeta, PacketType, Plugin, PluginConfig, Registry, Result, UiBundle,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -58,21 +58,22 @@ impl Options {
             None => Ok(default),
             Some(text) => match text.parse::<f64>() {
                 Ok(n) if n.is_finite() && n >= 0.0 => Ok(n),
-                _ => Err(Error::Config(format!("[plugins.files] {name}: \"{text}\" is not a positive number"))),
+                _ => Err(Error::Config(format!("{name}: \"{text}\" is not a positive number"))),
             },
         };
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
         let chunk = number("chunk-size", 256.0)?;
         if chunk.fract() != 0.0 || chunk < 1.0 || chunk > f64::from(u16::MAX) {
-            return Err(Error::Config("[plugins.files] chunk-size: a whole number between 1 and 65535".into()));
+            return Err(Error::Config("chunk-size: a whole number between 1 and 65535".into()));
         }
         let chunk = chunk as usize;
         if let Some(text) = config.get("directory") {
-            fgds_core::check_directory("[plugins.files] directory", &text)?;
+            fgds_core::check_directory("directory", &text)?;
         }
         let max_upload = number("max-upload-bytes", 64.0 * 1024.0 * 1024.0)?;
         if max_upload.fract() != 0.0 || max_upload > f64::from(u32::MAX) {
-            let message = "[plugins.files] max-upload-bytes: a whole number of at most 4294967295 (the file packet carries the size in 32 bits)";
+            let message =
+                "max-upload-bytes: a whole number of at most 4294967295 (the file packet carries the size in 32 bits)";
             return Err(Error::Config(message.into()));
         }
         Ok(Options {
@@ -81,7 +82,7 @@ impl Options {
             cooldown: Duration::from_secs_f64(number("cooldown", 0.01)?),
             timeout: match number("timeout", 20.0)? {
                 // Every transfer would fail at once.
-                0.0 => return Err(Error::Config("[plugins.files] timeout: more than 0 seconds".into())),
+                0.0 => return Err(Error::Config("timeout: more than 0 seconds".into())),
                 seconds => Duration::from_secs_f64(seconds),
             },
             max_upload: max_upload as usize,
@@ -103,8 +104,8 @@ impl Options {
         self.place("downlink")
     }
 
-    /// A GDS without a log directory and without the option `directory` keeps the files where the
-    /// Python GDS does: `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
+    /// A GDS without a log directory and without the option `directory` keeps the files in
+    /// `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
     fn place(&self, kind: &str) -> PathBuf {
         match &self.directory {
             Some(directory) => directory.join(kind),
@@ -139,8 +140,7 @@ pub fn upload_name(name: &str) -> Result<&str, String> {
     Ok(base)
 }
 
-/// A source path as `str(pathlib.Path(text))` writes it, which is what the Python GDS sends: no empty
-/// part, no `.` part.
+/// A source path without an empty part or a `.` part.
 pub fn source_path(text: &str) -> String {
     let parts: Vec<&str> = text.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
     format!("{}{}", if text.starts_with('/') { "/" } else { "" }, parts.join("/"))
@@ -187,7 +187,7 @@ pub fn uplink_destination(destination: Option<&str>, directory: Option<&str>, na
 }
 
 /// The name on the ground of a file the flight software names `destination` (FIL-3):
-/// every `/` and `\` becomes `_`, as the Python GDS does, so that two files of two
+/// every `/` and `\` becomes `_`, so that two files of two
 /// directories of the spacecraft keep two names and the result is one path component.
 pub fn downlink_name(destination: &str) -> Result<String, String> {
     let name = destination.replace(['/', '\\'], "_");
@@ -226,7 +226,7 @@ pub(crate) struct Transfer {
     /// Ground time when the first packet was sent or received, and when the transfer ended.
     pub started: Option<String>,
     pub ended: Option<String>,
-    /// Uplink only: the data packets to send, numbered from 1 (`Select Packets` of the Python GDS page);
+    /// Uplink only: the data packets to send, numbered from 1 (`Select Packets` of the page);
     /// every packet of the file when absent.
     pub packets: Option<Vec<u64>>,
     /// Uplink only: bytes of file data per packet and time between two packets of this file, when the
@@ -362,11 +362,11 @@ impl Decoder for FileDecoder {
     }
 }
 
-static UI: StaticFiles = StaticFiles(&[
+const UI: &[(&str, &[u8])] = &[
     ("uplink.js", include_bytes!("../ui/uplink.js")),
     ("downlink.js", include_bytes!("../ui/downlink.js")),
     ("common.js", include_bytes!("../ui/common.js")),
-]);
+];
 
 impl Plugin for FilesPlugin {
     fn manifest(&self) -> Manifest {
@@ -375,7 +375,7 @@ impl Plugin for FilesPlugin {
             name: NAME,
             version: env!("CARGO_PKG_VERSION"),
             // The events of the flight software end an uplink.
-            requires_kinds: vec!["fprime.event"],
+            requires_kinds: vec![fgds_core::kinds::EVENT],
             options: vec![
                 option(
                     "directory",
@@ -428,7 +428,7 @@ impl Plugin for FilesPlugin {
         reg.add_option_check(Arc::new(move |config, startup| {
             let options = for_check.read(config)?;
             chunk_fits(options.chunk, startup.max_packet, startup.packet_limit.clone(), startup.dictionary)
-                .map_err(|e| Error::Config(format!("[plugins.files] {e}")))
+                .map_err(Error::Config)
         }));
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {
@@ -441,13 +441,13 @@ impl Plugin for FilesPlugin {
             Ok(Box::new(downlink::DownlinkHandler::new(for_handler.clone(), options)))
         }))?;
         reg.add_routes(routes::routes(shared))?;
-        reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: &UI })?;
+        reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: UI })?;
         reg.add_tab(UiBundle {
             tab_id: "downlink",
             title: Some("Downlink"),
             order: 50,
             module: "downlink.js",
-            files: &UI,
+            files: UI,
         })?;
         reg.add_subcommand(Arc::new(cli::FileUplink))?;
         reg.add_subcommand(Arc::new(cli::Files))

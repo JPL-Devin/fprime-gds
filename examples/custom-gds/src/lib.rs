@@ -12,8 +12,8 @@ use fgds::core::axum::extract::State;
 use fgds::core::axum::routing::get;
 use fgds::core::axum::Json;
 use fgds::core::bytes::{Buf, BufMut, BytesMut};
+use fgds::core::prelude::*;
 use fgds::core::serde_json::{json, Value};
-use fgds::core::*;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -103,7 +103,8 @@ struct StationFramer {
 
 impl Frame for StationFramer {
     fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> {
-        let length = u16::try_from(packet.len()).map_err(|_| Error::other("frame too long for a station frame"))?;
+        let length =
+            u16::try_from(packet.len()).map_err(|_| Error::Invalid("frame too long for a station frame".into()))?;
         out.put_slice(&MARKER);
         out.put_u8(self.station);
         out.put_u16(length);
@@ -139,7 +140,7 @@ impl Plugin for CameraPlugin {
         // A factory: what the decoder matches depends on the configuration.
         reg.add_decoder(Arc::new(|cfg| {
             let apid = cfg.get("apid").and_then(|s| s.parse().ok());
-            let apid = apid.ok_or_else(|| Error::other("camera: apid is not a number"))?;
+            let apid = apid.ok_or_else(|| Error::Config("camera: apid is not a number".into()))?;
             Ok(Box::new(CameraDecoder { apid }))
         }))
     }
@@ -179,7 +180,7 @@ impl Decoder for CameraDecoder {
 
 pub const NOTE: &str = "example.note";
 
-static NOTES_FILES: StaticFiles = StaticFiles(&[("notes.js", include_bytes!("../ui/notes.js"))]);
+const NOTES_FILES: &[(&str, &[u8])] = &[("notes.js", include_bytes!("../ui/notes.js"))];
 
 pub struct NotesPlugin;
 
@@ -195,20 +196,13 @@ impl Plugin for NotesPlugin {
             ..KindSpec::new(NOTE, "A note written by an operator")
         })?;
         let router = axum::Router::new().route("/", get(list_notes).post(add_note));
-        reg.add_routes(Routes {
-            prefix: "notes",
-            router,
-            access: vec![
-                RouteAccess { method: "GET", path: "/", access: Access::Read },
-                RouteAccess { method: "POST", path: "/", access: Access::Write },
-            ],
-        })?;
+        reg.add_routes(Routes { prefix: "notes", router })?;
         reg.add_tab(UiBundle {
             tab_id: "notes",
             title: Some("Notes"),
             order: 100,
             module: "notes.js",
-            files: &NOTES_FILES,
+            files: NOTES_FILES,
         })?;
         reg.add_subcommand(Arc::new(KindsCommand))
     }

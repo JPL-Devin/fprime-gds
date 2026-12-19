@@ -90,6 +90,9 @@ sys.exit(1 if bad else 0)'
     echo "  ok: cargo deny check"
     cargo test --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
         | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}'
+    cargo test -p data-products --test robustness --quiet 2>&1 | grep -q "^test result: ok" \
+        || { echo "the robustness test of data-products failed"; exit 1; }
+    echo "  ok: data-products robustness test"
     cargo build --workspace --quiet
     PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"

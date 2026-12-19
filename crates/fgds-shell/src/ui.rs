@@ -18,7 +18,7 @@ pub fn routes(core: Arc<Core>) -> Router {
         // Lit 4.1.1 (lit-core bundle, BSD-3-Clause), vendored: nothing is fetched from elsewhere.
         .route("/ui/lit.js", get(|| async { file("lit.js", include_bytes!("../ui/lit.js")) }))
         .route("/ui/tabs", get(tabs))
-        .route("/ui/plugins/:tab/*path", get(plugin_file))
+        .route("/ui/plugins/{tab}/{*path}", get(plugin_file))
         .with_state(core)
 }
 
@@ -46,8 +46,8 @@ async fn tabs(State(core): State<Arc<Core>>) -> Json<Value> {
 
 async fn plugin_file(State(core): State<Arc<Core>>, Path((tab, path)): Path<(String, String)>) -> Response {
     let tab = core.registry.tabs.iter().find(|t| t.tab_id == tab);
-    match tab.and_then(|t| t.files.get(&path)) {
-        Some(content) => file(&path, content),
+    match tab.and_then(|t| t.files.iter().find(|(name, _)| *name == path)) {
+        Some((_, content)) => file(&path, content),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

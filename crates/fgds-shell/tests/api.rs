@@ -8,7 +8,7 @@ use futures_util::StreamExt;
 use std::sync::Arc;
 use tokio_tungstenite::tungstenite::Message;
 
-static FILES: StaticFiles = StaticFiles(&[("tab.js", b"export default {};")]);
+const FILES: &[(&str, &[u8])] = &[("tab.js", b"export default {};")];
 
 struct Decode;
 
@@ -35,11 +35,11 @@ impl Plugin for TestPlugin {
             ..KindSpec::new("t.sample", "a sample")
         })?;
         reg.add_decoder(Arc::new(|_| Ok(Box::new(Decode))))?;
-        reg.add_tab(UiBundle { tab_id: "test", title: Some("Test"), order: 1, module: "tab.js", files: &FILES })?;
+        reg.add_tab(UiBundle { tab_id: "test", title: Some("Test"), order: 1, module: "tab.js", files: FILES })?;
         let router = axum::Router::new()
             .route("/hello", get(|| async { "hello" }))
             .route("/panic", get(broken).post(|_: String| async { "posted" }));
-        reg.add_routes(Routes { prefix: "test", router, access: vec![] })
+        reg.add_routes(Routes { prefix: "test", router })
     }
 }
 
@@ -215,7 +215,7 @@ impl Plugin for Tab {
         Manifest { name: self.0, version: "1", ..Default::default() }
     }
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_tab(UiBundle { tab_id: self.1, title: Some("T"), order: self.2, module: "tab.js", files: &FILES })
+        reg.add_tab(UiBundle { tab_id: self.1, title: Some("T"), order: self.2, module: "tab.js", files: FILES })
     }
 }
 

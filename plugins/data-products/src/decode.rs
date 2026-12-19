@@ -12,12 +12,6 @@ pub const CHECKSUM_LEN: usize = 4;
 /// Largest product decoded, and largest decompressed data, unless configured (LNK-9).
 pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
-const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-
-pub fn crc32(data: &[u8]) -> u32 {
-    CRC32.checksum(data)
-}
-
 /// Why a product was not decoded. `fprime-dp` reports the two classes differently.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DpError {
@@ -95,7 +89,7 @@ pub fn read_header(dict: &DpDictionary, data: &[u8]) -> Result<Header, DpError> 
         dp_state: json["DpState"].as_str().unwrap_or_default().to_string(),
         data_size: int(&json["DataSize"]),
         checksum: int(&json["Checksum"]) as u32,
-        computed_checksum: crc32(&bytes[..size - CHECKSUM_LEN]),
+        computed_checksum: fgds_core::crc32(&bytes[..size - CHECKSUM_LEN]),
         json,
     })
 }
@@ -254,7 +248,7 @@ pub fn decode(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Resul
         return Err(DpError::Product("End of file reached while processing data product".into()));
     };
     let (body, stored) = (&rest[..size], &rest[size..size + CHECKSUM_LEN]);
-    let (stored, computed) = (u32::from_be_bytes(stored.try_into().expect("four bytes")), crc32(body));
+    let (stored, computed) = (u32::from_be_bytes(stored.try_into().expect("four bytes")), fgds_core::crc32(body));
     if stored != computed {
         return Err(crc_error("Data", stored, computed));
     }

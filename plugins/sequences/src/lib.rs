@@ -7,9 +7,7 @@
 pub mod parser;
 pub mod time;
 
-pub use fgds_offline::{
-    crc32, dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT,
-};
+pub use fgds_core::offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
 
 use fgds_core::axum::extract::State;
 use fgds_core::axum::http::StatusCode;
@@ -20,8 +18,7 @@ use fgds_core::dictionary::Type;
 use fgds_core::serde_json::json;
 use fgds_core::serde_json::Value;
 use fgds_core::{
-    Access, ApiError, CliEnv, Context, Dictionary, Manifest, Plugin, Registry, Result, RouteAccess, Routes,
-    StaticFiles, Subcommand, UiBundle,
+    ApiError, CliEnv, Context, Dictionary, Manifest, Plugin, Registry, Result, Routes, Subcommand, UiBundle,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -154,7 +151,7 @@ pub fn check(text: &str, dict: &Dictionary, timebase: u32, all_errors: bool) -> 
         .map_err(|_| whole(format!("time base {timebase:#x} does not fit the time base field")))?;
     put(dict, "FwTimeContextStoreType", Type::U8, 0xFF, &mut out).map_err(whole)?;
     out.extend_from_slice(&records);
-    let crc = crc32(&out);
+    let crc = fgds_core::crc32(&out);
     out.extend_from_slice(&crc.to_be_bytes());
     Ok(out)
 }
@@ -231,22 +228,18 @@ impl Plugin for SequencesPlugin {
             title: Some("Sequences"),
             order: 90,
             module: "sequences.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
         reg.add_routes(Routes {
             prefix: "sequences",
             router: Router::new().route("/compile", post(compile_route)).route("/check", post(check_route)),
-            // Building a binary changes nothing in the GDS.
-            access: vec![
-                RouteAccess { method: "POST", path: "/compile", access: Access::Read },
-                RouteAccess { method: "POST", path: "/check", access: Access::Read },
-            ],
+            // Building a binary changes nothing in the GDS.,
         })
     }
 }
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[
+const UI_FILES: &[(&str, &[u8])] = &[
     ("sequences.js", include_bytes!("../ui/sequences.js")),
     ("sequences.css", include_bytes!("../ui/sequences.css")),
     // CodeMirror 5.65.21 (MIT), vendored with its completion and lint addons.
@@ -255,7 +248,7 @@ static UI_FILES: StaticFiles = StaticFiles(&[
     ("codemirror/show-hint.js", include_bytes!("../ui/codemirror/show-hint.js")),
     ("codemirror/show-hint.css", include_bytes!("../ui/codemirror/show-hint.css")),
     ("codemirror/lint.js", include_bytes!("../ui/codemirror/lint.js")),
-]);
+];
 
 /// `{"name", "text"}` gives the binary of `fgds seqgen` for that text, as hexadecimal, with what the
 /// tool prints (`output`); a sequence with an error is answered 422 with the message of the tool.
@@ -293,7 +286,7 @@ struct SeqgenCommand;
 impl Subcommand for SeqgenCommand {
     fn command(&self) -> Command {
         Command::new("seqgen")
-            .about("Build the binary file of a command sequence (as fprime-seqgen)")
+            .about("Build the binary file of a command sequence")
             .arg(Arg::new("sequence").required(true).help("Path of the sequence text file"))
             .arg(Arg::new("output").help("Path of the binary file [default: the sequence path with .bin]"))
             .arg(Arg::new("timebase").short('t').long("timebase").help("Time base of the sequence [default: any]"))
@@ -305,7 +298,7 @@ impl Subcommand for SeqgenCommand {
             )
     }
 
-    /// Messages go to the standard output, as with `fprime-seqgen`.
+    /// Messages go to the standard output.
     fn honours(&self) -> &'static [&'static str] {
         &["dictionary"]
     }

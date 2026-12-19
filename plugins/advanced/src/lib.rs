@@ -1,9 +1,9 @@
 //! The Advanced tab. It has no route of its own: the tab reads the status, version, kind
 //! and run routes of the core API, and keeps its settings in the browser.
 
-use fgds_core::{Manifest, Plugin, Registry, Result, StaticFiles, UiBundle};
+use fgds_core::{Manifest, Plugin, Registry, Result, UiBundle};
 
-static FILES: StaticFiles = StaticFiles(&[("advanced.js", include_bytes!("../ui/advanced.js"))]);
+const FILES: &[(&str, &[u8])] = &[("advanced.js", include_bytes!("../ui/advanced.js"))];
 
 pub struct AdvancedPlugin;
 
@@ -18,7 +18,7 @@ impl Plugin for AdvancedPlugin {
             title: Some("Advanced"),
             order: 100,
             module: "advanced.js",
-            files: &FILES,
+            files: FILES,
         })
     }
 }

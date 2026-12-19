@@ -16,7 +16,7 @@ impl Plugin for OtherRoutes {
     }
     fn register(&self, reg: &mut Registry) -> fgds_core::Result<()> {
         for prefix in ["files", "commands"] {
-            reg.add_routes(Routes { prefix, router: fgds_core::axum::Router::new(), access: vec![] })?;
+            reg.add_routes(Routes { prefix, router: fgds_core::axum::Router::new() })?;
         }
         Ok(())
     }

@@ -19,7 +19,7 @@ pub struct Deployment {
 }
 
 impl Deployment {
-    /// Find the deployment in `dir`, as `fprime-gds` does: `dir` is the build artefact directory of
+    /// Find the deployment in `dir`: `dir` is the build artefact directory of
     /// one deployment (`build-artifacts/<platform>/<name>`, holding `dict/` and `bin/`) or a
     /// directory whose `build-artifacts` holds exactly one.
     pub fn find(dir: &Path) -> Result<Deployment> {

@@ -1,9 +1,8 @@
 //! `fgds repl`: a prompt on a running GDS. Events, channel samples and the commands of other
 //! clients are printed above the prompt while a line is typed. Everything goes through the
 //! public HTTP and WebSocket API: a command is checked, encoded and recorded by the GDS, as
-//! with `fgds command-send`. An extra of fgds; the Python GDS has no counterpart.
+//! with `fgds command-send`.
 
-mod api;
 mod complete;
 mod filter;
 mod line;
@@ -11,10 +10,11 @@ mod prompt;
 mod show;
 mod tui;
 
-use api::Api;
 use base64::Engine;
 use complete::Names;
+use fgds_client::{Client, ClientError, StreamMessage};
 use fgds_core::clap::{Arg, ArgMatches};
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result};
 use filter::Filter;
@@ -29,7 +29,7 @@ impl Plugin for ReplPlugin {
         Manifest {
             name: "repl",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec!["fprime.event", "fprime.command"],
+            requires_kinds: vec![kinds::EVENT, kinds::COMMAND],
             requires_routes: vec!["commands"],
             ..Default::default()
         }
@@ -58,8 +58,9 @@ impl View {
     /// Whether `record` is an event about a command this prompt has just sent.
     fn result_of_ours(&mut self, record: &Value) -> bool {
         self.sent.retain(|(_, at)| at.elapsed() < RESULT);
-        record["body"]["severity"] == "COMMAND"
-            && record["body"]["args"].as_object().is_some_and(|args| {
+        let event: EventBody = kinds::read(&record["body"]);
+        event.severity == "COMMAND"
+            && event.args.as_object().is_some_and(|args| {
                 args.values().any(|v| self.sent.iter().any(|(opcode, _)| v.as_u64() == Some(*opcode)))
             })
     }
@@ -68,12 +69,12 @@ impl View {
     fn line(&mut self, record: &Value, own: &str, colour: bool) -> Option<String> {
         let name = record["body"]["name"].as_str().unwrap_or("?");
         match record["kind"].as_str()? {
-            "fprime.event" => {
+            kinds::EVENT => {
                 (self.result_of_ours(record) || self.filter.allows(true, name)).then(|| show::event(record, colour))
             }
-            "fprime.channel" => self.filter.allows(false, name).then(|| show::visible(&show::channel(record))),
+            kinds::CHANNEL => self.filter.allows(false, name).then(|| show::visible(&show::channel(record))),
             // The prompt prints the outcome of its own commands itself.
-            "fprime.command" => (record["body"]["client"] != own).then(|| show::visible(&show::command(record))),
+            kinds::COMMAND => (record["body"]["client"] != own).then(|| show::visible(&show::command(record))),
             _ => None,
         }
     }
@@ -99,7 +100,7 @@ const WAITS: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs
 const STEADY: Duration = Duration::from_secs(10);
 
 /// The kinds of `KINDS` the GDS records, and those it does not (a GDS built without their plugin).
-async fn kinds(api: &Api) -> (Vec<&'static str>, Vec<&'static str>) {
+async fn kinds(api: &Client) -> (Vec<&'static str>, Vec<&'static str>) {
     let all = || KINDS.split(',');
     match api.get("/kinds", &[]).await {
         Ok(Value::Array(known)) => all().partition(|kind| known.iter().any(|k| k["id"] == *kind)),
@@ -108,10 +109,37 @@ async fn kinds(api: &Api) -> (Vec<&'static str>, Vec<&'static str>) {
     }
 }
 
+/// Live records of `kinds`, each once, in the order the GDS sends them. `*after` is the last
+/// one seen (`None`: live only). `on` is given `None` once the stream is open, then each
+/// record. Returns when the GDS drops this client for being slow; the caller connects again.
+async fn follow(
+    api: &Client,
+    kinds: &str,
+    after: &mut Option<u64>,
+    on: &mut impl FnMut(Option<&Value>),
+) -> Result<(), ClientError> {
+    let mut stream = api.stream(kinds, *after).await?;
+    on(None);
+    loop {
+        let at = match stream.next().await? {
+            StreamMessage::Record(record) => {
+                on(Some(&record));
+                fgds_client::seq(&record["seq"])
+            }
+            StreamMessage::Live(at) => at,
+            StreamMessage::Lagged(last) => {
+                *after = last.max(*after);
+                return Ok(());
+            }
+        };
+        *after = at.max(*after);
+    }
+}
+
 /// Gives the stream to `on` until the process ends, connecting again when it stops. One note
 /// when the stream is lost and one when it is open again; the attempts in between say nothing
 /// and wait longer each time. `dictionary` is the dictionary as last read.
-async fn stream(api: Api, mut dictionary: Value, mut on: impl FnMut(Item)) {
+async fn stream(api: Client, mut dictionary: Value, mut on: impl FnMut(Item)) {
     let (mut after, mut wait, mut lost) = (None, WAITS.0, false);
     let mut without = Vec::new();
     loop {
@@ -131,7 +159,7 @@ async fn stream(api: Api, mut dictionary: Value, mut on: impl FnMut(Item)) {
         }
         let mut opened = None;
         let ended = if kinds.is_empty() {
-            Err(Error::Other("nothing to follow".to_string()))
+            Err(ClientError::Protocol("nothing to follow".into()))
         } else {
             let on = &mut |record: Option<&Value>| match record {
                 Some(record) => on(Item::Record(record)),
@@ -142,7 +170,7 @@ async fn stream(api: Api, mut dictionary: Value, mut on: impl FnMut(Item)) {
                     }
                 }
             };
-            api.follow(&kinds.join(","), &mut after, on).await
+            follow(&api, &kinds.join(","), &mut after, on).await
         };
         let Err(error) = ended else { continue };
         if !lost && !kinds.is_empty() {
@@ -226,7 +254,7 @@ fn restore_on_signal(restore: impl FnOnce() + Send + 'static) {
 const PROMPT: &str = "fgds> ";
 
 struct Session {
-    api: Api,
+    api: Client,
     dictionary: Dictionary,
     shared: Shared,
     runtime: tokio::runtime::Runtime,
@@ -240,10 +268,10 @@ impl Session {
     /// Reads the dictionary of the GDS at `--url`; `name` is the subcommand, for the client name.
     fn open(name: &str, args: &ArgMatches, env: &CliEnv) -> Result<Session> {
         let base = match args.get_one::<String>("url") {
-            Some(url) => api::base_url(url),
+            Some(url) => fgds_client::base_url(url),
             None => (env.client)()?.base_url,
         };
-        let api = Api::new(base, format!("fgds-{name}-{}", std::process::id()));
+        let api = Client::new(base, format!("fgds-{name}-{}", std::process::id()));
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
         let dictionary = runtime.block_on(async {
             api.check_version().await?;
@@ -255,8 +283,8 @@ impl Session {
 
     /// For the thread of the stream: a client (a connection is not shared between two runtimes)
     /// and what the stream reads and changes.
-    fn follower(&self) -> (Api, Follower) {
-        let api = Api::new(self.api.base().to_string(), self.api.client().to_string());
+    fn follower(&self) -> (Client, Follower) {
+        let api = Client::new(self.api.base().to_string(), self.api.name().to_string());
         (api, Follower { shared: self.shared.clone(), dictionary: self.dictionary.clone() })
     }
 
@@ -300,8 +328,8 @@ impl Session {
             Line::Cmd { name, args } => self.command(&name, &args),
             Line::RawUplink(bytes) => {
                 let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                match self.runtime.block_on(self.api.post("/raw", &json!({"data": data}))) {
-                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), show::hex(&bytes))],
+                match self.runtime.block_on(self.api.post("/raw", &[], &json!({"data": data}))) {
+                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), hex::encode(&bytes))],
                     Err(error) => vec![unsent(&error)],
                 }
             }
@@ -315,21 +343,30 @@ impl Session {
         let known = show::command_parameters(dictionary, name);
         let request = json!({"name": name, "args": line::arguments(args, known.as_deref().unwrap_or(&[]))});
         self.runtime.block_on(async {
-            let sent = match self.api.post("/commands", &request).await {
+            let sent = match self.api.post("/commands", &[], &request).await {
                 Ok(sent) => sent,
-                Err(Error::Invalid(reason)) => {
-                    let mut lines = vec![format!("not sent: {reason}")];
+                Err(ClientError::Status { status, message, .. }) if status.is_client_error() => {
+                    let mut lines = vec![format!("not sent: {message}")];
                     lines.extend(known.map(|_| show::usage(dictionary, name)));
                     return lines;
                 }
                 Err(error) => return vec![unsent(&error)],
             };
-            let Some(seq) = api::seq(&sent["seq"]) else { return vec!["sent".to_string()] };
+            let Some(seq) = fgds_client::seq(&sent["seq"]) else { return vec!["sent".to_string()] };
             // The record itself: the first after the one before it, or the first of all.
             let after = seq.checked_sub(1).map(|before| before.to_string());
-            let mut query = vec![("kind", "fprime.command"), ("limit", "1")];
+            let mut query = vec![("kind", kinds::COMMAND), ("limit", "1")];
             query.extend(after.as_deref().map(|after| ("after_seq", after)));
-            match self.api.get("/records", &query).await {
+            // The GDS answers before it has stored the record: wait for it, for a second at most.
+            let mut page = self.api.get("/records", &query).await;
+            for _ in 0..20 {
+                if !matches!(&page, Ok(page) if page["records"][0].is_null()) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                page = self.api.get("/records", &query).await;
+            }
+            match page {
                 Ok(page) => {
                     let record = &page["records"][0];
                     if let Some(opcode) = record["body"]["opcode"].as_u64() {
@@ -345,11 +382,12 @@ impl Session {
 
 /// The line for a request that failed: one that found no GDS is known not to be sent, an error
 /// answer of the GDS (`link down`) is its refusal, and of the others nothing is known.
-fn unsent(error: &Error) -> String {
+fn unsent(error: &ClientError) -> String {
     match error {
-        Error::Io(_) | Error::Invalid(_) => format!("not sent: {error}"),
-        error if api::answered(error) => format!("refused: {error}"),
-        _ => format!("no answer, it may have been sent: {error}"),
+        ClientError::NoServer(_) => format!("not sent: {error}"),
+        ClientError::Status { status, message, .. } if status.is_client_error() => format!("not sent: {message}"),
+        ClientError::Status { status, message, .. } => format!("refused: {status}: {message}"),
+        ClientError::Protocol(_) => format!("no answer, it may have been sent: {error}"),
     }
 }
 
@@ -364,13 +402,15 @@ mod tests {
 
     #[test]
     fn only_a_request_that_found_no_gds_is_called_not_sent() {
-        let refused = Error::Io(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "no GDS answers"));
-        assert!(unsent(&refused).starts_with("not sent: "));
-        assert!(unsent(&Error::Invalid("unknown command X".into())).starts_with("not sent: "));
-        let late = unsent(&Error::Other("the GDS did not answer: timed out".into()));
+        let answer =
+            |status, message: &str| ClientError::Status { status, code: "code".into(), message: message.into() };
+        assert!(unsent(&ClientError::NoServer("no GDS answers".into())).starts_with("not sent: "));
+        let wrong = answer(fgds_client::StatusCode::UNPROCESSABLE_ENTITY, "unknown command X");
+        assert_eq!(unsent(&wrong), "not sent: unknown command X");
+        let late = unsent(&ClientError::Protocol("the GDS did not answer: timed out".into()));
         assert!(late.starts_with("no answer, it may have been sent: "), "{late}");
         assert_eq!(
-            unsent(&Error::Other("503 Service Unavailable: link down".into())),
+            unsent(&answer(fgds_client::StatusCode::SERVICE_UNAVAILABLE, "link down")),
             "refused: 503 Service Unavailable: link down"
         );
     }

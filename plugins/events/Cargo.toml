@@ -3,6 +3,7 @@ name = "events"
 description = "F Prime event decoder and event definitions route"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

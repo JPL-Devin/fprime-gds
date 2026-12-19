@@ -1,8 +1,7 @@
 //! Storage plugin `memory`: one run kept in memory, lost at exit. For tests and for runs
 //! that need no history: at most `max-records` records are kept, the oldest dropped.
 
-use fgds_core::testing::MemoryStorage;
-use fgds_core::{Manifest, OptionSpec, Plugin, Registry, Result};
+use fgds_core::{Manifest, MemoryStorage, OptionSpec, Plugin, Registry, Result};
 use std::sync::Arc;
 
 pub struct MemoryStoragePlugin;
@@ -23,12 +22,7 @@ impl Plugin for MemoryStoragePlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| match cfg.get("max-records") {
-            Some(text) if text.parse::<usize>().is_err() => Err(fgds_core::Error::Config(format!(
-                "storage-memory max-records: \"{text}\" is not a number of records"
-            ))),
-            _ => Ok(()),
-        }));
+        reg.add_option_check(Arc::new(|cfg, _| cfg.parse::<usize>("max-records").map(|_| ())));
         reg.add_storage("memory", Arc::new(MemoryStorage::default()))
     }
 }

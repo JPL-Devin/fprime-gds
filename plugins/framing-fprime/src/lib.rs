@@ -13,9 +13,8 @@ use std::sync::Arc;
 const START: [u8; 4] = [0xDE, 0xAD, 0xBE, 0xEF];
 const HEADER: usize = 8;
 const TRAILER: usize = 4;
-/// A length at or above this is not a frame (same limit as the Python GDS).
+/// A length at or above this is not a frame.
 const MAX_PACKET: usize = 4096;
-const CRC: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
 
 pub struct FprimeFramingPlugin;
 
@@ -50,13 +49,12 @@ const FLIGHT_CONSTANT: &str = "ComFprimeConfig.BuffMgr.frameAccumulatorSize";
 /// The largest frame the flight software accepts: from a frame of one byte to the largest of this framing.
 fn flight_frame_size(cfg: &PluginConfig, otherwise: usize) -> Result<usize> {
     let (least, most) = (HEADER + TRAILER + 1, HEADER + TRAILER + MAX_PACKET - 1);
-    match cfg.get(FLIGHT_FRAME_SIZE) {
+    match cfg.parse_optional::<usize>(FLIGHT_FRAME_SIZE)? {
         None => Ok(otherwise),
-        Some(text) => text.parse().ok().filter(|size| (least..=most).contains(size)).ok_or_else(|| {
-            Error::Config(format!(
-                "framing-fprime {FLIGHT_FRAME_SIZE}: {text:?} is not a number of bytes from {least} to {most}"
-            ))
-        }),
+        Some(size) if (least..=most).contains(&size) => Ok(size),
+        Some(size) => {
+            Err(Error::Config(format!("{FLIGHT_FRAME_SIZE}: {size} is not a number of bytes from {least} to {most}")))
+        }
     }
 }
 
@@ -117,7 +115,7 @@ impl Frame for FprimeFraming {
         out.put_slice(&START);
         out.put_u32(packet.len() as u32);
         out.put_slice(packet);
-        let checksum = CRC.checksum(&out[start..]);
+        let checksum = fgds_core::crc32(&out[start..]);
         out.put_u32(checksum);
         Ok(())
     }
@@ -154,7 +152,7 @@ impl Deframe for FprimeFraming {
             if input.len() < total {
                 break;
             }
-            let expected = CRC.checksum(&input[..HEADER + length]).to_be_bytes();
+            let expected = fgds_core::crc32(&input[..HEADER + length]).to_be_bytes();
             if input[HEADER + length..total] != expected {
                 flush(&mut junk, out, "no start word");
                 junk.extend_from_slice(&input.split_to(1));

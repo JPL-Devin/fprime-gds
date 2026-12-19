@@ -10,7 +10,7 @@ use fgds_core::axum::response::{IntoResponse, Response};
 use fgds_core::axum::routing::{get, post};
 use fgds_core::axum::{Extension, Json, Router};
 use fgds_core::serde_json::{json, Value};
-use fgds_core::{Access, ApiError, Context, RouteAccess, Routes};
+use fgds_core::{ApiError, Context, Routes};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -22,25 +22,11 @@ pub(crate) fn routes(shared: Arc<Shared>) -> Routes {
         .route("/uplink/pause", post(pause))
         .route("/uplink/resume", post(resume))
         .route("/uplink/cancel-packet", post(cancel_packet))
-        .route("/uplink/:id/cancel", post(cancel))
+        .route("/uplink/{id}/cancel", post(cancel))
         .route("/downlink", get(downlinks))
-        .route("/downlink/:name", get(download))
+        .route("/downlink/{name}", get(download))
         .layer(Extension(shared));
-    let access = |method, path, access| RouteAccess { method, path, access };
-    Routes {
-        prefix: "files",
-        router,
-        access: vec![
-            access("GET", "/uplink", Access::Read),
-            access("POST", "/uplink", Access::Write),
-            access("POST", "/uplink/pause", Access::Write),
-            access("POST", "/uplink/resume", Access::Write),
-            access("POST", "/uplink/cancel-packet", Access::Write),
-            access("POST", "/uplink/:id/cancel", Access::Write),
-            access("GET", "/downlink", Access::Read),
-            access("GET", "/downlink/:name", Access::Read),
-        ],
-    }
+    Routes { prefix: "files", router }
 }
 
 fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> ApiError {
@@ -97,7 +83,7 @@ async fn upload(
     let destination = crate::uplink_destination(upload.destination.as_deref(), upload.directory.as_deref(), &name)
         .map_err(invalid)?;
     crate::flight_path("destination", &destination).map_err(invalid)?;
-    // The source path of the start packet, as the Python GDS sends it: the name in the uplink directory
+    // The source path of the start packet: the name in the uplink directory
     // of the GDS (or of `store`), whatever directory of the operator's machine the file was read from.
     let source = match &upload.store {
         Some(store) => crate::source_path(&format!("{store}/fprime-uplink/{name}")),
@@ -119,7 +105,7 @@ async fn upload(
     if u32::try_from(content.len()).is_err() {
         return Err(too_large());
     }
-    // As `TransmitFile` of the Python GDS: sorted, each number once; an empty list is the whole file.
+    // Sorted, each number once; an empty list is the whole file.
     let mut packets = Vec::new();
     for token in upload.packets.iter().flat_map(|list| list.split(',')).map(str::trim).filter(|t| !t.is_empty()) {
         match token.parse::<u64>() {
@@ -184,7 +170,7 @@ async fn upload(
     }
 }
 
-/// Pause the queue. The file being sent is canceled, as with the Python GDS.
+/// Pause the queue. The file being sent is canceled.
 async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> {
     let mut state = shared.state();
     state.paused = true;
@@ -203,9 +189,9 @@ async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json
     Ok(Json(queue_json(&ctx, &shared, &state)))
 }
 
-/// Send a cancel packet by hand. Its packet index is 0, as `send_cancel_packet` of the Python uplinker gives when
-/// no file is being sent (the index starts again at zero at the end of each file). While a file is being sent
-/// it is refused: the flight side would drop the rest of the file, and the Python page disables its button then.
+/// Send a cancel packet by hand. Its packet index is 0: it is sent when
+/// no file is being sent, and the index starts again at zero at the end of each file. While a file is being sent
+/// it is refused: the flight side would drop the rest of the file, and the page disables its button then.
 async fn cancel_packet(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
     if shared.state().uplinks.iter().any(|t| t.state == "transferring") {
         let message = "a file is being sent: cancel that uplink instead";

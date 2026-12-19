@@ -5,18 +5,19 @@ use fgds_core::axum::extract::State;
 use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::{Channel, Reader, Type, TypeError};
+use fgds_core::kinds::{self, ChannelBody};
 use fgds_core::serde_json::{json, Value};
+use fgds_core::UiBundle;
 use fgds_core::{
-    Access, Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
-    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, RouteAccess, Routes,
+    Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
+    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
-use fgds_core::{StaticFiles, UiBundle};
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.channel";
+pub const KIND: &str = kinds::CHANNEL;
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[("channels.js", include_bytes!("../ui/channels.js"))]);
+const UI_FILES: &[(&str, &[u8])] = &[("channels.js", include_bytes!("../ui/channels.js"))];
 
 pub struct ChannelsPlugin;
 
@@ -41,13 +42,9 @@ impl Plugin for ChannelsPlugin {
             title: Some("Channels"),
             order: 30,
             module: "channels.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
-        reg.add_routes(Routes {
-            prefix: "channels",
-            router: Router::new().route("/definitions", get(definitions)),
-            access: vec![RouteAccess { method: "GET", path: "/definitions", access: Access::Read }],
-        })
+        reg.add_routes(Routes { prefix: "channels", router: Router::new().route("/definitions", get(definitions)) })
     }
 }
 
@@ -75,19 +72,20 @@ fn time(r: &mut Reader, dict: &Dictionary) -> Result<FlightTime, DecodeError> {
     Ok(FlightTime { base: t.base, context: t.context, seconds: t.seconds, microseconds: t.microseconds })
 }
 
-/// One sample: the value and its display text, as the Python GDS shows it.
+/// One sample: the value and its display text.
 fn sample(channel: &Channel, time: FlightTime, r: &mut Reader, dict: &Dictionary) -> Result<NewRecord, DecodeError> {
     let value = dict.decode(&channel.ty, r).map_err(|e| DecodeError(format!("channel {}: {}", channel.name, e.0)))?;
     let display_text = match &channel.format {
         Some(format) => dict.format(format, &[(&channel.ty, &value)]),
         None => dict.display_channel(&channel.ty, &value),
     };
-    let mut body = json!({"name": channel.name, "value": value, "display_text": display_text});
     // An array or a struct without a format string: its members, each leaf as text.
-    if let (None, Some(members)) = (&channel.format, dict.display_channel_members(&channel.ty, &value)) {
-        body["display_members"] = members;
-    }
-    Ok(NewRecord { id: Some(channel.id), flight_time: Some(time), ..NewRecord::new(KIND, body) })
+    let display_members = match channel.format {
+        None => dict.display_channel_members(&channel.ty, &value),
+        Some(_) => None,
+    };
+    let body = ChannelBody { name: channel.name.clone(), value, display_text, display_members };
+    Ok(NewRecord { id: Some(channel.id), flight_time: Some(time), ..NewRecord::new(KIND, kinds::write(&body)) })
 }
 
 pub struct ChannelDecoder;

@@ -5,18 +5,19 @@ use fgds_core::axum::extract::State;
 use fgds_core::axum::routing::get;
 use fgds_core::axum::{Json, Router};
 use fgds_core::dictionary::Reader;
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::{json, Map, Value};
+use fgds_core::UiBundle;
 use fgds_core::{
-    Access, Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
-    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, RouteAccess, Routes,
+    Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
+    PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
-use fgds_core::{StaticFiles, UiBundle};
 use std::sync::Arc;
 
-pub const KIND: &str = "fprime.event";
+pub const KIND: &str = kinds::EVENT;
 
 /// The tab module, embedded in the binary.
-static UI_FILES: StaticFiles = StaticFiles(&[("events.js", include_bytes!("../ui/events.js"))]);
+const UI_FILES: &[(&str, &[u8])] = &[("events.js", include_bytes!("../ui/events.js"))];
 
 pub struct EventsPlugin;
 
@@ -43,13 +44,9 @@ impl Plugin for EventsPlugin {
             title: Some("Events"),
             order: 20,
             module: "events.js",
-            files: &UI_FILES,
+            files: UI_FILES,
         })?;
-        reg.add_routes(Routes {
-            prefix: "events",
-            router: Router::new().route("/definitions", get(definitions)),
-            access: vec![RouteAccess { method: "GET", path: "/definitions", access: Access::Read }],
-        })
+        reg.add_routes(Routes { prefix: "events", router: Router::new().route("/definitions", get(definitions)) })
     }
 }
 
@@ -78,7 +75,7 @@ impl Decoder for EventDecoder {
         };
         let mut r = Reader::new(packet);
         r.uint(bits("FwPacketDescriptorType", 16)).map_err(error)?;
-        // A packet may hold several events one after the other, as the Python GDS accepts.
+        // A packet may hold several events one after the other.
         let mut records = Vec::new();
         while records.is_empty() || r.remaining() > 0 {
             let start = packet.len() - r.remaining();
@@ -115,7 +112,12 @@ impl Decoder for EventDecoder {
                 }),
                 ..NewRecord::new(
                     KIND,
-                    json!({"name": event.name, "severity": event.severity, "args": args, "display_text": display_text}),
+                    kinds::write(&EventBody {
+                        name: event.name.clone(),
+                        severity: event.severity.clone(),
+                        args: args.into(),
+                        display_text,
+                    }),
                 )
             });
         }

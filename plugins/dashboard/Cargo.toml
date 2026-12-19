@@ -3,6 +3,7 @@ name = "dashboard"
 description = "The Dashboard tab: a page of live widgets laid out by a JSON definition file"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

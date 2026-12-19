@@ -1,10 +1,10 @@
 //! The stock GDS with one more tab, which fails, and one more widget type for the Dashboard tab: the
 //! browser tests check that the page contains the failure and that a dashboard shows the widget.
 
-use fgds::core::{Manifest, Plugin, Registry, Result, StaticFiles, UiBundle};
+use fgds::core::prelude::*;
 
-static FILES: StaticFiles = StaticFiles(&[("broken.js", include_bytes!("../ui/broken.js"))]);
-static WIDGET_FILES: StaticFiles = StaticFiles(&[("link-widget.js", include_bytes!("../ui/link-widget.js"))]);
+const FILES: &[(&str, &[u8])] = &[("broken.js", include_bytes!("../ui/broken.js"))];
+const WIDGET_FILES: &[(&str, &[u8])] = &[("link-widget.js", include_bytes!("../ui/link-widget.js"))];
 
 struct BrokenTabPlugin;
 
@@ -19,7 +19,7 @@ impl Plugin for BrokenTabPlugin {
             title: Some("Broken"),
             order: 70,
             module: "broken.js",
-            files: &FILES,
+            files: FILES,
         })?;
         // Without a title: no tab, the module is loaded for what it defines.
         reg.add_tab(UiBundle {
@@ -27,7 +27,7 @@ impl Plugin for BrokenTabPlugin {
             title: None,
             order: 0,
             module: "link-widget.js",
-            files: &WIDGET_FILES,
+            files: WIDGET_FILES,
         })
     }
 }

@@ -3,10 +3,17 @@ name = "fgds"
 description = "The F Prime GDS: Gds::builder for project binaries and the stock `fgds` binary"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+default = ["repl"]
+# `fgds repl` and `fgds tui`: 86 packages a project that has no use for a terminal prompt can leave out
+# (`default-features = false`).
+repl = ["dep:repl"]
 
 [dependencies]
 fgds-core = { workspace = true }
@@ -18,7 +25,7 @@ comm-uart = { workspace = true }
 comm-udp = { workspace = true }
 events = { workspace = true }
 online = { path = "../../plugins/online" }
-repl = { path = "../../plugins/repl" }
+repl = { path = "../../plugins/repl", optional = true }
 files = { workspace = true }
 sequences = { path = "../../plugins/sequences" }
 params = { path = "../../plugins/params" }

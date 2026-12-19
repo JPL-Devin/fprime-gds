@@ -2,6 +2,7 @@
 
 use crate::packet::{self, Checksum, FilePacket};
 use crate::{publish, Options, Shared, Transfer, KIND_UPLINK};
+use fgds_core::kinds::{self, EventBody};
 use fgds_core::{async_trait, Context, Filter, Handler, PacketMeta, Record, RecordStream, Result, SendError};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -36,22 +37,20 @@ pub(crate) enum Seen {
 /// What an event record says about the uplink to `destination`. A refusal that names a file counts for
 /// that file only; one that names none counts for the transfer the flight software is receiving.
 pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
-    if record.kind != "fprime.event" {
+    if record.kind != kinds::EVENT {
         return None;
     }
-    let name = record.body["name"].as_str().unwrap_or_default();
-    let text = record.body["display_text"].as_str().unwrap_or_default();
-    let reason = || Seen::Failed(format!("the flight software reported {name}: {text}"));
-    if record.body["severity"] == "FATAL" {
+    let event: EventBody = kinds::read(&record.body);
+    let reason = || Seen::Failed(format!("the flight software reported {}: {}", event.name, event.display_text));
+    if event.severity == "FATAL" {
         return Some(reason());
     }
-    let short = name.rsplit('.').next().unwrap_or_default();
-    let args = record.body["args"].as_object();
-    let file = args.and_then(|args| args.get("fileName")).and_then(|v| v.as_str());
+    let short = event.name.rsplit('.').next().unwrap_or_default();
+    let file = event.args["fileName"].as_str();
     if short == "FileReceived" {
         return file.is_some_and(|file| names(file, destination)).then_some(Seen::Received);
     }
-    let warning = record.body["severity"] == "WARNING_HI" && REFUSALS.contains(&short);
+    let warning = event.severity == "WARNING_HI" && REFUSALS.contains(&short);
     (warning && file.is_none_or(|file| names(file, destination))).then(reason)
 }
 
@@ -91,13 +90,13 @@ enum Stop {
 impl Handler for UplinkHandler {
     fn subscription(&self) -> Filter {
         // Events tell how the flight side took a transfer; its own records are read and dropped.
-        Filter::kinds(&[KIND_UPLINK, "fprime.event"])
+        Filter::kinds(&[KIND_UPLINK, kinds::EVENT])
     }
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
         self.options.in_run(&ctx);
         let mut shutdown = ctx.shutdown.clone();
-        // The queue runs from the start, as the Python GDS queue does. It pauses when a link that
+        // The queue runs from the start. It pauses when a link that
         // was connected is lost (FIL-4) or when the operator asks; before the first connection
         // files wait in the queue.
         let mut was_connected = false;
@@ -140,7 +139,7 @@ impl Handler for UplinkHandler {
             }
             was_connected = ctx.status.link() == "connected";
             let ended = self.update(&transfer.id, |t| {
-                // As the Python GDS: the end time is when the end packet is sent.
+                // The end time is when the end packet is sent.
                 t.ended = Transfer::now();
                 match outcome {
                     Ok(()) => {}
@@ -214,7 +213,7 @@ impl UplinkHandler {
         self.unconfirmed = waiting;
     }
 
-    /// Start packet, data packets, end packet: the sequence of the Python GDS.
+    /// Start packet, data packets, end packet.
     async fn transfer(&mut self, ctx: &Context, transfer: &Transfer, records: &mut RecordStream) -> Result<(), Stop> {
         let path = self.options.uplink_dir().join(&transfer.id);
         let mut file = std::fs::File::open(&path).map_err(|e| Stop::Failed(format!("{}: {e}", transfer.name)))?;
@@ -229,7 +228,7 @@ impl UplinkHandler {
         let size = transfer.chunk.unwrap_or(self.options.chunk);
         let cooldown = transfer.cooldown.unwrap_or(self.options.cooldown);
         let mut chunk = vec![0; size];
-        // With a list of packets (`Select Packets`), as `TransmitFile.read` of the Python GDS: packet `n` is the
+        // With a list of packets (`Select Packets`): packet `n` is the
         // chunk at `(n - 1) * chunk size`; the file ends after the last of the list, or at the first one that
         // lies beyond the end of the file.
         let mut listed = transfer.packets.as_ref().map(|list| list.iter());
@@ -249,7 +248,7 @@ impl UplinkHandler {
                     return Err(Stop::Failed(reason));
                 }
             }
-            // Pausing the queue cancels the file being sent, as the Python GDS does.
+            // Pausing the queue cancels the file being sent.
             if cancel || paused || ctx.shutdown.is_cancelled() {
                 self.send(ctx, &mut seq, FilePacket::Cancel).await?;
                 return Err(Stop::Canceled);
@@ -274,7 +273,7 @@ impl UplinkHandler {
                 .await?;
             offset += length as u64;
             sent += 1;
-            // Of a list of packets, the part of the list that is sent, as the Python GDS.
+            // Of a list of packets, the part of the list that is sent.
             let done = match &transfer.packets {
                 Some(list) => transfer.size * sent / list.len() as u64,
                 None => offset,
