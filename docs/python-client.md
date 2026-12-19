@@ -117,7 +117,7 @@ object. 64-bit integers, which the API writes as text, are `int` in events and t
 
 | Suite | Result | Edits |
 | --- | --- | --- |
-| fprime `TestDeploymentsProject/Ref/test/int`, stock `Ref` (run by `tests/cli/run.sh` on every check) | 13 pass, 10 skipped (`test_rust.py`: `fprime-wasm` not installed), `test_fpy_sequence` deselected (`fprime-fpyc` needs `llvmlite`) | none |
+| fprime `TestDeploymentsProject/Ref/test/int`, stock `Ref` (run by `tests/cli/test_ref_integration.py` in `scripts/check.sh ref`) | pass; the count and what is skipped are in [tests/cli/README.md](../tests/cli/README.md) | none |
 | fprime-python-reference `test/int`, its `ReferenceDeployment` (`fgds run --comm tcp-client`) | 4 of 4 pass | none |
 | fprime `TestDeploymentsProject/Ref/DpDemo/test/int`, stock `Ref`, pytest started in the directory of `Ref` | `test_dp_send` and `test_dp_delete` pass; `test_dp_decode` needs the edit | one, below |
 
