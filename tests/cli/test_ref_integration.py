@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 from datetime import datetime
 from pathlib import Path
 from xml.etree import ElementTree
@@ -14,6 +15,9 @@ from lib.gds import flight
 ROOT = Path(__file__).resolve().parents[2]
 # Needs fprime-fpyc with llvmlite, which the environment of F Prime does not have: it fails before reaching any GDS.
 DESELECTED = "test_fpy.py::test_fpy_sequence"
+# What F Prime at the revision of scripts/fprime.rev holds besides: the cases that run, and those of test_rust.py,
+# which skips itself without fprime-wasm. A change of either number is a change of F Prime or of the environment.
+RUN, SKIPPED = 13, 14
 
 
 def lost_by_ref(out, failed):
@@ -59,8 +63,11 @@ def test_ref_integration_tests_of_fprime_pass(fgds_bin, ref_bin, dictionary, fpr
         # Ref drops events of a burst now and then (with the Python GDS too). A test that failed is run once
         # more, alone, only when Ref printed events that it never wrote to the link; any other failure stands.
         if code and failed and (lost := lost_by_ref(out, failed)):
-            print(f"Ref printed {len(lost)} event(s) that it did not send (first at {lost[0][0]}:{lost[0][1]}); "
-                  f"running again: {', '.join(failed)}")
+            # A warning, so that the summary of a run that passed names what passed only the second time.
+            warnings.warn(f"Ref printed {len(lost)} event(s) that it did not send (first at {lost[0][0]}:{lost[0][1]}); "
+                          f"run a second time: {', '.join(failed)}")
             code = run_tests(failed)
         assert code == 0, f"failed: {failed} (the output of the tests is above)"
-        assert any(case.find("skipped") is None for case in cases), "no test ran"
+        skipped = [case for case in cases if case.find("skipped") is not None]
+        assert {case.get("classname") for case in skipped} <= {"test_rust"}, "a case outside test_rust.py was skipped"
+        assert (len(cases) - len(skipped), len(skipped)) == (RUN, SKIPPED), "not the cases this check expects (run, skipped)"
