@@ -141,6 +141,7 @@ A request that fails answers with its HTTP status and
 | 403 | `forbidden` | A stream asked for by a page of another server |
 | 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
 | 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
+| 409 | `run_changed` | The request names, in the header `x-fgds-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |
 | 413 | `too_large`, `payload_too_large` | An upload or a body beyond the limit |
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |

@@ -351,7 +351,6 @@ impl Downlink {
                 }
             };
             for record in records {
-                status.count(&format!("kind.{}", record.kind), 1);
                 if let Err(e) = self.records.publish(record).await {
                     tracing::error!(error = %e, "record not published");
                 }

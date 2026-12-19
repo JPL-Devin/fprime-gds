@@ -33,7 +33,9 @@ pub fn router(core: Arc<Core>) -> Router {
         api = api.nest(&format!("/{}", routes.prefix), plugin_routes);
     }
     let not_found = || async { ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such route") };
-    let served = Router::new().nest("/api/v1", api.fallback(not_found).layer(middleware::from_fn(json_errors)));
+    let same_run = middleware::from_fn_with_state(core.clone(), same_run);
+    let api = api.fallback(not_found).layer(same_run).layer(middleware::from_fn(json_errors));
+    let served = Router::new().nest("/api/v1", api);
     let served = if core.config.no_page { served } else { served.merge(ui::routes(core.clone())) };
     served.layer(DefaultBodyLimit::max(core.config.max_body_bytes)).layer(middleware::from_fn(security_headers))
 }
@@ -74,6 +76,18 @@ async fn contain(State((core, plugin)): State<(Arc<Core>, String)>, request: Req
                 message,
             ))
         }
+    }
+}
+
+/// A client that names the run it takes for the live one (`x-fgds-run`) is refused once the GDS writes
+/// another: a page left open across a restart sends no command while it still shows the run before.
+async fn same_run(State(core): State<Arc<Core>>, request: Request, next: Next) -> Response {
+    match request.headers().get("x-fgds-run").and_then(|v| v.to_str().ok()) {
+        Some(run) if run != core.run.run.to_string() => {
+            let message = format!("the live run is {}, not {run}", core.run.run);
+            axum::response::IntoResponse::into_response(ApiError::new(StatusCode::CONFLICT, "run_changed", message))
+        }
+        _ => next.run(request).await,
     }
 }
 
