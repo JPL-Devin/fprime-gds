@@ -22,23 +22,24 @@ async fn publish(records: &Records, n: u64) -> u64 {
     records.publish(NewRecord::new("t.kind", json!({"n": n}))).await.unwrap()
 }
 
-async fn fails_then_recovers(fault: Fault) {
+#[tokio::test]
+async fn a_failing_storage_gives_unstored_records_then_a_gap_and_a_recovery() {
     let (storage, records, status) = start().await;
     let mut live = records.subscribe(Filter::default(), None);
     assert_eq!(publish(&records, 1).await, 1);
     assert!(live.next().await.unwrap().stored);
 
-    storage.set(fault);
+    storage.set(Fault::Fail);
     assert_eq!(publish(&records, 2).await, 2);
-    // Still delivered live, marked as not stored, within the commit time-out.
-    let lost = tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap();
+    // Still delivered live, marked as not stored.
+    let lost = live.next().await.unwrap();
     assert_eq!((lost.seq, lost.stored), (2, false));
     assert!(status.snapshot()["storage"]["state"].as_str().unwrap().starts_with("failed"));
     assert_eq!(publish(&records, 3).await, 3);
-    assert!(!tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap().stored);
+    assert!(!live.next().await.unwrap().stored);
     // Publishing does not wait while storage is failed, and an uplink record never waits.
     assert_eq!(records.publish_uplink(NewRecord::new("t.kind", json!({}))).unwrap(), 4);
-    assert!(!tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap().stored);
+    assert!(!live.next().await.unwrap().stored);
 
     storage.set(Fault::None);
     assert_eq!(publish(&records, 5).await, 5);
@@ -58,13 +59,86 @@ async fn fails_then_recovers(fault: Fault) {
 }
 
 #[tokio::test]
-async fn a_failing_storage_gives_unstored_records_then_a_gap_and_a_recovery() {
-    fails_then_recovers(Fault::Fail).await;
+async fn a_commit_past_the_time_out_is_lost_only_if_storage_says_so() {
+    let (storage, records, status) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    storage.set(Fault::Hang);
+    assert_eq!(publish(&records, 1).await, 1);
+    // Delivered live at the commit time-out, marked as not stored: storage is failed.
+    let late = live.next().await.unwrap();
+    assert_eq!((late.seq, late.stored), (1, false));
+    assert!(status.snapshot()["storage"]["state"].as_str().unwrap().starts_with("failed: commit did not finish"));
+    assert_eq!(publish(&records, 2).await, 2);
+    assert!(!live.next().await.unwrap().stored);
+
+    // The commit ends well after all: its record is stored and is not in the gap.
+    storage.set(Fault::None);
+    let gap = live.next().await.unwrap();
+    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "2", "last_seq": "2"})));
+    assert_eq!(live.next().await.unwrap().kind, KIND_STORAGE_RECOVERED);
+    records.flush().await;
+    let snapshot = status.snapshot();
+    assert_eq!((&snapshot["storage"]["state"], &snapshot["storage"]["unstored"]), (&json!("ok"), &json!(1)));
+    let page = records.query(Query::default()).await.unwrap();
+    assert_eq!(page.records.iter().map(|r| r.seq).collect::<Vec<_>>(), [1, 3, 4]);
 }
 
 #[tokio::test]
-async fn a_hanging_storage_is_cut_by_the_commit_time_out() {
-    fails_then_recovers(Fault::Hang).await;
+async fn a_commit_past_the_time_out_that_fails_is_in_the_gap() {
+    let (storage, records, _) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    storage.set(Fault::Hang);
+    publish(&records, 1).await;
+    assert!(!live.next().await.unwrap().stored);
+    storage.set(Fault::Fail);
+    publish(&records, 2).await;
+    assert!(!live.next().await.unwrap().stored);
+    storage.set(Fault::None);
+    assert_eq!(publish(&records, 3).await, 3);
+    assert!(live.next().await.unwrap().stored);
+    assert_eq!(live.next().await.unwrap().body, json!({"first_seq": "1", "last_seq": "2"}));
+}
+
+#[tokio::test]
+async fn a_storage_that_panics_is_a_failed_storage() {
+    let (storage, records, status) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    storage.set(Fault::Panic);
+    assert_eq!(publish(&records, 1).await, 1);
+    let lost = live.next().await.unwrap();
+    assert_eq!((lost.seq, lost.stored), (1, false));
+    assert_eq!(status.snapshot()["storage"]["state"], "failed: storage panicked: storage bug");
+    // The commit task is still there: the next batch is stored and the loss reported.
+    storage.set(Fault::None);
+    assert_eq!(publish(&records, 2).await, 2);
+    assert!(live.next().await.unwrap().stored);
+    assert_eq!(live.next().await.unwrap().body, json!({"first_seq": "1", "last_seq": "1"}));
+    records.flush().await;
+}
+
+#[tokio::test]
+async fn stopping_and_flushing_end_whatever_the_order() {
+    // Many rounds: the commit task may end before or after `stop` asks for its flush.
+    for _ in 0..200 {
+        let (_, records, _) = start().await;
+        publish(&records, 1).await;
+        let stops = [records.clone(), records.clone()].map(|r| tokio::spawn(async move { r.stop().await }));
+        for stop in stops {
+            tokio::time::timeout(Duration::from_secs(5), stop).await.expect("stop did not return").unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), records.flush()).await.expect("flush after stop");
+        assert_eq!(records.query(Query::default()).await.unwrap().records.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn flushing_a_read_only_pipeline_returns() {
+    let storage = Arc::new(FaultyStorage::default());
+    let run = storage.open(&StorageConfig::default()).await.unwrap();
+    let options = PipelineOptions { read_only: true, ..Default::default() };
+    let records = Records::start_with(storage, &run, &[], Status::default(), options);
+    tokio::time::timeout(Duration::from_secs(5), records.flush()).await.expect("flush did not return");
+    tokio::time::timeout(Duration::from_secs(5), records.stop()).await.expect("stop did not return");
 }
 
 #[tokio::test]
@@ -90,8 +164,7 @@ async fn a_subscriber_misses_no_record_when_uplink_records_join_a_backlog() {
     }
     records.flush().await;
     let page = records.query(Query { limit: 2000, ..Default::default() }).await.unwrap();
-    // The record the storage hung on is the only one not stored.
-    assert!(page.records.iter().map(|r| r.seq).eq(2..=last));
+    assert!(page.records.iter().map(|r| r.seq).eq(1..=last));
 }
 
 #[tokio::test]
@@ -112,20 +185,17 @@ async fn a_hung_storage_holds_neither_live_delivery_nor_records_in_memory() {
         assert_eq!((record.seq, record.stored), (expected, false));
     }
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
-    // What was lost is in the status: how many records, and which. The batch being offered to
-    // storage is counted when its commit is given up.
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    // What was lost is in the status: how many records, and which. The batch storage still holds
+    // is not: whether it is lost is known when its commit ends.
     let snapshot = status.snapshot();
-    assert_eq!(snapshot["storage"]["unstored"], 5_001);
-    assert_eq!(snapshot["storage"]["gap"], json!({"first_seq": "1", "last_seq": "5001"}));
+    assert_eq!(snapshot["storage"]["unstored"], 5_000);
+    assert_eq!(snapshot["storage"]["gap"], json!({"first_seq": "2", "last_seq": "5001"}));
 
     storage.set(Fault::None);
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(publish(&records, 0).await, 5_002);
-    assert!(live.next().await.unwrap().stored);
     let gap = live.next().await.unwrap();
-    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "1", "last_seq": "5001"})));
-    assert_eq!(status.snapshot()["storage"]["unstored"], 5_001, "the count is of the whole run");
+    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "2", "last_seq": "5001"})));
+    assert!(gap.stored);
+    assert_eq!(status.snapshot()["storage"]["unstored"], 5_000, "the count is of the whole run");
 }
 
 #[tokio::test]

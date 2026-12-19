@@ -17,26 +17,28 @@ pub enum Fault {
     None,
     /// `append` returns an error.
     Fail,
-    /// `append` does not return.
+    /// `append` does not return until the fault is changed; it then does what the new one says.
     Hang,
+    /// `append` panics.
+    Panic,
 }
 
-/// A memory storage whose `append` fails or hangs when the test says so: the double
+/// A memory storage whose `append` fails, hangs or panics when the test says so: the double
 /// for the storage failure path of the pipeline (STO-9).
 pub struct FaultyStorage {
     inner: MemoryStorage,
-    fault: Mutex<Fault>,
+    fault: tokio::sync::watch::Sender<Fault>,
 }
 
 impl Default for FaultyStorage {
     fn default() -> Self {
-        FaultyStorage { inner: MemoryStorage::default(), fault: Mutex::new(Fault::None) }
+        FaultyStorage { inner: MemoryStorage::default(), fault: tokio::sync::watch::channel(Fault::None).0 }
     }
 }
 
 impl FaultyStorage {
     pub fn set(&self, fault: Fault) {
-        *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = fault;
+        self.fault.send_replace(fault);
     }
 }
 
@@ -46,11 +48,15 @@ impl Storage for FaultyStorage {
         self.inner.open(cfg).await
     }
     async fn append(&self, batch: &[Record]) -> Result<()> {
-        let fault = *self.fault.lock().unwrap_or_else(|e| e.into_inner());
-        match fault {
-            Fault::None => self.inner.append(batch).await,
-            Fault::Fail => Err(Error::storage("disk full")),
-            Fault::Hang => std::future::pending().await,
+        let mut fault = self.fault.subscribe();
+        loop {
+            let now = *fault.borrow_and_update();
+            match now {
+                Fault::None => return self.inner.append(batch).await,
+                Fault::Fail => return Err(Error::storage("disk full")),
+                Fault::Hang => fault.changed().await.map_err(|_| Error::storage("storage dropped"))?,
+                Fault::Panic => panic!("storage bug"),
+            }
         }
     }
     async fn dictionary(&self, run: u32) -> Result<Option<Vec<u8>>> {

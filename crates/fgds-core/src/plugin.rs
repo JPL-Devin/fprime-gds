@@ -213,8 +213,9 @@ pub trait Storage: Send + Sync {
     /// Open the store and begin a new run. With `cfg.read_only`, begin none and return
     /// the last run of the store.
     async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo>;
-    /// Store records in `seq` order. A record whose `seq` is already stored is left as
-    /// it is: the pipeline writes a batch again when it cannot tell whether it was stored.
+    /// Store records in `seq` order; a record whose `seq` is already stored is left as it is.
+    /// The pipeline gives each batch once and awaits the answer, also past the commit time-out:
+    /// the batch is lost (a gap) when this returns an error or panics, stored when it returns `Ok`.
     async fn append(&self, batch: &[Record]) -> Result<()>;
     /// Make `through` the highest sequence number that may have been handed out: the next
     /// run starts after it (STO-14). A storage that does not outlive the process ignores it.

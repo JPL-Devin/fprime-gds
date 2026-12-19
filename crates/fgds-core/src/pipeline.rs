@@ -48,6 +48,8 @@ struct State {
     /// Storage is failed: publishers do not wait and records are broadcast unstored.
     failed: bool,
     closed: bool,
+    /// No commit task runs (stopped, or read-only): nothing is queued and nobody answers a flush.
+    finished: bool,
 }
 
 struct Inner {
@@ -66,6 +68,18 @@ struct Inner {
     /// Highest sequence number reserved in storage.
     reserved: AtomicU64,
     status: Status,
+}
+
+/// Await a call into the storage plugin; a panic there is an error like any other it returns (MNT-7).
+async fn contained<T>(call: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    let mut call = std::pin::pin!(call);
+    std::future::poll_fn(|cx| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call.as_mut().poll(cx))).unwrap_or_else(|panic| {
+            let message = crate::supervisor::panic_message(&panic);
+            std::task::Poll::Ready(Err(Error::storage(format!("storage panicked: {message}"))))
+        })
+    })
+    .await
 }
 
 /// The record pipeline: number, store, then broadcast (section 4.2). Cheap to clone.
@@ -97,6 +111,7 @@ impl Records {
                 flushes: Vec::new(),
                 failed: false,
                 closed: options.read_only,
+                finished: options.read_only,
             }),
             work: Notify::new(),
             space: Notify::new(),
@@ -129,6 +144,7 @@ impl Records {
                 let _ = done.send(());
             }
             if state.closed {
+                state.finished = true;
                 return None;
             }
         }
@@ -139,8 +155,9 @@ impl Records {
     /// storage is failed (STO-9). A record waits for storage at most the commit time-out from the
     /// moment it was accepted, so a slow storage is a failed one, not a slower GDS.
     ///
-    /// While storage is failed, one batch at a time is still offered to it, which is the retry, and
-    /// nothing queues behind that batch: as soon as another record arrives, the batch and every
+    /// A commit is awaited to its end, also past the time-out: whether its batch is lost is what
+    /// storage answers, never the time-out alone. While storage is failed, one batch at a time is
+    /// still offered to it, which is the retry, and nothing queues behind that batch: it and every
     /// record queued are broadcast with `stored = false`. What storage did not take is counted in
     /// the status and reported as a gap when storage accepts a batch again.
     async fn commit_loop(self) {
@@ -155,10 +172,9 @@ impl Records {
                 continue;
             };
             self.0.space.notify_waiters();
-            let transient = |r: &Record| self.0.kinds.get(&r.kind).is_some_and(|k| k.transient);
-            let stored: Vec<Record> = batch.iter().filter(|r| !transient(r)).cloned().collect();
+            let to_store: Vec<Record> = batch.iter().filter(|r| !self.transient(r)).cloned().collect();
             let limit = self.0.options.commit_timeout;
-            let append = self.0.storage.append(&stored);
+            let append = contained(self.0.storage.append(&to_store));
             tokio::pin!(append);
             // The records to broadcast when the commit ends; `None` once they were broadcast unstored.
             let mut waiting = Some(batch);
@@ -166,24 +182,26 @@ impl Records {
                 tokio::select! {
                     biased;
                     result = &mut append => break result,
-                    _ = tokio::time::sleep_until(accepted + limit) => {
-                        break Err(Error::storage(format!("commit did not finish in {} ms", limit.as_millis())));
+                    _ = tokio::time::sleep_until(accepted + limit), if waiting.is_some() => {
+                        let late = Error::storage(format!("commit did not finish in {} ms", limit.as_millis()));
+                        self.fail(&mut failed, &late);
                     }
-                    _ = self.0.work.notified(), if failed => {
-                        // Live now; whether the batch is lost is known when the commit ends.
-                        if let Some(batch) = waiting.take() {
-                            self.broadcast(batch, transient);
-                        }
-                        if let Some((more, _)) = self.take(usize::MAX) {
-                            self.lost(&mut gap, &more);
-                            self.broadcast(more, transient);
-                        }
+                    _ = self.0.work.notified(), if failed => {}
+                }
+                // Live now; whether the batch is lost is known when the commit ends.
+                self.broadcast(waiting.take().unwrap_or_default(), false);
+                match self.take(usize::MAX) {
+                    Some((more, _)) => {
+                        self.lost(&mut gap, &more);
+                        self.broadcast(more, false);
                     }
+                    // Stopped while storage holds a commit: it is not waited for.
+                    None => return,
                 }
             };
             match result {
                 Ok(()) => {
-                    self.broadcast(waiting.unwrap_or_default(), |_| true);
+                    self.broadcast(waiting.unwrap_or_default(), true);
                     if std::mem::take(&mut failed) {
                         self.recovered(gap.take());
                     }
@@ -194,25 +212,32 @@ impl Records {
                     }
                 }
                 Err(e) => {
-                    if !failed {
-                        tracing::error!(error = %e, "storage failed: records are delivered unstored");
-                    }
-                    failed = true;
-                    self.0.status.set_storage(&format!("failed: {e}"));
-                    self.state().failed = true;
-                    // Publishers no longer wait for room.
-                    self.0.space.notify_waiters();
-                    self.lost(&mut gap, &stored);
-                    self.broadcast(waiting.unwrap_or_default(), transient);
+                    self.fail(&mut failed, &e);
+                    self.lost(&mut gap, &to_store);
+                    self.broadcast(waiting.unwrap_or_default(), false);
                 }
             }
         }
     }
 
+    fn transient(&self, record: &Record) -> bool {
+        self.0.kinds.get(&record.kind).is_some_and(|k| k.transient)
+    }
+
+    /// Storage is failed: say so, and let publishers through (STO-9).
+    fn fail(&self, failed: &mut bool, error: &Error) {
+        if !std::mem::replace(failed, true) {
+            tracing::error!(error = %error, "storage failed: records are delivered unstored");
+        }
+        self.0.status.set_storage(&format!("failed: {error}"));
+        self.state().failed = true;
+        // Publishers no longer wait for room.
+        self.0.space.notify_waiters();
+    }
+
     /// Count records that storage did not take in the gap and the status (STO-9).
     fn lost(&self, gap: &mut Option<(u64, u64)>, batch: &[Record]) {
-        let transient = |r: &&Record| self.0.kinds.get(&r.kind).is_some_and(|k| k.transient);
-        let lost: Vec<u64> = batch.iter().filter(|r| !transient(r)).map(|r| r.seq).collect();
+        let lost: Vec<u64> = batch.iter().filter(|r| !self.transient(r)).map(|r| r.seq).collect();
         if let Some((first, last)) = lost.first().zip(lost.last()) {
             *gap = Some((gap.map_or(*first, |g| g.0.min(*first)), gap.map_or(*last, |g| g.1.max(*last))));
             self.0.status.add_unstored(lost.len() as u64, *gap);
@@ -233,7 +258,7 @@ impl Records {
 
     /// Put the size of the store and the room left in the status, with a warning when little is left.
     pub(crate) async fn report_storage_info(&self) {
-        let info = tokio::time::timeout(self.0.options.commit_timeout, self.0.storage.info()).await;
+        let info = tokio::time::timeout(self.0.options.commit_timeout, contained(self.0.storage.info())).await;
         let Ok(Ok(info)) = info else { return };
         if info.is_some_and(|i| i.low_space) {
             self.0.status.warn("little disk space is left for the database");
@@ -248,17 +273,19 @@ impl Records {
             return;
         }
         let through = next + RESERVE_BLOCK;
-        match tokio::time::timeout(self.0.options.commit_timeout, self.0.storage.reserve(through)).await {
+        match tokio::time::timeout(self.0.options.commit_timeout, contained(self.0.storage.reserve(through))).await {
             Ok(Ok(())) => self.0.reserved.store(through, Ordering::SeqCst),
             Ok(Err(e)) => tracing::warn!(error = %e, "sequence numbers could not be reserved"),
             Err(_) => tracing::warn!("sequence numbers could not be reserved: time-out"),
         }
     }
 
-    fn broadcast(&self, batch: Vec<Record>, stored: impl Fn(&Record) -> bool) {
+    /// `committed`: storage took the batch. `stored` is false only for a record that storage lost;
+    /// a record of a transient kind, which storage is never given, is not one.
+    fn broadcast(&self, batch: Vec<Record>, committed: bool) {
         self.0.status.count("records", batch.len() as u64);
         for mut record in batch {
-            record.stored = stored(&record);
+            record.stored = committed || self.transient(&record);
             self.0.cursor.fetch_max(record.seq, Ordering::SeqCst);
             // An error only means there is no subscriber.
             let _ = self.0.live.send(Arc::new(record));
@@ -330,7 +357,13 @@ impl Records {
     /// Wait until every record published so far is broadcast (and stored, unless storage is failed).
     pub async fn flush(&self) {
         let (done, wait) = oneshot::channel();
-        self.state().flushes.push(done);
+        {
+            let mut state = self.state();
+            if state.finished {
+                return;
+            }
+            state.flushes.push(done);
+        }
         self.0.work.notify_one();
         let _ = wait.await;
     }
@@ -348,7 +381,8 @@ impl Records {
         };
         self.flush().await;
         if !failed {
-            let released = tokio::time::timeout(self.0.options.commit_timeout, self.0.storage.reserve(next - 1));
+            let release = contained(self.0.storage.reserve(next - 1));
+            let released = tokio::time::timeout(self.0.options.commit_timeout, release);
             if !matches!(released.await, Ok(Ok(()))) {
                 tracing::warn!("the sequence number reservation was not released");
             }
@@ -469,16 +503,19 @@ impl RecordStream {
                 // Every run: a client continues across a restart of the GDS (API-5).
                 let query = Query { kinds, after_seq: Some(self.last), all_runs: true, ..Default::default() };
                 match self.records.query(query).await {
-                    Ok(page) if !page.records.is_empty() => {
-                        let end = page.records.last().map_or(0, |r| r.seq);
+                    Ok(page) => {
+                        // Nothing may have passed the filter, and a storage may stop reading before
+                        // it found a record (`Page::next`): continue after what this page covers.
+                        let end = page.records.last().map(|r| r.seq).max(page.next);
                         let (filter, from) = (&self.filter, self.from);
                         self.replay.extend(page.records.into_iter().filter(|r| filter.matches(r) || covers(r, from)));
-                        // Nothing may have passed the filter: continue after this page.
-                        self.last = self.last.max(end);
-                    }
-                    Ok(_) => {
-                        self.replaying = false;
-                        self.caught_up = true;
+                        match end.filter(|end| *end > self.last) {
+                            Some(end) => self.last = end,
+                            None => {
+                                self.replaying = false;
+                                self.caught_up = true;
+                            }
+                        }
                     }
                     Err(_) => return Err(StreamEnd::Closed),
                 }

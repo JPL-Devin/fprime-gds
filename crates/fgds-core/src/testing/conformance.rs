@@ -178,7 +178,7 @@ pub async fn persistence_conformance(make: impl Fn() -> Arc<dyn Storage>, base: 
     assert_eq!(second.run, first.run + 1);
     assert_eq!(second.first_seq, start + 2, "the next run continues at the next number");
     storage.append(&[in_run(second.first_seq, second.run)]).await.expect("append");
-    // The same batch again (the pipeline could not tell whether it was stored): no duplicate.
+    // The same batch again: no duplicate.
     storage.append(&[in_run(second.first_seq, second.run)]).await.expect("append again");
     storage.reserve(second.first_seq + 500).await.expect("reserve");
     let runs = storage.runs().await.expect("runs");
