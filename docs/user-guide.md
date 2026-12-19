@@ -181,6 +181,30 @@ fgds channels --timeout 10 --search CommandsDispatched
 
 Those that need the dictionary take `--dictionary`.
 
+## A data product of Ref, end to end
+
+`Ref` writes a data product to its own disk and sends it down as a file. The Data Products tab lists the
+products of one directory, so that directory is made the one that receives downlinked files:
+
+```sh
+fgds run --deployment <directory of Ref> --files-directory files --data-products-dir files/downlink
+```
+
+Then, from the Commanding tab or from another terminal:
+
+```sh
+fgds command-send DataProducts.dpCat.BUILD_CATALOG
+fgds command-send Ref.dpDemo.Dp --arguments IMMEDIATE 10 PROC_TYPE_NONE
+fgds command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT False
+```
+
+1. `BUILD_CATALOG` has the catalog look at the products on board. Wait for the event
+   `dpCat.CatalogBuildComplete`.
+2. `Ref.dpDemo.Dp` writes one product with priority 10. Wait for the event `dpCat.DpFileAdded`, which names
+   its file.
+3. `START_XMIT_CATALOG` sends the products of the catalog down. The Downlink tab shows the transfer, and when
+   it is finished the file is in `files/downlink/` and the product is in the Data Products tab, decoded.
+
 ## Storage, runs and replay
 
 Each start of `fgds run` is a run. Records are stored as they are received, before anything is shown, each with
