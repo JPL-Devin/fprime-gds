@@ -34,6 +34,8 @@ impl Plugin for FprimeFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
+        // Also when another framing is in use: an option that is wrong is refused, not ignored.
+        reg.add_option_check(Arc::new(|cfg, startup| FprimeFraming::new(cfg, startup.dictionary).map(|_| ())));
         reg.add_framing_layer("fprime", Arc::new(|cfg, dict| Ok(Arc::new(FprimeFraming::new(cfg, dict)?))))?;
         reg.add_framing_profile("fprime", &["fprime"])
     }

@@ -57,6 +57,8 @@ impl Plugin for CcsdsFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
+        // Also when another framing is in use: an option that is wrong is refused, not ignored.
+        reg.add_option_check(Arc::new(|cfg, startup| SpaceDataLinkLayer::new(cfg, startup.dictionary).map(|_| ())));
         reg.add_framing_layer("ccsds-tm-tc", Arc::new(|cfg, dict| Ok(Arc::new(SpaceDataLinkLayer::new(cfg, dict)?))))?;
         // One count for the framers and deframers of the run, as the Python GDS.
         for (name, stream) in [("ccsds-space-packet", false), ("ccsds-space-packet-stream", true)] {
