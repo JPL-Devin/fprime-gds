@@ -87,12 +87,7 @@ impl Storage for MemoryStorage {
             // No run begins: the last run, when this process has one.
             return memory.run.clone().ok_or_else(|| Error::other("memory storage holds no run to open read-only"));
         }
-        let max_records = match cfg.options.get("max-records") {
-            Some(text) => {
-                text.parse().map_err(|_| Error::Config(format!("max-records: \"{text}\" is not a number")))?
-            }
-            None => 0,
-        };
+        let max_records = cfg.options.parse_optional("max-records")?.unwrap_or(0);
         tracing::warn!("memory storage: records are lost when the GDS stops");
         *memory = Memory {
             max_records,

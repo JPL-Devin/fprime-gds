@@ -67,7 +67,7 @@ impl Subcommand for DpCommand {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let max_bytes = env.config.plugin(PLUGIN).get(OPTION_MAX_BYTES).and_then(|v| v.parse().ok());
+        let max_bytes = env.config.plugin(PLUGIN).parse_optional(OPTION_MAX_BYTES)?;
         let outcome = match args.subcommand() {
             Some(("decode", args)) => run_decode(args, max_bytes.unwrap_or(DEFAULT_MAX_BYTES)),
             Some(("validate", args)) => {

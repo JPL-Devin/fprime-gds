@@ -2,10 +2,10 @@
 //! records of kind `fprime.data_product`, one entity per content hash, and are read
 //! again and decoded on demand by the routes.
 
-use crate::decode::{decode, read_header, DecodeOptions, DpError, DEFAULT_MAX_BYTES};
+use crate::decode::{decode, read_header, DecodeOptions, DpError};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid};
-use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS};
+use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS, PLUGIN};
 use fgds_core::axum::extract::{Path as UrlPath, Query as UrlQuery, State};
 use fgds_core::axum::http::{header, StatusCode};
 use fgds_core::axum::response::{IntoResponse, Response};
@@ -82,13 +82,16 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn from_config(config: &PluginConfig) -> Options {
-        let number = |key: &str, default: u64| config.get(key).and_then(|v| v.parse().ok()).unwrap_or(default);
-        Options {
-            dir: config.get(OPTION_DIR).filter(|dir| !dir.is_empty()).map(PathBuf::from),
-            settle: Duration::from_millis(number(OPTION_SETTLE_MS, 2000)),
-            max_bytes: number(OPTION_MAX_BYTES, DEFAULT_MAX_BYTES),
+    pub fn from_config(config: &PluginConfig) -> Result<Options> {
+        let dir = config.get(OPTION_DIR);
+        if let Some(dir) = &dir {
+            fgds_core::check_directory(&format!("[plugins.{PLUGIN}] {OPTION_DIR}"), dir)?;
         }
+        Ok(Options {
+            dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),
+            settle: Duration::from_millis(config.parse(OPTION_SETTLE_MS)?),
+            max_bytes: config.parse(OPTION_MAX_BYTES)?,
+        })
     }
 }
 
@@ -367,7 +370,7 @@ type ApiResult<T> = std::result::Result<T, ApiError>;
 async fn list(State(ctx): State<Context>) -> ApiResult<Json<Value>> {
     let page = ctx.records.latest(Query { kinds: vec![KIND.into()], limit: 10_000, ..Default::default() }).await?;
     let products: Vec<&Value> = page.records.iter().map(|record| &record.body).collect();
-    let directory = Options::from_config(&ctx.config).dir.map(|dir| dir.display().to_string());
+    let directory = Options::from_config(&ctx.config)?.dir.map(|dir| dir.display().to_string());
     Ok(Json(json!({"directory": directory, "products": products})))
 }
 
@@ -413,11 +416,11 @@ fn content(options: &Options, body: &Value) -> ApiResult<Vec<u8>> {
 }
 
 /// `?decompress=false` keeps compression records as they are, as `fprime-dp decode -z`.
-fn options_of(ctx: &Context, query: &HashMap<String, String>) -> (Options, DecodeOptions) {
-    let options = Options::from_config(&ctx.config);
+fn options_of(ctx: &Context, query: &HashMap<String, String>) -> ApiResult<(Options, DecodeOptions)> {
+    let options = Options::from_config(&ctx.config)?;
     let decompress = query.get("decompress").is_none_or(|value| value != "false");
     let decode_options = DecodeOptions { decompress, max_bytes: options.max_bytes };
-    (options, decode_options)
+    Ok((options, decode_options))
 }
 
 fn decoded(
@@ -425,7 +428,7 @@ fn decoded(
     body: &Value,
     query: &HashMap<String, String>,
 ) -> ApiResult<std::result::Result<crate::Decoded, DpError>> {
-    let (options, decode_options) = options_of(ctx, query);
+    let (options, decode_options) = options_of(ctx, query)?;
     let data = content(&options, body)?;
     let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::other)?;
     Ok(decode(&dict, &data, decode_options))
@@ -465,7 +468,7 @@ async fn export(
 /// `GET /api/v1/data-products/<hash>/raw`: the file of this product, as it was indexed.
 async fn raw(State(ctx): State<Context>, UrlPath(hash): UrlPath<String>) -> ApiResult<Response> {
     let body = entry(&ctx, &hash).await?;
-    let data = content(&Options::from_config(&ctx.config), &body)?;
+    let data = content(&Options::from_config(&ctx.config)?, &body)?;
     Ok(attachment(&body, None, "application/octet-stream", data))
 }
 

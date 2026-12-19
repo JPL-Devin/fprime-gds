@@ -30,14 +30,16 @@ impl Plugin for TcpPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| fgds_core::check_address("comm-tcp address", &address(cfg))));
-        reg.add_adapter("tcp-client", Arc::new(|cfg| Ok(Box::new(Client { address: address(cfg) }))))?;
-        reg.add_adapter("tcp-server", Arc::new(|cfg| Ok(Box::new(Server::bind(address(cfg))?))))
+        reg.add_option_check(Arc::new(|cfg, _| address(cfg).map(|_| ())));
+        reg.add_adapter("tcp-client", Arc::new(|cfg| Ok(Box::new(Client { address: address(cfg)? }))))?;
+        reg.add_adapter("tcp-server", Arc::new(|cfg| Ok(Box::new(Server::bind(address(cfg)?)?))))
     }
 }
 
-fn address(cfg: &PluginConfig) -> String {
-    cfg.get("address").unwrap_or_default()
+fn address(cfg: &PluginConfig) -> Result<String> {
+    let address: String = cfg.parse("address")?;
+    fgds_core::check_address("comm-tcp address", &address)?;
+    Ok(address)
 }
 
 type Halves = (Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo);
