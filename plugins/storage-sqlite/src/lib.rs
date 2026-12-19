@@ -208,21 +208,13 @@ fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
     Ok(())
 }
 
-/// A whole number option of the plugin.
-fn number(options: &PluginConfig, name: &str) -> Result<Option<u64>> {
-    options.get(name).map(|text| text.parse()).transpose().map_err(|_| {
-        let text = options.get(name).unwrap_or_default();
-        Error::Config(format!("{name}: \"{text}\" is not a whole number"))
-    })
-}
-
 /// `keep-runs` and `min-free-mb`, checked before anything is opened.
 fn options(options: &PluginConfig) -> Result<(Option<u64>, u64)> {
-    let keep_runs = number(options, "keep-runs")?;
+    let keep_runs = options.parse_optional("keep-runs")?;
     if keep_runs == Some(0) {
         return Err(Error::Config("keep-runs: at least 1, the run that starts".into()));
     }
-    Ok((keep_runs, number(options, "min-free-mb")?.unwrap_or(0)))
+    Ok((keep_runs, options.parse_optional("min-free-mb")?.unwrap_or(0)))
 }
 
 fn readers(path: &Path, open: impl Fn() -> rusqlite::Result<Connection>) -> Result<Vec<Mutex<Connection>>> {
@@ -602,15 +594,25 @@ impl Open {
             let unfiltered = Query { all_runs: true, ..unfiltered };
             return Ok(page(self.all(&unfiltered, &text, values)?, limit));
         }
-        // With field or text filters: the latest among the records that match them.
-        let text = format!("SELECT {COLUMNS} FROM records WHERE {conditions} ORDER BY seq");
+        // With field or text filters: the latest among the records that match them. Rows are read
+        // newest first and one record is kept per entity or identifier, so the memory held is that
+        // of the answer, not of the run.
+        let text = format!("SELECT {COLUMNS} FROM records WHERE {conditions} ORDER BY seq DESC");
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(&text).map_err(sql)?;
+        let mut rows = statement.query(params_from_iter(values)).map_err(sql)?;
         let mut latest = BTreeMap::new();
-        for record in self.all(q, &text, values)? {
-            let key = match self.kinds.get(&record.kind).is_some_and(|k| k.has_entities) {
+        while let Some(row) = rows.next().map_err(sql)? {
+            let record = record_from(row).map_err(sql)?;
+            let kind = self.kinds.get(&record.kind);
+            if !q.matches(&record, kind, self.run) {
+                continue;
+            }
+            let key = match kind.is_some_and(|k| k.has_entities) {
                 true => (record.kind.clone(), record.entity.clone(), None),
                 false => (record.kind.clone(), None, record.id),
             };
-            latest.insert(key, record);
+            latest.entry(key).or_insert(record);
         }
         let mut records: Vec<Record> = latest.into_values().collect();
         records.sort_by_key(|r| r.seq);

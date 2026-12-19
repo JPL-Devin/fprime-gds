@@ -144,6 +144,9 @@ pub async fn storage_conformance_with(make: impl Fn() -> Arc<dyn Storage>, base:
     assert_eq!((seqs(&latest), latest.next), (vec![5], Some(5)));
     let q = Query { before_seq: Some(6), kinds: vec!["t.state".into()], ..all.clone() };
     assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [3, 5]);
+    // With a field filter: the latest among the records that match, not the latest if it matches.
+    let q = Query { filters: filter("name", Op::Contains, json!("a")).filters, ..all.clone() };
+    assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [2, 4]);
 
     storage.close().await.expect("close");
 }
