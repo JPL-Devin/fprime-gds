@@ -69,8 +69,8 @@ First version.
   that no plugin registers, so the shell works without the events or channels plugin. A page that shows a
   stored run stays on it, read only, when the GDS is restarted.
 - `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.
-- The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are in
-  `fgds_core::options`, no longer in the prelude.
+- The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are no longer in
+  the prelude. They are in `fgds_core::options`, which is not part of the plugin interface.
 - Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

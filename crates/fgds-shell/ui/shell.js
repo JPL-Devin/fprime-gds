@@ -68,6 +68,10 @@ function params(query = {}) {
 
 const PAGE = 5000;
 
+// The streams of this page that the GDS refused: it serves a set number at once (`too_many_streams`).
+const refused = new Set();
+function showRefused() { document.querySelector("#streams-refused").hidden = !refused.size; }
+
 const records = {
   query(query) { return api.get("/records?" + params(query)); },
   latest(kind) { return api.get("/records/latest?" + params({ kinds: [kind] })); },
@@ -83,6 +87,8 @@ const records = {
     let stopped = false;
     let socket = null;
     let timer = null;
+    let wait = 1000;
+    const self = {};
     // A kind no plugin of this GDS registers (its plugin is disabled) has no record to read or to wait
     // for: the others are followed, and nothing is asked when none is left.
     const wanted = query.kinds.filter((kind) => kinds.has(kind));
@@ -104,7 +110,23 @@ const records = {
         // From here every record is live: a stream opened again continues after this one.
         if (data.type === "live" && last === null) last = BigInt(data.seq);
       };
-      socket.onclose = () => { if (!stopped) timer = setTimeout(open, 1000); };
+      let opened = false;
+      socket.onopen = () => {
+        opened = true;
+        wait = 1000;
+        if (refused.delete(self)) showRefused();
+      };
+      socket.onclose = async () => {
+        if (stopped) return;
+        timer = setTimeout(open, wait);
+        if (opened) return;
+        // A stream that never opened is tried again less and less often. The GDS is gone, which the header
+        // says, or it answers and refused the stream, which the page says: its views miss what is new.
+        wait = Math.min(wait * 2, 10000);
+        try { await api.get("/status"); } catch { return; }
+        if (!stopped) refused.add(self);
+        showRefused();
+      };
     };
     const history = async () => {
       while (last !== null && !stopped) {
@@ -120,6 +142,7 @@ const records = {
     const done = !wanted.length ? Promise.resolve() : history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
     const stop = () => {
       stopped = true;
+      if (refused.delete(self)) showRefused();
       clearTimeout(timer);
       if (socket) socket.close();
     };

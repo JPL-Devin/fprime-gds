@@ -82,7 +82,7 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
         widget.accept(Array.from({ length: 200 }, (_, n) => sample(n, n)));
         widget.draw();
         counts.push(Number(widget.querySelector("canvas").dataset.points));
-        for (let n = 0; n < 200100; n += 1) widget.data.push({ x: 4000000200000 + n / 1000, y: n });
+        widget.accept(Array.from({ length: 200100 }, (_, n) => sample(n, 200)));
         widget.draw();
         counts.push(Number(widget.querySelector("canvas").dataset.points));
         return counts; }""", COUNTER)

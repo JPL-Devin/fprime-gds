@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate every fixture from a checkout of the Python GDS (JPL-Devin/fprime-gds, branch devel).
+# Regenerate every fixture from a checkout of the Python GDS (nasa/fprime-gds, branch devel).
 #
 # Usage: fixtures/tools/regenerate.sh <python gds checkout> [fixtures dir]
 #

@@ -212,7 +212,7 @@ async fn upload(
     let mut content = body.into_data_stream();
     while let Some(part) = content.next().await {
         let part =
-            part.map_err(|e| error(StatusCode::BAD_REQUEST, "invalid", format!("the file did not arrive: {e}")))?;
+            part.map_err(|e| error(StatusCode::BAD_REQUEST, "bad_request", format!("the file did not arrive: {e}")))?;
         staging.add(part.len(), options.max_upload)?;
         file.write_all(&part).await.map_err(failed)?;
     }

@@ -43,6 +43,27 @@ async fn a_connection_that_sends_no_whole_request_is_closed() {
 }
 
 #[tokio::test]
+async fn a_connection_kept_open_without_a_request_is_closed_when_the_server_stops() {
+    let gds = FakeGds::start(&[], empty_dictionary()).await.unwrap();
+    let listener = fgds_shell::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let shutdown = async { drop(stopped.await) };
+    let served = tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, Limits::default(), shutdown));
+    let mut idle = TcpStream::connect(&address).await.unwrap();
+    idle.write_all(b"GET /api/v1/version HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"}") {
+        assert_ne!(idle.read_buf(&mut answer).await.unwrap(), 0, "closed before the server stops");
+    }
+    stop.send(()).unwrap();
+    // At once: the server does not wait for the next request, nor for the time it gives connections to end.
+    let closed = tokio::time::timeout(Duration::from_secs(1), until_closed(idle));
+    assert_eq!(closed.await.expect("the connection stays open"), "");
+    tokio::time::timeout(Duration::from_secs(20), served).await.expect("the server does not stop").unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn only_http_1_is_spoken() {
     let (_gds, address) = start(Limits::default()).await;
     let mut other = TcpStream::connect(&address).await.unwrap();
@@ -52,7 +73,7 @@ async fn only_http_1_is_spoken() {
 
 #[tokio::test]
 async fn streams_over_their_limit_are_refused_and_leave_connections_to_requests() {
-    let (_gds, address) = start(Limits { connections: 3, streams: 2, ..Limits::default() }).await;
+    let (gds, address) = start(Limits { connections: 3, streams: 2, ..Limits::default() }).await;
     let stream = || tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream"));
     let (first, _second) = (stream().await.unwrap().0, stream().await.unwrap().0);
     let refused = stream().await.unwrap_err();
@@ -61,6 +82,10 @@ async fn streams_over_their_limit_are_refused_and_leave_connections_to_requests(
         "{refused}"
     );
     assert_eq!(reqwest::get(format!("http://{address}/api/v1/version")).await.unwrap().status(), 200);
+    // The operator is told: the refusal is counted and is a warning of the status.
+    let status = gds.core.status.snapshot();
+    assert_eq!(status["counters"]["streams_refused"], 1, "{status}");
+    assert!(status["warnings"].to_string().contains("too many record streams"), "{status}");
     // A stream that ended gives its place to the next.
     drop(first);
     let again = async {

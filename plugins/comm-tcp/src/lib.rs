@@ -115,11 +115,11 @@ impl Adapter for Server {
         Ok((Box::new(Reader(reader, Some(connected))), Box::new(Writer(writer)), info))
     }
 
-    /// `-a <host> -p <port>`, as `fprime-gds` gives them: where this adapter listens, seen from this machine.
     fn warning(&self) -> Option<String> {
         self.warning.clone()
     }
 
+    /// `-a <host> -p <port>`, as `fprime-gds` gives them: where this adapter listens, seen from this machine.
     fn app_arguments(&self) -> Option<Vec<String>> {
         let listening = self.listener.local_addr().ok()?;
         let host = match listening.ip() {

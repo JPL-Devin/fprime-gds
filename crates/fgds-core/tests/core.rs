@@ -145,9 +145,14 @@ async fn a_handler_that_falls_behind_transient_records_is_reported() {
     // They are not in storage to be read again: the handler continues with what comes next, and the status says so.
     let next = tokio::spawn(async move { live.next().await.unwrap() });
     let status = &gds.core.status;
-    while status.snapshot()["counters"]["subscriber_lagged"] != json!(1) {
-        tokio::task::yield_now().await;
-    }
+    let lagged = || status.snapshot()["counters"]["subscriber_lagged"].clone();
+    let counted = async {
+        while lagged() == json!(null) {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), counted).await.expect("the lag is not counted");
+    assert_eq!(lagged(), json!(1));
     let warnings = status.snapshot()["warnings"].to_string();
     assert!(warnings.contains("t.transient") && warnings.contains("fell behind"), "{warnings}");
     records.publish(NewRecord::new("t.transient", json!({"n": "after"}))).await.unwrap();

@@ -491,8 +491,8 @@ class ChartWidget extends HTMLElement {
     this.replaceChildren(heading, area);
     const span = (typeof window === "number" && window > 0 ? window : SHOWN / 1000) * 1000;
     const data = [];
-    this.data = data;
     this.chart = lineChart(canvas, channel, data);
+    // `accept` and `draw` are properties so that tests/browser/test_dashboard.py can give samples and draw at once.
     this.draw = () => {
       const newest = data.length ? data[data.length - 1].x : Date.now();
       const kept = data.findIndex((point) => point.x >= newest - span);

@@ -75,6 +75,20 @@ impl Server {
         (status, if status == 200 { answer } else { answer["error"]["message"].clone() })
     }
 
+    /// The status of an upload of which only the header arrives, announcing `length` bytes.
+    async fn announce(&self, length: u64) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let address = self.api.strip_prefix("http://").unwrap().split('/').next().unwrap();
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let path = "/api/v1/files/uplink?name=a.bin&destination=a.bin";
+        let head = format!("POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {length}\r\n\r\n");
+        client.write_all(head.as_bytes()).await.unwrap();
+        let mut answer = [0; 12];
+        let read = tokio::time::timeout(Duration::from_secs(10), client.read_exact(&mut answer));
+        read.await.expect("no answer before the content").unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
     /// The newest uplink of that name.
     async fn uplink(&self, name: &str) -> Value {
         let (_, queue) = self.get("/uplink").await;
@@ -668,6 +682,12 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     // A time between two packets that no clock can add to now is refused.
     let (status, message) = server.upload(&[("name", "c.bin"), ("destination", "c"), ("cooldown", "1e19")], b"x").await;
     assert!(status == 422 && message.as_str().unwrap().contains("cooldown"), "{status} {message}");
+    // Nor does the stop of the GDS: the uplink ends the file itself, it is not left to be aborted.
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    assert_eq!(server.upload(&[("name", "d.bin"), ("destination", "d.bin")], &[7; 600]).await.0, 200);
+    wait_for!("d.bin to start", (server.uplink("d.bin").await["state"] == "transferring").then_some(()));
+    server.gds.core.stop().await.unwrap();
+    assert_eq!(server.uplink("d.bin").await["state"], "canceled");
     server.healthy();
 }
 
@@ -702,6 +722,9 @@ async fn an_upload_that_does_not_end_well_leaves_no_file_and_no_transfer() {
     let (status, message) = server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 101]).await;
     assert!(status == 413 && message.as_str().unwrap().contains("100 bytes"), "{status} {message}");
     wait_for!("nothing of the large file", empty().await);
+    // A file announced as too large is refused before any of it is read: nothing was staged.
+    assert_eq!(server.announce(5000).await, "HTTP/1.1 413");
+    assert!(names(&staging).is_empty());
 
     // The directory cannot be written: refused, and no transfer was ever in the queue.
     std::fs::remove_dir(&staging).unwrap();
@@ -729,5 +752,18 @@ async fn an_upload_is_refused_when_the_queue_is_full() {
     let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
     assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
     assert_eq!(upload().await.0, 200);
+    server.healthy();
+}
+
+/// So is their size, and a file announced as more than the room left is refused before any of it is read.
+#[tokio::test]
+async fn an_upload_announced_as_more_than_the_queue_has_room_for_is_refused_at_once() {
+    let room = 1 << 30;
+    let server = Server::start("room", &[("max-upload-bytes", &room.to_string())]).await;
+    server.post("/uplink/pause").await;
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], b"content").await.0, 200);
+    assert_eq!(server.announce(room).await, "HTTP/1.1 429");
+    assert_eq!(names(&server.store.join("uplink")).len(), 1);
+    assert_eq!(server.announce(room + 1).await, "HTTP/1.1 413");
     server.healthy();
 }

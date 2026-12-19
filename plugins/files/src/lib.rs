@@ -132,6 +132,12 @@ pub(crate) enum TransferState {
 }
 
 impl TransferState {
+    /// Every state: what `from_str` reads. The test beside the code fails when one is missing here.
+    const ALL: [TransferState; 7] = {
+        use TransferState::*;
+        [Queued, Transferring, Finished, Sent, Failed, Canceled, Removed]
+    };
+
     pub fn as_str(self) -> &'static str {
         match self {
             TransferState::Queued => "queued",
@@ -149,11 +155,7 @@ impl std::str::FromStr for TransferState {
     type Err = ();
 
     fn from_str(text: &str) -> Result<TransferState, ()> {
-        use TransferState::*;
-        [Queued, Transferring, Finished, Sent, Failed, Canceled, Removed]
-            .into_iter()
-            .find(|state| state.as_str() == text)
-            .ok_or(())
+        TransferState::ALL.into_iter().find(|state| state.as_str() == text).ok_or(())
     }
 }
 
@@ -591,6 +593,20 @@ mod tests {
         let half = std::time::Duration::from_millis(500);
         assert_eq!(read("cooldown", "0.5").unwrap(), (256, half, std::time::Duration::from_secs(20)));
         assert_eq!(read("chunk-size", "65535").unwrap().0, 65535);
+    }
+
+    #[test]
+    fn every_transfer_state_is_read_back_from_its_name() {
+        use super::TransferState::{self, *};
+        for state in TransferState::ALL {
+            assert_eq!(state.as_str().parse(), Ok(state));
+            // A state added to the enum does not compile here until it is counted, and so added to `ALL`.
+            let known = match state {
+                Queued | Transferring | Finished | Sent | Failed | Canceled | Removed => 7,
+            };
+            assert_eq!(TransferState::ALL.len(), known);
+        }
+        assert_eq!("unknown".parse::<TransferState>(), Err(()));
     }
 
     #[test]

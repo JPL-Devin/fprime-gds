@@ -357,6 +357,29 @@ def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(br
         gds.stop()
 
 
+def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser, fgds_bin, dictionary, tmp_path):
+    """The GDS serves 128 record streams at once: a page that is refused one says so, and no longer once it has it."""
+    gds = Gds(fgds_bin, tmp_path, "--framing", "fprime", dictionary=dictionary)
+    try:
+        holder = browser.new_page()
+        holder.goto(gds.url)
+        holder.wait_for_selector("body[data-ready=true]")
+        holder.evaluate("""() => Promise.all(Array.from({ length: 128 }, () => new Promise((settled) => {
+            const socket = new WebSocket(`ws://${location.host}/api/v1/stream`);
+            (window.held = window.held || []).push(socket);
+            socket.onopen = socket.onerror = settled; })))""")
+        page = browser.new_page()
+        page.goto(gds.url)
+        expect(page.locator("#streams-refused")).to_be_visible(timeout=20000)
+        expect(page.locator("#gds-state")).to_contain_text("running")
+        assert gds.client.status()["counters"]["streams_refused"] >= 1
+        holder.close()
+        expect(page.locator("#streams-refused")).to_be_hidden(timeout=30000)
+        page.close()
+    finally:
+        gds.stop()
+
+
 def test_the_header_says_so_when_the_link_goes_down(page, gds):
     """Last in this file: the flight side leaves."""
     gds.link.close()

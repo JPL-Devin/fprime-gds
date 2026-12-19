@@ -57,7 +57,11 @@ cargo install cargo-about --locked --version 0.9.3 --features cli
 ```
 
 Every Cargo command of the checks uses `Cargo.lock` as committed (`--locked`); a change of a dependency is a
-change of `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_RUST.txt` in one commit.
+change of `Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_RUST.txt` in one commit. The file names the crates and
+not their versions (those are in `Cargo.lock`), so it changes only when a crate is added or removed or its
+licence changes. An update that Dependabot proposes cannot regenerate it: when `fast` fails there on this file,
+commit onto the pull request the `THIRD_PARTY_RUST.txt` of the `check-fast` artifact of the failed run, or run
+`cargo about generate --locked about.hbs -o THIRD_PARTY_RUST.txt`.
 
 `.github/dependabot.yml` proposes the updates of crates, of the toolchain (`rust-toolchain.toml`), of the Python
 test tools and of the actions, once this branch is the default branch of the repository: GitHub reads that file
@@ -70,7 +74,7 @@ following; compare each with upstream at each release:
   `scripts/fprime.sh` installs without hashes.
 
 `fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
-plugin depends on no other plugin) and `scripts/check-doc-code.py`: each Rust block of
+plugin depends on no other plugin) and `scripts/check-docs.py`: each Rust block of
 [docs/plugins.md](docs/plugins.md) is an excerpt of a `.rs` file of the tree, with `// ...` where lines are
 left out. Change the example and the guide together.
 

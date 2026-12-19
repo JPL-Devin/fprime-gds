@@ -168,7 +168,10 @@ impl<P: Unpin> tokio::io::AsyncWrite for Counted<P> {
 fn host_name(host: &str) -> Option<&str> {
     let authority: axum::http::uri::Authority = host.parse().ok()?;
     let name = authority.host();
-    if host.contains('@') || (name.len() != host.len() && authority.port_u16().is_none()) {
+    // Nothing but the name and the port: no user part, and no text between the name and the port.
+    let rest = &host[name.len()..];
+    let whole = rest.is_empty() || authority.port().is_some_and(|port| rest.strip_prefix(':') == Some(port.as_str()));
+    if host.contains('@') || !whole {
         return None;
     }
     Some(host[..name.len()].trim_start_matches('[').trim_end_matches(']'))
@@ -211,16 +214,44 @@ fn refusal(request: &Request, config: &fgds_core::Config) -> Option<String> {
 
 /// A request body that stops arriving for `limit` ends as an error of the request, for every route.
 async fn body_in_time(State(limit): State<Duration>, request: Request, next: Next) -> Response {
-    use futures_util::StreamExt;
-    let in_time = |body: axum::body::Body| {
-        let parts = futures_util::stream::unfold(body.into_data_stream(), move |mut body| async move {
-            let part = tokio::time::timeout(limit, body.next()).await;
-            let part = part.unwrap_or_else(|_| Some(Err(axum::Error::new("the body of the request stopped arriving"))));
-            Some((part?, body))
-        });
-        axum::body::Body::from_stream(parts)
-    };
-    next.run(request.map(in_time)).await
+    next.run(request.map(|body| axum::body::Body::new(InTime { body, limit, late: None }))).await
+}
+
+/// A body whose every part arrives within `limit`. It is the body it wraps in all else: a route still
+/// reads the size the request announces (`size_hint`) before it reads the content.
+struct InTime {
+    body: axum::body::Body,
+    limit: Duration,
+    /// Ends when the part being waited for is late; `None` while no part is waited for.
+    late: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl hyper::body::Body for InTime {
+    type Data = axum::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<std::result::Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        use std::{future::Future, task::Poll};
+        let this = &mut *self;
+        if let Poll::Ready(part) = std::pin::Pin::new(&mut this.body).poll_frame(cx) {
+            this.late = None;
+            return Poll::Ready(part);
+        }
+        let limit = this.limit;
+        let late = this.late.get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        late.as_mut().poll(cx).map(|()| Some(Err(axum::Error::new("the body of the request stopped arriving"))))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
+    }
 }
 
 async fn this_server(State(core): State<Arc<Core>>, request: Request, next: Next) -> Response {

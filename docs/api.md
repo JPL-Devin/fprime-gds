@@ -113,10 +113,11 @@ none:
 Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
 `after_seq=<the last seq received>`: nothing is lost and nothing comes twice. A request from a browser must
 come from the page of the same server. At most 128 streams are open at once: one more answers 503
-`too_many_streams`, so that streams never take the connections of the other requests.
+`too_many_streams`, so that streams never take the connections of the other requests. Each refusal is counted
+(`streams_refused`) and is a warning of the status; a page whose stream is refused says so.
 
-A request whose header, or a further part of whose body, takes more than 30 s to arrive is ended with an
-error.
+A request of which a further part of the body takes more than 30 s to arrive is ended with 400 `bad_request`;
+a header that does not arrive in that time closes the connection.
 
 ## Routes of the stock plugins
 
@@ -161,6 +162,7 @@ A request that fails answers with its HTTP status and
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |
 | 503 | `link_down` | Nothing is connected |
+| 503 | `too_many_streams` | `GET /stream` while 128 streams are open |
 | 500 | `internal` | A fault of the GDS; the handler that failed is reported as a problem |
 
 `message` is a sentence for a person. Programs read `code`.

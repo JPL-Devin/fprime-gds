@@ -466,7 +466,8 @@ async fn a_request_for_a_host_that_is_not_this_server_is_refused() {
         assert_eq!(server.get_as(path, "192.0.2.7").await, 403, "{path}");
     }
     // What is not `name` or `name:port` is no name of this server, whatever it begins with.
-    for host in [format!("127.0.0.1:{port}@evil.example"), "localhost:".into(), "localhost:80x".into()] {
+    let between = format!("[::1]x:{port}");
+    for host in [format!("127.0.0.1:{port}@evil.example"), "localhost:".into(), "localhost:80x".into(), between] {
         assert_eq!(server.get_as("/api/v1/status", &host).await, 403, "{host}");
     }
     for host in [format!("localhost:{port}"), "LOCALHOST".into(), format!("127.0.0.1:{port}"), format!("[::1]:{port}")]
@@ -510,6 +511,9 @@ async fn a_request_sent_by_a_page_of_another_site_is_refused() {
     assert_eq!(server.post_from("/api/v1/test/panic", Some(&own), json!("x")).await, 200);
     // The page of this server, and a client that is no browser.
     assert_eq!(server.post_from("/api/v1/link", Some(&own), json!({"enabled": true})).await, 200);
+    // Behind a proxy that adds TLS the page is `https` and this server is not.
+    let behind_tls = format!("https://{}", server.address);
+    assert_eq!(server.post_from("/api/v1/link", Some(&behind_tls), json!({"enabled": true})).await, 200);
     assert_eq!(server.post_from("/api/v1/link", None, off).await, 200);
     assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "disabled");
 }

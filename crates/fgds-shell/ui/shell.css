@@ -70,8 +70,8 @@ body {
 .badge.bad { background: var(--bad); }
 #data-flow { width: 14px; height: 14px; border-radius: 50%; background: var(--bad); border: 2px solid var(--navbar-text); }
 #data-flow[data-flow="on"] { background: var(--good); }
-#stored-run, #notice { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
-#stored-run[hidden], #notice[hidden] { display: none; }
+#stored-run, #notice, #streams-refused { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
+#stored-run[hidden], #notice[hidden], #streams-refused[hidden] { display: none; }
 #counters { display: flex; flex-direction: column; justify-content: center; padding: 2px 8px; white-space: nowrap; }
 #counters span { font-size: 11px; line-height: 1.25; padding: 0 8px; }
 #counters span.raised { color: var(--on-colour); background: var(--fatal-bkg); }

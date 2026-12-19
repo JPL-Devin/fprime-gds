@@ -82,7 +82,9 @@ fast() {
     cargo about --version >/dev/null 2>&1 || { echo "cargo about is not installed: see Checks in CONTRIBUTING.md"; exit 1; }
     cargo about generate --locked about.hbs -o "$out/THIRD_PARTY_RUST.txt"
     cmp -s THIRD_PARTY_RUST.txt "$out/THIRD_PARTY_RUST.txt" \
-        || { echo "THIRD_PARTY_RUST.txt is not the licences of Cargo.lock: copy $out/THIRD_PARTY_RUST.txt there"; exit 1; }
+        || { echo "THIRD_PARTY_RUST.txt is not the licences of the crates of Cargo.lock: a crate was added or removed, or"
+             echo "its licence changed. Read the difference, then: cp $out/THIRD_PARTY_RUST.txt THIRD_PARTY_RUST.txt"
+             diff THIRD_PARTY_RUST.txt "$out/THIRD_PARTY_RUST.txt" | head -40; exit 1; }
     echo "  ok: THIRD_PARTY_RUST.txt is the licence texts of the crates of Cargo.lock"
     cargo test --locked --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
         | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}' \
@@ -94,7 +96,7 @@ fast() {
     FGDS=$fgds PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
-    python3 scripts/check-doc-code.py
+    python3 scripts/check-docs.py
     echo "  ok: the Rust of docs/plugins.md is excerpts of code that compiles; the files docs/requirements.md names exist"
 }
 

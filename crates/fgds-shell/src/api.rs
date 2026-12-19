@@ -177,6 +177,8 @@ async fn stream(
     let upgrade = upgrade.map_err(|_| ApiError::bad_request("the stream is a WebSocket"))?;
     let open = streams.open.try_acquire_owned().map_err(|_| {
         let message = "too many record streams are open: close a page or a client that follows records";
+        core.status.count("streams_refused", 1);
+        core.status.warn(message);
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too_many_streams", message)
     })?;
     Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, streams.send, open)))
