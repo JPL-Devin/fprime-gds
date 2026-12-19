@@ -15,7 +15,7 @@ const DEFAULT_CONFIG: &str = "fgds.toml";
 /// Core options that take a value: (name, help). Each is also a key of the
 /// configuration file. With `config` and `read-only` they are `fgds_core::CORE_OPTIONS`,
 /// global arguments accepted before or after any subcommand.
-const OPTIONS: [(&str, &str); 7] = [
+const OPTIONS: [(&str, &str); 8] = [
     ("dictionary", "Path of the F Prime JSON dictionary"),
     ("comm", "Communication adapter"),
     ("framing", "Framing profile"),
@@ -23,6 +23,7 @@ const OPTIONS: [(&str, &str); 7] = [
     ("database", "Database file of the storage [default: one per log directory]"),
     ("logs", "Directory that receives one log directory per run"),
     ("bind", "Address of the HTTP server"),
+    ("allow-host", "Names the server is reached by besides localhost and its address, separated by commas"),
 ];
 
 /// The argument of option `name` of `plugin`: `--<plugin>-<name>`.
@@ -118,7 +119,7 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
         _ => {
             let subcommand = registry.subcommands.iter().find(|s| s.command().get_name() == name);
             let dictionary = || Ok(Arc::new(load_dictionary(&config)?));
-            let client = || Ok(ApiClient { base_url: format!("http://{}/api/v1", config.bind) });
+            let client = || Ok(ApiClient { base_url: format!("http://{}{}", config.bind, fgds_core::API_PATH) });
             let storage = || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
                 runtime.block_on(fgds_core::open_read_only(&registry, &config))
@@ -275,6 +276,9 @@ fn config(matches: &ArgMatches, registry: &Registry) -> Result<Config> {
             *target = value;
         }
     }
+    if let Some(names) = given("allow-host") {
+        config.allowed_hosts = names.split(',').map(|name| name.trim().to_string()).collect();
+    }
     for manifest in &registry.manifests {
         for spec in &manifest.options {
             if let Some(value) = given(&option_name(manifest.name, spec.name)) {
@@ -346,7 +350,13 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let listener = fgds_shell::bind(&config.bind).await?;
         let core = Arc::new(Core::start(registry, config, dictionary).await?);
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
-        fgds_core::err!("listening on http://{}{what}", listener.local_addr().map_err(Error::Io)?);
+        let address = listener.local_addr().map_err(Error::Io)?;
+        fgds_core::err!("listening on http://{address}{what}");
+        if let Some(warning) =
+            fgds_core::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
+        {
+            fgds_core::err!("warning: {warning}");
+        }
         let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
         let app_arguments = core.start_link()?;
         // The link listens: the application finds it at its first attempt.

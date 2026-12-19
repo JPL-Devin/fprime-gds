@@ -65,6 +65,13 @@ pub fn check_directory(option: &str, text: &str) -> Result<()> {
     }
 }
 
+/// The warning for a listener that other machines reach: there is no sign-in, so the operator is told
+/// where the choice is made. `None` for a loopback address.
+pub fn exposure_warning(option: &str, address: std::net::SocketAddr, risk: &str) -> Option<String> {
+    (!address.ip().is_loopback())
+        .then(|| format!("{option} {address} is not a loopback address and there is no sign-in: {risk}"))
+}
+
 /// A number of seconds as a duration; one that is negative, not finite or too large for one is refused.
 pub fn seconds(option: &str, seconds: f64) -> Result<std::time::Duration> {
     std::time::Duration::try_from_secs_f64(seconds)

@@ -79,6 +79,12 @@ impl Server {
         let listener = std::net::TcpListener::bind(&address).map_err(|e| io(&address, e))?;
         listener.set_nonblocking(true).map_err(|e| io(&address, e))?;
         let listener = TcpListener::from_std(listener).map_err(|e| io(&address, e))?;
+        let risk = "whoever connects first is taken for the spacecraft";
+        if let Some(warning) =
+            listener.local_addr().ok().and_then(|at| fgds_core::exposure_warning("address", at, risk))
+        {
+            tracing::warn!("{warning}");
+        }
         Ok(Server { address, listener: Arc::new(listener), refusing: None })
     }
 }

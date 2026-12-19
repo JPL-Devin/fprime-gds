@@ -9,7 +9,7 @@ use tokio_tungstenite::tungstenite::Message;
 pub use reqwest::StatusCode;
 
 /// The API version this client speaks.
-pub const API_VERSION: u64 = 1;
+pub const API_VERSION: u64 = fgds_core::API_VERSION as u64;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {

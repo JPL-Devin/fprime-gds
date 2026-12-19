@@ -36,7 +36,8 @@ pub fn routes(core: Arc<Core>) -> Router {
 async fn version(State(core): Shared) -> Json<Value> {
     let plugins = core.registry.manifests.iter();
     Json(json!({
-        "api": crate::API_VERSION,
+        "api": fgds_core::API_VERSION,
+        "revision": fgds_core::API_REVISION,
         "gds": fgds_core::VERSION,
         "dictionary": core.dictionary.version(),
         "plugins": plugins.map(|m| json!({"name": m.name, "version": m.version})).collect::<Vec<_>>(),
@@ -90,12 +91,18 @@ async fn latest(State(core): Shared, Params(params): Pairs) -> Answer {
 }
 
 /// The query of a request. Parameters: `kind` and `id` (repeatable or comma-separated),
-/// `run`, `after_seq`, `before_seq`, `from` and `to` (ground time, microseconds since
-/// 1970), `text`, `limit`, and `filter=<field>:<op>:<value>` (repeatable) on declared
+/// `run`, `after_seq`, `before_seq`, `from` and `to` (ground time, as the `ground_time` of a
+/// record or in microseconds since 1970), `text`, `limit`, and `filter=<field>:<op>:<value>` (repeatable) on declared
 /// fields. Anything else, or a value that does not parse, is a 400.
 fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
     fn number<T: std::str::FromStr>(key: &str, value: &str) -> Result<T, ApiError> {
         value.parse().map_err(|_| ApiError::bad_request(format!("{key}={value} is not a valid number")))
+    }
+    fn ground_time(key: &str, value: &str) -> Result<Timestamp, ApiError> {
+        let time = value.parse().ok().map(Timestamp).or_else(|| Timestamp::from_iso(value));
+        let message =
+            || format!("{key}={value} is neither a time like 2026-01-31T12:00:00Z nor microseconds since 1970");
+        time.ok_or_else(|| ApiError::bad_request(message()))
     }
     let mut q = Query::default();
     let mut time = TimeRange::default();
@@ -112,8 +119,8 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
             "run" => q.run = Some(number(key, value)?),
             "after_seq" => q.after_seq = Some(number(key, value)?),
             "before_seq" => q.before_seq = Some(number(key, value)?),
-            "from" => time.from = Some(Timestamp(number(key, value)?)),
-            "to" => time.to = Some(Timestamp(number(key, value)?)),
+            "from" => time.from = Some(ground_time(key, value)?),
+            "to" => time.to = Some(ground_time(key, value)?),
             "text" => q.text = Some(value.clone()),
             "limit" => q.limit = number(key, value)?,
             "filter" => {
@@ -141,19 +148,8 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
 async fn stream(
     State(core): Shared,
     Params(params): Pairs,
-    headers: axum::http::HeaderMap,
     upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
-    // A page of another site must not read the stream through the operator's browser:
-    // a browser always sends `Origin`, and it must be this server.
-    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    if let Some(origin) = text("origin") {
-        let host = origin.split_once("://").map_or(origin, |(_, host)| host);
-        if Some(host) != text("host") {
-            let message = format!("origin {origin} is not this server");
-            return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", message));
-        }
-    }
     let q = query(&params)?;
     if let Some((key, _)) = params.iter().find(|(key, _)| key != "kind" && key != "after_seq") {
         return Err(ApiError::bad_request(format!("the stream does not take \"{key}\"")));

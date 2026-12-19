@@ -445,3 +445,14 @@ fn a_number_of_seconds_too_large_to_wait_is_refused() {
         assert!(refused.contains("timeout"), "{refused}");
     }
 }
+
+#[test]
+fn a_listener_other_machines_reach_has_a_warning() {
+    let warning = |address: &str| exposure_warning("--bind", address.parse().unwrap(), "anyone can command");
+    assert_eq!(warning("127.0.0.1:5000"), None);
+    assert_eq!(warning("[::1]:5000"), None);
+    for exposed in ["0.0.0.0:5000", "192.0.2.7:5000", "[::]:5000"] {
+        let text = warning(exposed).unwrap();
+        assert!(text.contains(exposed) && text.contains("no sign-in") && text.contains("anyone can command"), "{text}");
+    }
+}

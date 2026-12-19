@@ -7,8 +7,19 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The options of the core: global arguments of the command line, `--<name>`.
-pub const CORE_OPTIONS: &[&str] =
-    &["config", "dictionary", "comm", "framing", "storage", "database", "logs", "read-only", "bind", "no-page"];
+pub const CORE_OPTIONS: &[&str] = &[
+    "config",
+    "dictionary",
+    "comm",
+    "framing",
+    "storage",
+    "database",
+    "logs",
+    "read-only",
+    "bind",
+    "allow-host",
+    "no-page",
+];
 
 /// The first path segment of every route the core serves under `/api/v1`: no plugin may take one as its prefix.
 pub const CORE_ROUTES: &[&str] =

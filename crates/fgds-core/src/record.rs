@@ -29,6 +29,12 @@ impl Timestamp {
         Timestamp((now.unix_timestamp_nanos() / 1000) as i64)
     }
 
+    /// What `to_iso` writes, or any other RFC 3339 time.
+    pub fn from_iso(text: &str) -> Option<Self> {
+        let time = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()?;
+        i64::try_from(time.unix_timestamp_nanos() / 1000).ok().map(Timestamp)
+    }
+
     /// ISO 8601 UTC with microseconds (API-4).
     pub fn to_iso(self) -> String {
         const FORMAT: &str = "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z";
