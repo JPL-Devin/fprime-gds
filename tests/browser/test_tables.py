@@ -100,9 +100,9 @@ def test_only_a_page_of_many_events_is_in_the_document_and_every_action_answers_
         assert page.locator("#events-table tbody tr").count() <= 200  # what keeps an action quick: a page of rows
     position = lambda: page.locator("#events-position").text_content()
     times = lambda: [r["time"] for r in rows(page, "#events-table")]
-    assert position() == f"{total - 199}–{total} of {total}", position()
-    assert page.locator("#events-table tbody tr").count() == 200
-    assert page.get_attribute("#events-follow", "aria-pressed") == "true"
+    expect(page.locator("#events-position")).to_have_text(f"{total - 199}–{total} of {total}")
+    expect(page.locator("#events-table tbody tr")).to_have_count(200)
+    expect(page.locator("#events-follow")).to_have_attribute("aria-pressed", "true")
     shown(lambda: page.click("#events-first"), f"1–200 of {total}")
     shown(lambda: page.click("#events-next"), f"201–400 of {total}")
     shown(lambda: page.click("#events-previous"), f"1–200 of {total}")
@@ -162,14 +162,15 @@ def test_the_other_tables_are_the_same_table(page, gds):
     """Dictionaries, Logs, Commanding history, Uplink and Downlink: filter, sort, pages, columns, export."""
     show(page, "dictionary")
     page.fill("#dictionary-filter", "CMD_NO_OP")
+    expect(page.locator("#dictionary-table tbody tr")).to_have_count(2)
     listed = [r["name"] for r in rows(page, "#dictionary-table")]
     assert listed == [NO_OP, "CdhCore.cmdDisp.CMD_NO_OP_STRING"], listed
     page.click("#dictionary-table th[data-col=name]")
     page.click("#dictionary-table th[data-col=name]")
-    assert [r["name"] for r in rows(page, "#dictionary-table")] == listed[::-1]
     # A column title takes the focus and sorts with Enter; the order is said to assistive technology.
     name = page.locator("#dictionary-table th[data-col=name]")
     expect(name).to_have_attribute("aria-sort", "descending")
+    assert [r["name"] for r in rows(page, "#dictionary-table")] == listed[::-1]
     name.focus()
     page.keyboard.press("Enter")
     expect(name).to_have_attribute("aria-sort", "none")
@@ -219,7 +220,7 @@ def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for
         && row.querySelector('[data-col=records]').textContent === '1')""")
     received = {r["kind"]: r["records"] for r in rows(page, "#advanced-kinds")}
     assert (received["gds.decode_error"], received["gds.unknown_packet"], received["raw.discarded"]) == ("1", "1", "1"), received
-    assert page.locator("#advanced-link [data-field=storage]").text_content() == "ok"
+    expect(page.locator("#advanced-link [data-field=storage]")).to_have_text("ok")
     page.click("#problems-clear")
     expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
     page.reload()
@@ -239,8 +240,9 @@ def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     assert page.locator("#run-select option").all_text_contents()[0].strip() == "Run 2 (live)"
     assert not page.locator("#stored-run").is_visible()
     page.select_option("#run-select", "1")
+    # The page of that run, not the one being left.
+    page.wait_for_url(f"{gds.url}/?run=1#Advanced")
     page.wait_for_selector("body[data-ready=true]")
-    assert page.url == f"{gds.url}/?run=1#Advanced", page.url
     expect(page.locator("#stored-run")).to_be_visible()
     expect(page.locator("#advanced-problems tbody tr")).to_have_count(3)
     assert page.is_disabled("#link-disable")
@@ -250,7 +252,7 @@ def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     show(page, "commands")
     assert page.is_disabled("#command-send")
     show(page, "events")
-    assert page.locator("#events-table tbody tr").count() == 3  # nothing of the live run
+    expect(page.locator("#events-table tbody tr")).to_have_count(3)  # nothing of the live run
     # The tabs that work on the live GDS only say so instead of showing it.
     for tab in ("uplink", "downlink", "charts", "logs", "sequences"):
         show(page, tab)
@@ -259,8 +261,9 @@ def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     show(page, "events")
     page.screenshot(path=f"{gds.out}/stored-run.png")
     page.select_option("#run-select", "2")
+    page.wait_for_url(f"{gds.url}/#Events")
     page.wait_for_selector("body[data-ready=true]")
-    assert page.url == f"{gds.url}/#Events" and not page.locator("#stored-run").is_visible()
+    assert not page.locator("#stored-run").is_visible()
     show(page, "commands")
     assert page.is_enabled("#command-send")
     late = page.context.new_page()

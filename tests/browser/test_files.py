@@ -10,7 +10,7 @@ from playwright.sync_api import expect
 from conftest import DOWN_SOURCE, with_ref
 from lib.gds import EVENT
 from lib.process import wait_for
-from pages import nothing_injected, show
+from pages import SORTED, nothing_injected, show
 
 CONTENT = bytes(range(256)) * 9 + b"the end"
 # A time as the Python GDS page writes it: "Sat, 21 Nov 2026 22:53:23 GMT".
@@ -63,7 +63,8 @@ def on_ref(gds, name):
 
 
 def destinations(uplink):
-    return [row.locator("td").nth(3).text_content() for row in uplink.locator("tr:has(td)").all()]
+    """The Destination cells of the table, in its order: what a check waits for after a filter or a sort."""
+    return uplink.locator("tr:has(td) td:nth-child(4)")
 
 
 def test_a_chosen_file_waits_until_begin_uplink_and_its_packets_can_be_selected(page, gds, uplink):
@@ -141,18 +142,19 @@ def test_the_destination_is_the_folder_joined_to_the_name_and_the_table_filters_
             for r in gds.records(EVENT)))
     uplink.locator("#directory").fill("")
     # Newest first, as the Python page (its list is the uplinked files reversed).
-    order = [row.locator("td").nth(3).text_content() for row in uplink.locator("tr:has(td)").all()]
-    assert order == ["up7.bin", "./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin", "./up2.bin", "up.bin"], order
+    order = ["up7.bin", "./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin", "./up2.bin", "up.bin"]
+    expect(destinations(uplink)).to_have_text(order)
     uplink.locator("#uplink-filter").fill("DIR/")
-    assert destinations(uplink) == ["./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin"], destinations(uplink)
+    expect(destinations(uplink)).to_have_text(["./dir/up6.bin", "dir//up5.bin", "dir/up4.bin", "dir/up3.bin"])
     uplink.locator("#uplink-filter").fill("")
     uplink.locator("th", has_text="Destination").click()
     ascending = page.evaluate("(texts) => texts.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))", order)
-    assert ascending != order and destinations(uplink) == ascending, destinations(uplink)
+    assert ascending != order, ascending
+    expect(destinations(uplink)).to_have_text(ascending)
     uplink.locator("th", has_text="Destination").click()
-    assert destinations(uplink) == ascending[::-1], destinations(uplink)
+    expect(destinations(uplink)).to_have_text(ascending[::-1])
     uplink.locator("th", has_text="Destination").click()
-    assert destinations(uplink) == order, destinations(uplink)
+    expect(destinations(uplink)).to_have_text(order)
 
 
 def test_a_name_with_a_space_or_outside_ascii_is_sent_as_given(page, gds, uplink):
@@ -235,9 +237,8 @@ def test_the_files_of_the_queue_begin_one_after_the_other(page, gds, uplink):
     for name in queued:
         wait_for(f"Ref received {name}", lambda: open(f"{gds.ref_dir}/{name}", "rb").read() == CONTENT)
     uplink.locator("th", has_text="Start Time").click()
-    # Rows of the same second keep the order of the list, newest first (a neighbour may share it).
-    starts = [parsedate_to_datetime(row.locator("td").nth(0).text_content()) for row in uplink.locator("tr:has(td)").all()]
-    assert starts == sorted(starts) and "up.bin" in destinations(uplink)[:2] and set(queued) <= set(destinations(uplink)[-4:]), destinations(uplink)
+    # In the order they began, also those that began within one second, which the text shown cannot tell apart.
+    expect(destinations(uplink)).to_have_text(["up.bin", *queued])
     uplink.locator("th", has_text="Start Time").click()
     uplink.locator("th", has_text="Start Time").click()
 
@@ -269,13 +270,15 @@ def test_a_part_of_a_file_ends_as_finished_and_the_table_filters_and_sorts(page,
     part = downlink.locator("tr", has_text="part.bin").first.locator("td").all_text_contents()
     assert HTTP_DATE.match(part[0]) and HTTP_DATE.match(part[1]) and part[4] == "finished" and part[5] == "Download" and part[7] == "", part
     assert re.search(r"\(\d+%\)", part[6]) and "(100%)" not in part[6], part
-    sources = lambda: downlink.locator("#downlink-table tr:has(td) td:nth-child(3)").all_text_contents()
-    listed = sources()
+    sources = downlink.locator("#downlink-table tr:has(td) td:nth-child(3)")
+    listed = sources.all_text_contents()
+    kept = [text for text in downlink.locator("#downlink-table tr:has(td)").all_text_contents() if "part" in text]
     downlink.locator("#downlink-filter").fill("part")
-    assert sources() and all("part" in text for text in downlink.locator("#downlink-table tr:has(td)").all_text_contents()), sources()
+    expect(downlink.locator("#downlink-table tr:has(td)")).to_have_text([re.compile("part")] * len(kept))
+    assert kept and len(kept) < len(listed), listed
     downlink.locator("#downlink-filter").fill("")
     downlink.locator("#downlink-table th", has_text="Source").click()
-    assert sorted(sources()) == sorted(listed) and sources()[0] == min(listed), sources()
+    expect(sources).to_have_text(page.evaluate(SORTED, listed))
     for _ in range(2):
         downlink.locator("#downlink-table th", has_text="Source").click()
-    assert sources() == listed, sources()
+    expect(sources).to_have_text(listed)

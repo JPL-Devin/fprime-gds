@@ -1,8 +1,9 @@
 """The Events tab against Ref: what arrives, the filters, pause, and the columns."""
+import re
+
 from playwright.sync_api import expect
 
 from lib.gds import EVENT
-from lib.process import wait_for
 from pages import NO_OP, NO_OP_STRING, choose, events_named, rows, run, show, sort_and_hide_columns
 
 
@@ -36,11 +37,14 @@ def test_pause_holds_the_table_resume_shows_what_arrived_and_the_filter_narrows_
     page.wait_for_function(f"() => document.querySelectorAll('#events-table tbody tr').length === {len(api)}")
     page.click("#events-follow")
     gds.send(NO_OP)
-    wait_for("the events", lambda: len(gds.records(EVENT)) >= len(api) + 2)
+    # The page has them and says so on the button; the table held shows none of them.
+    expect(page.locator("#events-follow")).to_have_text(re.compile(r"Follow latest \(([2-9]|\d\d+) new\)"))
     assert page.locator("#events-table tbody tr").count() == len(api)
     page.click("#events-follow")
     page.wait_for_function(f"() => document.querySelectorAll('#events-table tbody tr').length >= {len(api) + 2}")
     page.fill("#events-filter", "NoOpStringReceived")
+    page.wait_for_function("""() => [...document.querySelectorAll('#events-table td[data-col=name]')]
+        .every((cell) => cell.textContent.endsWith('NoOpStringReceived'))""")
     assert {r["name"].split(".")[-1] for r in rows(page, "#events-table")} == {"NoOpStringReceived"}
     page.fill("#events-filter", "")
 
@@ -53,11 +57,13 @@ def test_a_severity_box_and_the_component_list_keep_their_events(page, gds):
     severities = lambda: {r["severity"] for r in rows(page, "#events-table")}
     assert {"COMMAND", "ACTIVITY_HI"} <= severities()
     page.uncheck("input[data-severity=COMMAND]")
+    expect(page.locator("#events-table tr.sev-COMMAND")).to_have_count(0)
     assert "COMMAND" not in severities() and "ACTIVITY_HI" in severities()
-    assert page.locator("#events-table tr.sev-COMMAND").count() == 0
     expect(page.locator("#events-count")).to_contain_text("filtered from")
     page.check("input[data-severity=COMMAND]")
     page.select_option("#events-component", "CdhCore.cmdDisp")
+    page.wait_for_function("""() => [...document.querySelectorAll('#events-table td[data-col=name]')]
+        .every((cell) => cell.textContent.startsWith('CdhCore.cmdDisp.'))""")
     names = [r["name"] for r in rows(page, "#events-table")]
     assert names and all(name.startswith("CdhCore.cmdDisp.") for name in names), names
     page.select_option("#events-component", "")

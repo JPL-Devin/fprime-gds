@@ -33,7 +33,8 @@ def test_the_data_flow_indicator_and_the_address_of_each_tab(page, gds):
     with page.context.expect_page() as opened:
         page.click("#new-window")
     # As the Python GDS page, the address names the tab as its button does, and such an address opens that tab.
-    assert opened.value.url == page.url == f"{gds.url}/#Channels", opened.value.url
+    opened.value.wait_for_url(f"{gds.url}/#Channels")  # a window just opened has no address yet
+    assert page.url == f"{gds.url}/#Channels", page.url
     opened.value.wait_for_selector("#tabs button[data-tab=channels][aria-selected=true]")
     names = {}
     for button in opened.value.locator("#tabs button[data-tab]").all():
@@ -70,7 +71,7 @@ def test_the_counters_of_the_top_bar_and_clear_all(page, gds, problems):
     assert raised.evaluate("(e) => e.getClientRects().length") == 1
     show(page, "events")
     page.click("#events-clear")
-    assert page.locator("#events-table tbody tr").count() == 0
+    expect(page.locator("#events-table tbody tr")).to_have_count(0)
     gds.send(NO_OP)
     page.wait_for_function("() => document.querySelectorAll('#events-table tbody tr').length >= 2")
     assert len(gds.records(EVENT)) >= len(severities) + 2

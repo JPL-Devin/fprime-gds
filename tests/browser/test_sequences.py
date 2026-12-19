@@ -61,7 +61,7 @@ def test_errors_are_listed_and_marked_as_the_text_is_written_and_nothing_is_buil
     assert where() == [("2:1", "CdhCore.cmdDisp.CMD_TEST_CMD_1 takes 3 arguments, 0 given"),
                        ("3:3", "CdhCore.cmdDisp.CMD_NO_OP takes 0 arguments, 2 given")], where()
     expect(tab.locator(".CodeMirror-lint-marker-error")).to_have_count(2)
-    assert tab.locator(".CodeMirror-lint-mark-error").count() >= 2
+    expect(tab.locator(".CodeMirror-lint-mark-error").nth(1)).to_be_attached()
     tab.locator("#sequence-problems td.where").nth(1).click()
     assert page.evaluate('() => { const c = document.querySelector("#sequence-editor .CodeMirror").CodeMirror.getCursor(); '
                          'return [c.line, c.ch]; }') == [2, 2]

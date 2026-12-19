@@ -127,25 +127,30 @@ SORTED = "(texts) => texts.slice().sort((a, b) => a.localeCompare(b, undefined, 
 def sort_and_hide_columns(page, tab, table, keys, live):
     """As the tables of the Python GDS page: a click on a header sorts by the text of that column, ascending,
     then descending, then as received; each column has a box that hides it. `live`: rows keep arriving."""
+    def click(key, order):
+        # The header says the order in the drawing that puts the rows in it: the rows are read after that.
+        page.click(f"#{table} th[data-col={key}]")
+        expect(page.locator(f"#{table} th[data-col={key}]")).to_have_attribute("aria-sort", order)
+
     for key in keys:
         received = column(page, table, key)
-        page.click(f"#{table} th[data-col={key}]")
+        click(key, "ascending")
         up = column(page, table, key)
         # With rows arriving, the texts read after the click are compared with themselves in order.
         assert up == page.evaluate(SORTED, up if live else received), f"{tab} {key}: not ascending"
-        page.click(f"#{table} th[data-col={key}]")
+        click(key, "descending")
         down = column(page, table, key)
         if live:
             up = page.evaluate(SORTED, down)
         assert down == up[::-1], f"{tab} {key}: not descending"
         assert live or sorted(column(page, table, key)) == sorted(up)
-        page.click(f"#{table} th[data-col={key}]")
+        click(key, "none")
         if not live:
             assert column(page, table, key) == received, f"{tab} {key}: the order received is not back"
         page.click(f"#{tab}-columns summary")
         page.uncheck(f"#{tab}-{key}")
-        assert page.locator(f"#{table} th[data-col={key}]").count() == 0
-        assert page.locator(f"#{table} tbody td[data-col={key}]").count() == 0
+        expect(page.locator(f"#{table} th[data-col={key}]")).to_have_count(0)
+        expect(page.locator(f"#{table} tbody td[data-col={key}]")).to_have_count(0)
         page.check(f"#{tab}-{key}")
         page.click(f"#{tab}-columns summary")
-        assert page.locator(f"#{table} th[data-col={key}]").is_visible()
+        expect(page.locator(f"#{table} th[data-col={key}]")).to_be_visible()

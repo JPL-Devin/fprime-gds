@@ -163,14 +163,14 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
     drag(0, "Alt", (0.3, 0.3), (0.6, 0.7))
     chosen, _ = settled("the chart zoomed into the selection", lambda: view(0)["zoomed"] == "true")
     assert 0.25 * 60000 < chosen["width"] < 0.45 * 60000 and 0.3 * first["height"] < chosen["height"] < 0.65 * first["height"], (first, chosen)
-    assert charts.locator(".chart-selection").count() == 0, "the selection rectangle stayed"
+    expect(charts.locator(".chart-selection"), "the selection rectangle stayed").to_have_count(0)
     charts.locator(".chart-reset").first.click()
     settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false")
 
     lock = charts.locator("#chart-lock")
     assert lock.get_attribute("aria-pressed") == "false"
     lock.click()
-    assert lock.get_attribute("aria-pressed") == "true"
+    expect(lock).to_have_attribute("aria-pressed", "true")
     wheel(1, 0.5, 0.5, 4)
     one, two = settled("both charts on the time range zoomed in the second", lambda: near(view(1)["width"], 60000 * 0.9 ** 4) and near(view(0)["width"], 60000 * 0.9 ** 4))
     assert abs(one["from"] - two["from"]) < 500 and abs(one["to"] - two["to"]) < 500, (one, two)
@@ -187,7 +187,7 @@ def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
     charts.locator(".chart-reset").nth(1).click()
     settled("the first view of both charts after Reset Zoom with Lock Scale", lambda: view(0)["zoomed"] == "false" and view(1)["zoomed"] == "false")
     lock.click()
-    assert lock.get_attribute("aria-pressed") == "false"
+    expect(lock).to_have_attribute("aria-pressed", "false")
     wheel(1, 0.5, 0.5, 1)
     one, two = settled("the second chart alone zoomed after Lock Scale is off", lambda: view(1)["zoomed"] == "true")
     assert one["zoomed"] == "false" and near(one["width"], 60000), one
@@ -241,7 +241,7 @@ def test_load_gives_a_chart_per_known_channel_of_the_file_and_names_the_others(p
     _, array = array_channel(gds)
     charts.locator(".chart-remove").first.click()
     expect(canvas).to_have_count(1)
-    assert charts.locator(".chart-channel").first.input_value() == f"{array}.1"
+    expect(charts.locator(".chart-channel").first).to_have_value(f"{array}.1")
     channels = gds.client.dictionary()["telemetryChannels"]
     enumerations = {t["qualifiedName"] for t in gds.client.dictionary()["typeDefinitions"] if t["kind"] == "enum"}
     number = next(c["name"] for c in channels if c["type"]["kind"] in ("integer", "float") and c["name"] != COUNTER)
@@ -259,7 +259,7 @@ def test_load_gives_a_chart_per_known_channel_of_the_file_and_names_the_others(p
     counted = [float(r["body"]["value"]) for r in gds.records(CHANNEL) if r["body"]["name"] == COUNTER]
     assert float(canvas.nth(2).get_attribute("data-first")) in counted, "the loaded chart of the counter plots another channel"
     assert shown() == [f"{array}.1", *listed[:2]], f"selection lists after Load: {shown()}"
-    assert charts.locator(".chart-title").all_text_contents() == shown(), "titles and selection lists differ after Load"
+    expect(charts.locator(".chart-title"), "titles and selection lists differ after Load").to_have_text(shown())
     assert page.evaluate('() => [...document.querySelectorAll("charts-tab canvas")].map((c) => Chart.getChart(c).data.datasets[0].label)') == shown()
     expect(charts.locator("#chart-unknown")).to_have_text("Not loaded, no such channel in the dictionary: Not.a.Channel")
     expect(charts.locator("#chart-uncharted")).to_have_text(

@@ -171,8 +171,9 @@ def test_markup_in_a_string_is_shown_as_text_and_a_history_row_loads_and_resends
     page.fill("[data-arg=arg1]", HTML)
     page.click("#command-send")
     expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP_STRING sent")
+    # The row comes with the record of the command, after the answer to the request.
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(f'{NO_OP_STRING}, "{HTML}"')
     history = rows(page, "#command-history")
-    assert history[0]["string"] == f'{NO_OP_STRING}, "{HTML}"', history[0]
     show(page, "events")
     page.wait_for_function("""() => [...document.querySelectorAll('#events-table td[data-col=name]')]
         .some((cell) => cell.textContent.endsWith('NoOpStringReceived'))""")
@@ -203,6 +204,7 @@ def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
     page.fill("#command-string", f"{refused}, 1, 2.5, 1")
     page.press("#command-string", "Tab")
     page.fill("[data-arg=arg2]", "1e39")
+    page.wait_for_function("() => document.querySelector('commands-tab').dataset.history === 'loaded'")
     sent = len(rows(page, "#command-history"))
     page.click("#command-send")
     wait_for("the refused command in the history", lambda: len(rows(page, "#command-history")) == sent + 1, 10)

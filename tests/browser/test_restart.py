@@ -33,7 +33,7 @@ def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run
     # Run 2 is the live one everywhere: the notice, the selector, the footer, the events, the command sent.
     expect(page.locator("#notice")).to_contain_text("run 1 is over", timeout=30000)
     page.wait_for_selector("body[data-ready=true]")
-    assert page.locator("#run-select option:checked").text_content().strip() == "Run 2 (live)"
+    expect(page.locator("#run-select option:checked")).to_have_text("Run 2 (live)")
     expect(page.locator("#status")).to_contain_text("Run 2")
     show(page, "commands")
     choose(page, NO_OP)
@@ -47,6 +47,8 @@ def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run
     expect(page.locator("#notice")).to_be_hidden()
     # The stored run lists the product it indexed.
     page.select_option("#run-select", "1")
+    # The page of the stored run, not the one being left.
+    expect(page.locator("#stored-run")).to_be_visible()
     page.wait_for_selector("body[data-ready=true]")
     expect(page.locator("#notice")).to_be_hidden()
     show(page, "data-products")

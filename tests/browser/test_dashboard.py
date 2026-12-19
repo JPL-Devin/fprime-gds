@@ -111,7 +111,7 @@ def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says
     expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
     tab.locator("#dashboard-close").click()
     expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
-    assert tab.locator("#dashboard-widgets").count() == 0
+    expect(tab.locator("#dashboard-widgets")).to_have_count(0)
     page.reload()
     page.wait_for_selector("body[data-ready=true]")
     show(page, "dashboard")
