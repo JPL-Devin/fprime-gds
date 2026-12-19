@@ -55,7 +55,8 @@ fgds-dictionary  →  fgds-core  →  fgds-shell, fgds-client  →  plugins/*  �
 ```
 
 A plugin uses `fgds-core`. `online`, `repl` and `files` also use `fgds-client`, for their subcommands that
-talk to a running GDS. No plugin uses `fgds-shell`, except in its tests.
+talk to a running GDS: `url_arg()` is their `--url`, `Client::for_cli` the client of the GDS it names or of the
+configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS. No plugin uses `fgds-shell`, except in its tests.
 
 | Crate | Content |
 |---|---|
@@ -227,7 +228,11 @@ not used anywhere.
 
 ## Dependencies
 
-The rule is MNT-5 of [requirements.md](requirements.md); `scripts/check.sh fast` enforces it. What the main
+Every dependency of every crate is a line of `[workspace.dependencies]` in `Cargo.toml`, and a crate names it
+with `workspace = true` (MNT-5 of [requirements.md](requirements.md)); `scripts/check-manifests.py`, run by
+`scripts/check.sh fast`, refuses any other. The packages of the plugins are named `fgds-<directory>`
+(`plugins/events` is `fgds-events`); the name of a plugin in its manifest, which `without("events")` and the
+configuration file use, has no prefix. What the main
 dependencies are for:
 
 | Need | Crate |
@@ -240,8 +245,8 @@ dependencies are for:
 | HTTP and WebSocket client of the command-line tools | `reqwest`, `tokio-tungstenite` |
 | Prompt and panes of `fgds repl` and `fgds tui` | `rustyline`, `ratatui` with `crossterm`, `unicode-width` |
 | Logging, errors | `tracing`, `thiserror` |
-| Checksums, hashes, time, base64, hexadecimal | `crc`, `sha2`, `time`, `base64`, `hex` |
-| Signals, terminal modes, file locks, serial ports | `nix`, `rustix` |
+| Checksums, hashes, time, base64 | `crc`, `sha2`, `time`, `base64` |
+| Signals, terminal modes, file locks, serial ports | `rustix` |
 | Opening the page in a browser (`--open`) | `open` |
 | Compressed data products | `miniz_oxide` |
 | Streams, in the client | `futures-util` |

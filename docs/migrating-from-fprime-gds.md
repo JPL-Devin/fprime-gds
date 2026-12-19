@@ -92,7 +92,8 @@ Dashboard, Advanced. What differs:
 - Event text is shown as text: HTML in a string is never interpreted.
 - A Data Products tab lists and decodes the products of a directory.
 - Advanced counts what was received of each record kind and lists the decode problems with their reason.
-- Channels marks a sample older than a minute as stale.
+- Channels marks a sample older than a minute as stale. `channels_display_last_received` of Advanced is the
+  checkbox `Show the last sample received` of Channels.
 - Logs has one log per record kind.
 - The Dashboard reads a JSON definition ([dashboard.md](dashboard.md)), not the XML and Vue templates of
   `fprime-gds`: a definition file holds no code.

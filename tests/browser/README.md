@@ -9,7 +9,7 @@ error or a console error.
 | `test_shell.py` | every tab loads; the header; the data-flow indicator; the address of each tab; the counters and Clear All; every request goes to the GDS itself |
 | `test_commanding.py` | typed inputs, numbers typed key by key (the packet sent), booleans, enums, strings, markup shown as text, the history, the Command String, the command search, parameter commands |
 | `test_events.py` | events of a command in the severity colour; the records of the API, none repeated or missing; pause, filter, severity boxes, component list, columns |
-| `test_channels.py` | values that follow the telemetry; `channels_display_last_received`; component list, an array opened into its members; Edit View; columns |
+| `test_channels.py` | values that follow the telemetry; `Show the last sample received`; component list, an array opened into its members; Edit View; columns |
 | `test_files.py` | Uplink: staged files, packet selection, destinations, names, a refused file, the queue; Downlink: a file and a part of a file, download |
 | `test_data_products.py` | a product `Ref` downlinks is listed, decoded, filtered and downloaded |
 | `test_charts.py` | the entries offered; a channel plotted as it arrives; zoom, pan, Lock Scale, pause, collapse; export; Load |

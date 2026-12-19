@@ -40,7 +40,8 @@ scripts/check.sh compare    # the comparison with the Python GDS
 ```
 
 [tests/README.md](tests/README.md) says what each level runs and needs, and what a test is given. In short:
-`fast` needs the Rust toolchain, Python 3 and `cargo-deny`; `ref` and
+`fast` needs the Rust toolchain, Python 3.12 or newer and `cargo-deny`, and fetches the Chromium of Playwright
+for the tests of the page that need no flight software; `ref` and
 `compare` build the `Ref` deployment of F Prime, which they fetch into `target/fprime` unless
 `FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
 leaves a file in the tree or a process running.
@@ -56,6 +57,11 @@ Every Cargo command of the checks uses `Cargo.lock` as committed (`--locked`); a
 change of `Cargo.toml` and `Cargo.lock` in one commit. `.github/dependabot.yml` proposes the updates of crates,
 of the Python test tools and of the actions. Nothing watches the vendored JavaScript: at each release, compare
 the versions of [THIRD_PARTY.md](THIRD_PARTY.md) with upstream.
+
+`fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
+plugin depends on no other plugin) and `scripts/check-doc-code.py`: each Rust block of
+[docs/plugins.md](docs/plugins.md) is an excerpt of a `.rs` file of the tree, with `// ...` where lines are
+left out. Change the example and the guide together.
 
 One test file alone, once `scripts/check.sh fast` has run (a test against `Ref` needs `scripts/check.sh ref`
 to have run):

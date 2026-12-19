@@ -14,6 +14,8 @@ they take and give, records and their kinds, and the third-party crates they are
 
 ## A project binary
 
+The project depends on `fgds` and composes its plugins in a function (`examples/custom-gds/src/lib.rs`):
+
 ```toml
 # Cargo.toml
 [dependencies]
@@ -21,17 +23,21 @@ fgds = { path = "../fprime-gds/crates/fgds" }
 ```
 
 ```rust
-// src/main.rs
-fn main() -> std::process::ExitCode {
+pub fn gds() -> fgds::GdsBuilder {
     fgds::Gds::builder()
-        .with_defaults()            // every stock plugin
-        .without("charts")          // omit one, by the name of its manifest
-        .with(my::NotesPlugin)      // add one
-        .run()
+        .with_defaults()
+        .without("channels")
+        // charts needs the channel records: the GDS refuses to start with one and not the other.
+        .without("charts")
+        .with(StationFramingPlugin)
+        .with(CameraPlugin)
+        .with(NotesPlugin)
+        .with(FaultyPlugin)
 }
 ```
 
-`replace(name, plugin)` puts a plugin in the place of a stock one, and `override_decoder(decoder)` replaces
+`main` is `custom_gds::gds().run()`. `with_defaults()` is every stock plugin, `without(name)` omits one by the
+name of its manifest, `with(plugin)` adds one. `replace(name, plugin)` puts a plugin in the place of a stock one, and `override_decoder(decoder)` replaces
 the stock decoder that has the same match rule. The binary has the command line of `fgds`: `run`, `check`, and
 the subcommands of its plugins. `fgds::core` re-exports `fgds-core` and the third-party crates that appear in
 its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project depends on `fgds` alone.
@@ -54,8 +60,8 @@ impl Plugin for NotesPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        // reg.add_kind(..), reg.add_decoder(..), reg.add_routes(..), reg.add_tab(..), ...
-        Ok(())
+        // ...
+        reg.add_subcommand(Arc::new(KindsCommand))
     }
 }
 ```
@@ -83,7 +89,7 @@ Whatever a plugin shows or stores is a record of a kind it registers:
 reg.add_kind(KindSpec {
     fields: &[FieldSpec { name: "author", pointer: "/author", ty: FieldType::Text }],
     text_fields: &["/text"],
-    ..KindSpec::new("example.note", "A note written by an operator")
+    ..KindSpec::new(NOTE, "A note written by an operator")
 })?;
 ```
 
@@ -98,10 +104,12 @@ A decoder says which packets it takes and turns one packet into records (`Camera
 
 ```rust
 impl Decoder for CameraDecoder {
+    /// Any packet of the camera's application identifier, whatever its first bytes are.
     fn matches(&self) -> PacketMatch {
         PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
+    /// Packet: exposure number (32 bits), temperature in tenths of a degree (16 bits, signed).
     fn decode(
         &self,
         packet: &[u8],
@@ -154,7 +162,7 @@ impl Handler for FaultyHandler {
 ```
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
-request or a packet), `status` (the state and counters of the plugin), `config` (its options), `run_dir` (the
+request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
 log directory of the run: write files under it) and `shutdown`. A handler that panics is reported as a
 `gds.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
 note that says `panic`.
@@ -164,7 +172,8 @@ note that says `panic`.
 ```rust
 let router = axum::Router::new().route("/", get(list_notes).post(add_note));
 reg.add_routes(Routes { prefix: "notes", router })?;
-
+// ...
+/// `POST /api/v1/notes {"text": ..., "author": ...}`: store a note.
 async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::result::Result<Json<Value>, ApiError> {
     let text = body["text"].as_str().ok_or_else(|| ApiError::bad_request("\"text\" is missing"))?;
     let author = body["author"].as_str().unwrap_or("unknown");
@@ -176,8 +185,9 @@ async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::r
 The routes are served under `/api/v1/notes`. Every handler gets the `Context` of its plugin as `axum` state.
 Return `ApiError` for a refusal: it is the error body of every route ([api.md](api.md#errors)). The body size
 limit, the conversion of a panic into a 500 and the security headers are applied by the shell around every
-plugin route. There is no access control: a route that changes something is open to every program that can
-reach the GDS.
+plugin route, as is the refusal of a request for another host or from a page of another site
+([api.md](api.md)). There is no sign-in: a route that changes something is open to every program that can
+reach the GDS. A prefix is one segment of `a-z`, `0-9` and `-` that is no route of the core.
 
 ## A tab
 
@@ -185,7 +195,7 @@ The module is a file of the plugin crate, embedded in the binary:
 
 ```rust
 const NOTES_FILES: &[(&str, &[u8])] = &[("notes.js", include_bytes!("../ui/notes.js"))];
-
+// ...
 reg.add_tab(UiBundle {
     tab_id: "notes",
     title: Some("Notes"),
@@ -268,19 +278,66 @@ The definition format is in [dashboard.md](dashboard.md).
 A layer turns bytes into packets and packets into bytes (`StationFramingPlugin` in the example):
 
 ```rust
-impl Deframe for StationFraming {
-    fn deframe(&mut self, input: &mut BytesMut, out: &mut Vec<Deframed>) -> Result<()> { /* ... */ }
+fn register(&self, reg: &mut Registry) -> Result<()> {
+    // Built at start from the options: a station that is not a number stops `run` and `check`.
+    reg.add_framing_layer(
+        "station",
+        Arc::new(|cfg, _| Ok(Arc::new(StationFraming { station: cfg.parse("station")? }))),
+    )?;
+    // Outermost first: station frames carry F Prime frames.
+    reg.add_framing_profile("station-fprime", &["station", "fprime"])
 }
+// ...
+impl FramingLayer for StationFraming {
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
+        Box::new(StationDeframer)
+    }
+    fn framer(&self) -> Box<dyn Frame> {
+        Box::new(StationFramer { station: self.station })
+    }
+}
+// ...
+impl Deframe for StationDeframer {
+    fn deframe(&mut self, input: &mut BytesMut, out: &mut Vec<Deframed>) -> Result<()> {
+        loop {
+            // Drop whatever precedes the next marker.
+            let start = input.windows(2).position(|w| w == MARKER).unwrap_or(input.len().saturating_sub(1));
+            if start > 0 {
+                out.push(Deframed::Discarded {
+                    bytes: input.split_to(start).freeze(),
+                    reason: "no station marker".into(),
+                });
+            }
+            if input.len() < HEADER {
+                return Ok(());
+            }
+            let length = u16::from_be_bytes([input[3], input[4]]) as usize;
+            if input.len() < HEADER + length {
+                return Ok(());
+            }
+            // The station number becomes packet metadata, which decoders can match on.
+            let meta = PacketMeta::default().with("station", MetaValue::U64(input[2].into()));
+            input.advance(HEADER);
+            out.push(Deframed::Packet { bytes: input.split_to(length).freeze(), meta });
+        }
+    }
+}
+// ...
 impl Frame for StationFramer {
-    fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> { /* ... */ }
+    fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> {
+        let length =
+            u16::try_from(packet.len()).map_err(|_| Error::Invalid("frame too long for a station frame".into()))?;
+        out.put_slice(&MARKER);
+        out.put_u8(self.station);
+        out.put_u16(length);
+        out.put_slice(packet);
+        Ok(())
+    }
 }
 ```
 
-`StationFramingPlugin::register` in
-[`examples/custom-gds/src/lib.rs`](../examples/custom-gds/src/lib.rs) registers the layer under the name
-`station` (`reg.add_framing_layer`) and a profile that lists the layers outermost first
-(`reg.add_framing_profile`).
-
+- A layer is registered as a factory (`FramingFactory`), called once at start with the options of the plugin
+  and the dictionary. An error it returns stops `run` and `check`.
 - `deframe` takes what it can from `input` and leaves the rest for the next call. It pushes
   `Deframed::Packet { bytes, meta }` for each unit and `Deframed::Discarded { bytes, reason }` for what it
   skips; discarded bytes are recorded as `raw.discarded`.
@@ -293,15 +350,26 @@ impl Frame for StationFramer {
 An adapter connects the link and returns its two halves:
 
 ```rust
+reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(Options::read(cfg)?)?))))
+// ...
 #[async_trait]
 impl Adapter for Udp {
-    async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> { /* ... */ }
+    async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> {
+        // No connection exists: the address is resolved, so a name that does not resolve is reported.
+        let to = tokio::net::lookup_host(&self.address)
+            .await
+            .ok()
+            .and_then(|mut found| found.find(|a| a.is_ipv4()))
+            .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
+        // The datagrams are read as one stream of bytes: a frame may span two.
+        let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
+        Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
+    }
 }
-
-reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(Options::read(cfg)?)?))))
 ```
 
-`LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
+`app_arguments`, which an adapter may define, gives the arguments with which a flight application started by
+`--app` on this machine reaches it; the `tcp-server` adapter does. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
 core calls `connect` again every second after a failure or a closed link. When the adapter cannot be built, or
 panics, the core builds it again after a delay that doubles from 1 s to 30 s. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
 stock adapter.
@@ -320,7 +388,8 @@ a storage runs as its own test:
 
 ```rust
 use fgds_core::testing::conformance::storage_conformance;
-
+use fgds_core::MemoryStorage;
+// ...
 #[tokio::test]
 async fn memory_storage_conforms() {
     storage_conformance(|| Arc::new(MemoryStorage::default())).await;
@@ -336,12 +405,13 @@ the `stored: false` delivery and the gap records are in the pipeline: a storage 
 
 `Subcommand` gives a `clap::Command` and runs it with `CliEnv`: the merged configuration, the registry, the
 dictionary on demand, and a client of a running GDS for the tools that need one. `custom-gds kinds` is an
-offline example; `plugins/online` holds the ones that talk to a running GDS.
+offline example; `plugins/online` holds the ones that talk to a running GDS, with the client of
+`crates/fgds-client` (`url_arg`, `Client::for_cli`, `block_on`).
 
 ## Testing a plugin
 
 `fgds::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix
-framing and a memory storage, with nothing written to disk.
+framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`):
 
 ```rust
 use custom_gds::{NotesPlugin, NOTE};

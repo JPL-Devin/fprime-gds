@@ -135,7 +135,7 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 |---|---|
 | Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend` or put back in the form with `Load`. |
 | Events | The events received, coloured by severity, filtered by severity and component. |
-| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received; a sample older than a minute is marked `stale`. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. |
+| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received; a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. |
 | Uplink | Add files, choose the destination folder, `Begin Uplink`. The queue can be paused and resumed, a file canceled or removed. A file is `finished` when the flight software confirms it. |
 | Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. |
 | Sequences | An editor for command sequences with completion of command names and arguments. Errors are listed with line and column as the text is written. `Uplink` builds the binary and uplinks it; `Run` sends the command that runs the sequence uplinked last. `Load` and `Save` read and write a file of the workstation. |
@@ -243,7 +243,9 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `files/downlink/` | Downlinked files |
 | `files/uplink/` | Copies of the files uploaded through the page or the API |
 
-`--files-directory <directory>` keeps the files of every run in one place instead.
+`--files-directory <directory>` keeps the files of every run in one place instead. A downlink that did not
+finish stays as `<name>.part`, which the page does not list. At most 100 files or 1 GiB wait in the uplink
+queue; an upload beyond that is refused.
 
 The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they
 are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.

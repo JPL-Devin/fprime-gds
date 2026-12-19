@@ -25,7 +25,8 @@ First version.
 - One table on every tab: filter, sort, pages, follow latest, column choice, CSV export.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Light and dark themes on every tab.
-- Channels marks a sample older than a minute as stale.
+- Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
+  replaces the setting of Advanced.
 - Sequences editor with completion and errors as the text is written.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
@@ -49,6 +50,14 @@ First version.
   `--app` how a local flight application reaches the adapter. `StatusHandle::link` gives a `LinkState`.
 - Files: a downlink left unfinished (`<name>.part`) is neither listed nor served; an upload answers 429
   `queue_full` beyond 100 files or 1 GiB waiting; without `--logs` and `--files-directory` transfers are refused.
+- A request with the header `x-fgds-run` that names a run that is no longer the live one answers 409
+  `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
+- Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
+  records (`gds.records.subscribe` and `gds.session` are gone).
+- The packages of the stock plugins are named `fgds-<name>`; every dependency is declared in
+  `[workspace.dependencies]`. `fgds_core::hex`, `unhex` and `seconds`; `fgds-client` has `url_arg`,
+  `Client::for_cli`, `block_on` and `Client::dictionary`.
+- `fgds_client` needs Python 3.12 or newer.
 - Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

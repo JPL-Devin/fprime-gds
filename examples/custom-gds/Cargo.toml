@@ -13,3 +13,6 @@ workspace = true
 [dependencies]
 fgds = { workspace = true }
 fgds-framing-ccsds = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

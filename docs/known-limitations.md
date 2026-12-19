@@ -53,7 +53,7 @@ meets in part:
 | CUS-6, MNT-8 | `examples/` has no project adapter, encoder or storage. The stock plugins are the models |
 | CUS-8 | A project cannot give the stock tabs a renderer for a channel or a type, or an input for a command argument |
 | CUS-11 | No tool checks that a change of the plugin interface comes with a new version |
-| LNK-9 | The size of a file transfer has no limit |
+| LNK-9 | A downlinked file has no maximum size. It takes the disk space of the bytes received |
 | LNK-9, MNT-6 | There is no fuzzing target |
 | LNK-15 | No check shows that the UDP adapter keeps to one peer |
 | CLI-4 | There is no bridge (`fprime-comm-bridge`) |

@@ -290,7 +290,7 @@ impl Records {
 
     /// Publish a record. Returns its sequence number, assigned now; storage follows.
     /// Waits while the hand-off queue is full and storage is not failed, which makes a TCP link
-    /// wait (section 4.2).
+    /// wait (docs/architecture.md, "The pipeline").
     pub async fn publish(&self, new: NewRecord) -> Result<u64> {
         loop {
             let space = self.0.space.notified();
