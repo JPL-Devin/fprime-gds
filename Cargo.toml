@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fgds-dictionary", "crates/fgds-core", "crates/fgds-offline", "crates/fgds-shell", "crates/fgds", "plugins/*", "examples/*"]
+members = ["crates/fgds-dictionary", "crates/fgds-core", "crates/fgds-offline", "crates/fgds-client", "crates/fgds-shell", "crates/fgds", "plugins/*", "examples/*"]
 # The Ref built by scripts/build-ref.sh under target/ holds a Cargo package of its own.
 exclude = ["target"]
 
@@ -41,6 +41,7 @@ fgds-dictionary = { path = "crates/fgds-dictionary" }
 fgds-core = { path = "crates/fgds-core" }
 fgds-shell = { path = "crates/fgds-shell" }
 fgds-offline = { path = "crates/fgds-offline" }
+fgds-client = { path = "crates/fgds-client" }
 fgds = { path = "crates/fgds" }
 comm-tcp = { path = "plugins/comm-tcp" }
 comm-uart = { path = "plugins/comm-uart" }

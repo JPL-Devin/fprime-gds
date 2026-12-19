@@ -13,13 +13,23 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Dictionary(#[from] fgds_dictionary::DictError),
+    /// The link to the flight software or its adapter failed.
     #[error("{0}")]
-    Other(String),
+    Link(String),
+    #[error("{0}")]
+    Storage(String),
+    /// A running GDS did not answer a command-line tool, or answered with a failure of its own.
+    #[error("{0}")]
+    Server(String),
 }
 
 impl Error {
-    pub fn other(message: impl std::fmt::Display) -> Self {
-        Error::Other(message.to_string())
+    pub fn link(message: impl std::fmt::Display) -> Self {
+        Error::Link(message.to_string())
+    }
+
+    pub fn storage(message: impl std::fmt::Display) -> Self {
+        Error::Storage(message.to_string())
     }
 }
 

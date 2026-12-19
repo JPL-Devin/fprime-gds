@@ -321,7 +321,7 @@ impl Handler for Indexer {
             ctx.status.set_state("no watched directory");
             return Ok(());
         };
-        let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::other)?;
+        let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::Config)?;
         let dict = std::sync::Arc::new(dict);
         ctx.status.set_state(&format!("watching {}", dir.display()));
         let interval = (self.options.settle / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
@@ -334,7 +334,7 @@ impl Handler for Indexer {
                 (index, found)
             });
             let found;
-            (index, found) = scanned.await.map_err(fgds_core::Error::other)?;
+            (index, found) = scanned.await.map_err(|e| fgds_core::Error::Io(e.into()))?;
             ctx.status.count("products_indexed", found.len() as u64);
             for record in found {
                 ctx.records.publish(record).await?;
@@ -430,7 +430,7 @@ fn decoded(
 ) -> ApiResult<std::result::Result<crate::Decoded, DpError>> {
     let (options, decode_options) = options_of(ctx, query)?;
     let data = content(&options, body)?;
-    let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::other)?;
+    let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::Config)?;
     Ok(decode(&dict, &data, decode_options))
 }
 

@@ -195,7 +195,7 @@ impl Core {
             Ok(result) => result,
             Err(_) => {
                 tracing::error!("storage did not close in time: records not yet written are lost");
-                Err(Error::other("storage did not close in time: records not yet written are lost"))
+                Err(Error::storage("storage did not close in time: records not yet written are lost"))
             }
         }
     }

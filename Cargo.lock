@@ -699,6 +699,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgds-client"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "futures-util",
+ "reqwest",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "fgds-core"
 version = "0.1.0"
 dependencies = [
@@ -755,9 +767,9 @@ dependencies = [
 name = "files"
 version = "0.1.0"
 dependencies = [
+ "fgds-client",
  "fgds-core",
  "fgds-shell",
- "reqwest",
  "serde",
  "tokio",
 ]
@@ -1406,13 +1418,11 @@ name = "online"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "fgds-client",
  "fgds-core",
- "futures-util",
  "hex",
- "reqwest",
  "time",
  "tokio",
- "tokio-tungstenite",
 ]
 
 [[package]]
@@ -1728,15 +1738,13 @@ name = "repl"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "fgds-client",
  "fgds-core",
- "futures-util",
  "hex",
  "nix",
  "ratatui",
- "reqwest",
  "rustyline",
  "tokio",
- "tokio-tungstenite",
  "unicode-width",
 ]
 

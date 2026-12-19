@@ -1,10 +1,10 @@
 //! `fgds repl`: the prompt on a terminal, and the stream alone without one. Everything `fgds tui`
 //! does not use is here: the line editor (rustyline), what it may take, and printing above it.
 
-use crate::api::Api;
 use crate::{
     loaded, reload, restore_on_signal, show, stream, url_arg, view, Dictionary, Follower, Item, Session, PROMPT,
 };
+use fgds_client::Client;
 use fgds_core::clap::{ArgMatches, Command};
 use fgds_core::{CliEnv, Error, Result, Subcommand};
 use rustyline::error::ReadlineError;
@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The stream as lines, through the filters, for `print`.
-async fn stream_lines(api: Api, session: Follower, colour: bool, mut print: impl FnMut(String)) {
-    let own = api.client().to_string();
+async fn stream_lines(api: Client, session: Follower, colour: bool, mut print: impl FnMut(String)) {
+    let own = api.name().to_string();
     let on = |item: Item| match item {
         Item::Record(record) => view(&session.shared).line(record, &own, colour).into_iter().for_each(&mut print),
         Item::Note(note) => print(show::visible(&note)),
@@ -186,10 +186,6 @@ impl rustyline::completion::Completer for Helper {
     }
 }
 
-fn other(error: impl std::fmt::Display) -> Error {
-    Error::Other(error.to_string())
-}
-
 /// The prompt, on a terminal. The stream runs on a thread of its own and prints above the line.
 fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     // The colour mode is forced so that the editor asks its highlighter (see `Helper`).
@@ -199,7 +195,8 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
         // The terminal marks a paste; `Typed` reads it.
         .bracketed_paste(true)
         .build();
-    let mut editor: Editor<Helper, DefaultHistory> = Editor::with_config(config).map_err(other)?;
+    let mut editor: Editor<Helper, DefaultHistory> =
+        Editor::with_config(config).map_err(|e| Error::Io(std::io::Error::other(e)))?;
     let shown = Shown::default();
     editor.bind_sequence(rustyline::Event::Any, rustyline::EventHandler::Conditional(Box::new(Typed::default())));
     editor.set_helper(Some(Helper { dictionary: session.dictionary.clone(), shown: shown.clone() }));

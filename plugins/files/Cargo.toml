@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-reqwest = { workspace = true }
+fgds-client = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 

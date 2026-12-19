@@ -296,7 +296,7 @@ impl Storage for FlakyStorage {
     }
     async fn append(&self, batch: &[Record]) -> Result<()> {
         match self.1.load(std::sync::atomic::Ordering::SeqCst) {
-            true => Err(Error::other("disk full")),
+            true => Err(Error::storage("disk full")),
             false => self.0.append(batch).await,
         }
     }

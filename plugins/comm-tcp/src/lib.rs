@@ -113,7 +113,7 @@ impl Adapter for Server {
 }
 
 fn io(address: &str, e: std::io::Error) -> Error {
-    Error::other(format!("tcp {address}: {e}"))
+    Error::link(format!("tcp {address}: {e}"))
 }
 
 /// The second field is dropped with the reader: it tells the server the connection ended.

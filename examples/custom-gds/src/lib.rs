@@ -103,7 +103,8 @@ struct StationFramer {
 
 impl Frame for StationFramer {
     fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> {
-        let length = u16::try_from(packet.len()).map_err(|_| Error::other("frame too long for a station frame"))?;
+        let length =
+            u16::try_from(packet.len()).map_err(|_| Error::Invalid("frame too long for a station frame".into()))?;
         out.put_slice(&MARKER);
         out.put_u8(self.station);
         out.put_u16(length);
@@ -139,7 +140,7 @@ impl Plugin for CameraPlugin {
         // A factory: what the decoder matches depends on the configuration.
         reg.add_decoder(Arc::new(|cfg| {
             let apid = cfg.get("apid").and_then(|s| s.parse().ok());
-            let apid = apid.ok_or_else(|| Error::other("camera: apid is not a number"))?;
+            let apid = apid.ok_or_else(|| Error::Config("camera: apid is not a number".into()))?;
             Ok(Box::new(CameraDecoder { apid }))
         }))
     }

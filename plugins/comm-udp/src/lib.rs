@@ -82,8 +82,8 @@ impl Udp {
             socket.set_nonblocking(true)?;
             Ok(Arc::new(UdpSocket::from_std(socket)?))
         };
-        let receive = socket((&at.to_string(), port)).map_err(|e| Error::other(format!("udp {at}:{port}: {e}")))?;
-        let send = socket(("0.0.0.0", 0)).map_err(|e| Error::other(format!("udp: {e}")))?;
+        let receive = socket((&at.to_string(), port)).map_err(|e| Error::link(format!("udp {at}:{port}: {e}")))?;
+        let send = socket(("0.0.0.0", 0)).map_err(|e| Error::link(format!("udp: {e}")))?;
         Ok(Udp { address: options.address, receive, send })
     }
 }
@@ -96,7 +96,7 @@ impl Adapter for Udp {
             .await
             .ok()
             .and_then(|mut found| found.find(|a| a.is_ipv4()))
-            .ok_or_else(|| Error::other(format!("udp {}: no such address", self.address)))?;
+            .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
         // As the Python adapter, the datagrams are read as one stream of bytes.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
         Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))

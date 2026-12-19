@@ -76,7 +76,7 @@ impl Plugin for TestPlugin {
             // Built at startup, panics, and cannot be built again.
             Arc::new(move |_| match built.fetch_add(1, Ordering::SeqCst) {
                 0 => Ok(Box::new(PanickingAdapter)),
-                _ => Err(Error::other("no such device")),
+                _ => Err(Error::link("no such device")),
             }),
         )?;
         reg.add_framing_profile("none", &[])?;

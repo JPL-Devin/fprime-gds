@@ -37,7 +37,7 @@ impl MemoryStorage {
     /// Matching records in `seq` order, cut to the query's page size.
     fn page(&self, q: &Query, latest_only: bool) -> Result<Page> {
         let memory = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let run = memory.run.as_ref().ok_or_else(|| Error::other("storage is not open"))?.run;
+        let run = memory.run.as_ref().ok_or_else(|| Error::storage("storage is not open"))?.run;
         // Records are in `seq` order: start at the first one the query can match.
         let start = memory.records.partition_point(|r| q.after_seq.is_some_and(|after| r.seq <= after));
         let limit = q.limit as usize;
@@ -85,7 +85,7 @@ impl Storage for MemoryStorage {
         let mut memory = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if cfg.read_only {
             // No run begins: the last run, when this process has one.
-            return memory.run.clone().ok_or_else(|| Error::other("memory storage holds no run to open read-only"));
+            return memory.run.clone().ok_or_else(|| Error::storage("memory storage holds no run to open read-only"));
         }
         let max_records = cfg.options.parse_optional("max-records")?.unwrap_or(0);
         tracing::warn!("memory storage: records are lost when the GDS stops");
@@ -179,7 +179,7 @@ impl Storage for FaultyStorage {
         let fault = *self.fault.lock().unwrap_or_else(|e| e.into_inner());
         match fault {
             Fault::None => self.inner.append(batch).await,
-            Fault::Fail => Err(Error::other("disk full")),
+            Fault::Fail => Err(Error::storage("disk full")),
             Fault::Hang => std::future::pending().await,
         }
     }
@@ -286,7 +286,7 @@ impl ScriptHandle {
 impl Adapter for ScriptedAdapter {
     async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> {
         if let Some(error) = self.0.connect_error.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Err(Error::other(error));
+            return Err(Error::link(error));
         }
         let peer = PeerInfo { address: "scripted".into(), message_boundaries: false };
         Ok((Box::new(ScriptedAdapter(self.0.clone())), Box::new(ScriptedAdapter(self.0.clone())), peer))
@@ -321,7 +321,7 @@ impl LinkWriter for ScriptedAdapter {
         let writes = *self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
         match writes {
             Writes::Accept => {}
-            Writes::Fail => return Err(Error::other("broken pipe")),
+            Writes::Fail => return Err(Error::link("broken pipe")),
             Writes::Stall => std::future::pending().await,
         }
         self.0.sent.lock().unwrap_or_else(|e| e.into_inner()).push(Bytes::copy_from_slice(data));
@@ -355,7 +355,7 @@ impl Deframe for LengthFraming {
         while input.len() >= 2 {
             let len = u16::from_be_bytes([input[0], input[1]]) as usize;
             if len == 0 {
-                return Err(Error::other("zero-length frame"));
+                return Err(Error::link("zero-length frame"));
             }
             if input.len() < 2 + len {
                 break;

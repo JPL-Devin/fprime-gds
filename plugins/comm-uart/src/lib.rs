@@ -76,7 +76,7 @@ type Halves = (Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo);
 #[async_trait]
 impl Adapter for Uart {
     async fn connect(&mut self) -> Result<Halves> {
-        let port = open(&self.device, self.baud).map_err(|e| Error::other(format!("uart {}: {e}", self.device)))?;
+        let port = open(&self.device, self.baud).map_err(|e| Error::link(format!("uart {}: {e}", self.device)))?;
         // The file is owned by the `AsyncFd` until both halves are dropped, which is what the newer, unsafe
         // constructor asks its caller to promise; unsafe code is not allowed in this workspace.
         #[allow(deprecated)]

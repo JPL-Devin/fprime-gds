@@ -422,7 +422,7 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
     let ((api, follower), panes_of_stream) = (session.follower(), shared.clone());
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        let own = api.client().to_string();
+        let own = api.name().to_string();
         let on = |item: Item| match item {
             Item::Record(record) if record["kind"] == kinds::CHANNEL => panes(&panes_of_stream).sample(record),
             Item::Record(record) => {

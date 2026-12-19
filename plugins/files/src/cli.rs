@@ -1,5 +1,6 @@
 //! `fgds files`: the file routes of a running GDS from the command line.
 
+use fgds_client::{Client, ClientError};
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::Value;
@@ -50,9 +51,9 @@ impl Subcommand for Files {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let base = base(args, env)?;
+        let api = client(args, env)?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
-        runtime.block_on(run(args, &base))
+        runtime.block_on(run(args, &api))
     }
 }
 
@@ -110,27 +111,27 @@ impl Subcommand for FileUplink {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let base = base(args, env)?;
+        let api = client(args, env)?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
-        runtime.block_on(upload(args, &base))
+        runtime.block_on(upload(args, &api))
     }
 }
 
-/// The address of the file routes: `--url` when given, the configured one otherwise.
-fn base(args: &ArgMatches, env: &CliEnv) -> Result<String> {
+/// The GDS at `--url` when given, the configured one otherwise.
+fn client(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
     let base = match args.get_one::<String>("url") {
-        Some(url) => {
-            let url = url.trim_end_matches('/');
-            let url = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
-            if url.ends_with("/api/v1") {
-                url
-            } else {
-                format!("{url}/api/v1")
-            }
-        }
+        Some(url) => fgds_client::base_url(url),
         None => (env.client)()?.base_url,
     };
-    Ok(format!("{base}/files"))
+    Ok(Client::new(base, "fgds-cli".into()))
+}
+
+/// The message of an error answer of the GDS; any other failure ends the subcommand.
+fn refusal(error: ClientError) -> Result<String> {
+    match error {
+        ClientError::Status { message, .. } => Ok(message),
+        other => Err(other.into()),
+    }
 }
 
 /// Flight events that end the wait of `fprime-cli file-uplink` with a failure.
@@ -146,58 +147,46 @@ const FLIGHT_FAILURES: [&str; 7] = [
 
 /// What `fprime-cli file-uplink` does and prints: queue the file, wait until every packet is
 /// sent, then for the event of the flight software that confirms or refuses the file.
-async fn upload(args: &ArgMatches, base: &str) -> Result<ExitCode> {
-    let http = reqwest::Client::new();
-    let failed = |e: reqwest::Error| Error::other(format!("the GDS at {base} did not answer: {e}"));
-    let get = |url: String| {
-        let http = &http;
-        async move {
-            let response = http.get(url).send().await.map_err(failed)?;
-            response.json::<Value>().await.map_err(failed)
-        }
-    };
+async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let file = std::path::Path::new(text(args, "file"));
     if !file.is_file() {
         fgds_core::out!("Error: File not found at {}", file.display());
         return Ok(ExitCode::FAILURE);
     }
-    let content = std::fs::read(file).map_err(|e| Error::other(format!("{}: {e}", file.display())))?;
+    let content = std::fs::read(file).map_err(|e| Error::Invalid(format!("{}: {e}", file.display())))?;
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let records = base.strip_suffix("/files").unwrap_or(base);
     // Read before the file is queued: the events of this uplink come after it.
-    let cursor = get(format!("{records}/cursor")).await?;
+    let cursor = api.get("/cursor", &[]).await?;
     let mut after = cursor["seq"].as_str().unwrap_or("0").to_string();
     let seconds = args.get_one::<f64>("timeout").copied().unwrap_or(60.0);
     let deadline = tokio::time::Instant::now() + Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO);
 
     // Only the name goes to the GDS: the source path of the start packet is that name in its uplink directory.
-    let mut url = format!("{base}/uplink?name={}", encode(&name));
+    let mut query = vec![("name", name.clone())];
     // Refused here as the GDS refuses it, before the file is sent to it.
     let Some(destination) = args.get_one::<String>("destination") else {
         fgds_core::out!("Error: no destination on the spacecraft is given for {name}");
         return Ok(ExitCode::FAILURE);
     };
-    url += &format!("&destination={}", encode(destination));
+    query.push(("destination", destination.clone()));
     if let Some(chunk) = args.try_get_one::<u16>("file-uplink-chunk-size").ok().flatten() {
-        url += &format!("&chunk={chunk}");
+        query.push(("chunk", chunk.to_string()));
     }
     if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
         if !(cooldown.is_finite() && *cooldown >= 0.0) {
             fgds_core::out!("Error starting file uplink: --file-uplink-cooldown: a number of seconds, not negative");
             return Ok(ExitCode::FAILURE);
         }
-        url += &format!("&cooldown={cooldown}");
+        query.push(("cooldown", cooldown.to_string()));
     }
-    let response = http.post(url).body(content).send().await.map_err(failed)?;
-    let ok = response.status().is_success();
-    let json: Value = response.json().await.unwrap_or(Value::Null);
-    if !ok {
-        fgds_core::out!(
-            "Error starting file uplink: {}",
-            json["error"]["message"].as_str().unwrap_or("the request failed")
-        );
-        return Ok(ExitCode::FAILURE);
-    }
+    let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
+    let json = match api.post_bytes("/files/uplink", &query, content).await {
+        Ok(json) => json,
+        Err(error) => {
+            fgds_core::out!("Error starting file uplink: {}", refusal(error)?);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
     // The path that is sent.
     let shown = json["destination"].as_str().unwrap_or_default().to_string();
     fgds_core::out!("Queued '{}' for uplink to '{shown}'", file.display());
@@ -215,7 +204,7 @@ async fn upload(args: &ArgMatches, base: &str) -> Result<ExitCode> {
             fgds_core::out!("Error: uplink of '{name}' did not complete within {seconds:?} seconds");
             return Ok(ExitCode::FAILURE);
         }
-        let queue = get(format!("{base}/uplink")).await?;
+        let queue = api.get("/files/uplink", &[]).await?;
         let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id.as_str()) else {
             fgds_core::out!("Error: '{name}' is no longer tracked by the uplinker");
             return Ok(ExitCode::FAILURE);
@@ -257,7 +246,7 @@ async fn upload(args: &ArgMatches, base: &str) -> Result<ExitCode> {
     // At least one second is given to the event, as `fprime-cli` does.
     let deadline = deadline.max(tokio::time::Instant::now() + Duration::from_secs(1));
     loop {
-        let page = get(format!("{records}/records?kind=fprime.event&after_seq={after}")).await?;
+        let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
         for record in page["records"].as_array().into_iter().flatten() {
             let line = || fgds_core::visible(&fgds_core::event_line(record)).into_owned();
             if ends(record, &["FileReceived"]) {
@@ -280,6 +269,16 @@ async fn upload(args: &ArgMatches, base: &str) -> Result<ExitCode> {
     Ok(ExitCode::FAILURE)
 }
 
+/// Writes a downlinked file where `download` is told to.
+fn save(args: &ArgMatches, body: &[u8]) -> Result<ExitCode> {
+    // The output is a path of this machine chosen by the operator; the default is a base name.
+    let default = crate::base_name(text(args, "name")).map_err(Error::Invalid)?;
+    let output = args.get_one::<String>("output").map_or(default, String::as_str);
+    std::fs::write(output, body).map_err(|e| Error::Invalid(format!("{output}: {e}")))?;
+    fgds_core::out!("{output}: {} bytes", body.len());
+    Ok(ExitCode::SUCCESS)
+}
+
 fn text<'a>(args: &'a ArgMatches, name: &str) -> &'a str {
     args.get_one::<String>(name).map(String::as_str).unwrap_or_default()
 }
@@ -298,37 +297,30 @@ fn encode(value: &str) -> String {
         .collect()
 }
 
-async fn run(args: &ArgMatches, base: &str) -> Result<ExitCode> {
-    let http = reqwest::Client::new();
+async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let (name, sub) = args.subcommand().expect("a subcommand is required");
     if name == "upload" {
-        return upload(sub, base).await;
+        return upload(sub, api).await;
     }
-    let request = match name {
-        "queue" => http.get(format!("{base}/uplink")),
-        "pause" | "resume" => http.post(format!("{base}/uplink/{name}")),
-        "cancel" => http.post(format!("{base}/uplink/{}/cancel", encode(text(sub, "id")))),
-        "list" => http.get(format!("{base}/downlink")),
-        "download" => http.get(format!("{base}/downlink/{}", encode(text(sub, "name")))),
+    let none = Vec::new;
+    let answer = match name {
+        "queue" => api.get("/files/uplink", &[]).await,
+        "pause" | "resume" => api.post_bytes(&format!("/files/uplink/{name}"), &[], none()).await,
+        "cancel" => api.post_bytes(&format!("/files/uplink/{}/cancel", encode(text(sub, "id"))), &[], none()).await,
+        "list" => api.get("/files/downlink", &[]).await,
+        "download" => match api.get_bytes(&format!("/files/downlink/{}", encode(text(sub, "name")))).await {
+            Ok(body) => return save(sub, &body),
+            Err(error) => Err(error),
+        },
         _ => unreachable!("clap accepts the subcommands above only"),
     };
-    let failed = |e: reqwest::Error| Error::other(format!("the GDS at {base} did not answer: {e}"));
-    let response = request.send().await.map_err(failed)?;
-    let ok = response.status().is_success();
-    let body = response.bytes().await.map_err(failed)?;
-    if ok && name == "download" {
-        // The output is a path of this machine chosen by the operator; the default is a base name.
-        let default = crate::base_name(text(sub, "name")).map_err(Error::other)?;
-        let output = sub.get_one::<String>("output").map_or(default, String::as_str);
-        std::fs::write(output, &body).map_err(|e| Error::other(format!("{output}: {e}")))?;
-        fgds_core::out!("{output}: {} bytes", body.len());
-        return Ok(ExitCode::SUCCESS);
-    }
-    let json: Value = fgds_core::serde_json::from_slice(&body).unwrap_or(Value::Null);
-    if !ok {
-        fgds_core::err!("error: {}", json["error"]["message"].as_str().unwrap_or("the request failed"));
-        return Ok(ExitCode::FAILURE);
-    }
+    let json = match answer {
+        Ok(json) => json,
+        Err(error) => {
+            fgds_core::err!("error: {}", refusal(error)?);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
     let rows = |list: &Value| {
         for t in list.as_array().into_iter().flatten() {
             let reason = t["reason"].as_str().map(|r| format!(" ({r})")).unwrap_or_default();

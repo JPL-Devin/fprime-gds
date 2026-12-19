@@ -12,11 +12,9 @@ workspace = true
 fgds-core = { workspace = true }
 base64 = { workspace = true }
 hex = { workspace = true }
-futures-util = { workspace = true }
-reqwest = { workspace = true }
+fgds-client = { workspace = true }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 nix = { version = "0.30", default-features = false, features = ["term"] }
 rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
 tokio = { workspace = true }
 unicode-width = "0.2"
-tokio-tungstenite = { workspace = true }

@@ -81,7 +81,9 @@ fn duplicate_registrations_fail_naming_both_plugins() {
         ("framing layer \"l\"", |r| r.add_framing_layer("l", Arc::new(testing::LengthFraming))),
         ("framing profile \"p\"", |r| r.add_framing_profile("p", &[])),
         ("storage \"s\"", |r| r.add_storage("s", Arc::new(testing::MemoryStorage::default()))),
-        ("request kind \"t.request\"", |r| r.add_encoder("t.request", Arc::new(|_| Err(Error::other("unused"))))),
+        ("request kind \"t.request\"", |r| {
+            r.add_encoder("t.request", Arc::new(|_| Err(Error::Invalid("unused".into()))))
+        }),
     ];
     for (what, register) in cases {
         let message = conflict(P("first", register), P("second", register));

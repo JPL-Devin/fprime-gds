@@ -5,9 +5,9 @@
 mod api;
 mod items;
 
-use api::Api;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use fgds_client::Client;
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::kinds;
 use fgds_core::serde_json::{json, Value};
@@ -80,20 +80,12 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)
 }
 
-fn api(args: &ArgMatches, env: &CliEnv) -> Result<Api> {
+fn api(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
     let base = match args.get_one::<String>("url") {
-        Some(url) => {
-            let url = url.trim_end_matches('/');
-            let url = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
-            if url.ends_with("/api/v1") {
-                url
-            } else {
-                format!("{url}/api/v1")
-            }
-        }
+        Some(url) => fgds_client::base_url(url),
         None => (env.client)()?.base_url,
     };
-    Ok(Api::new(base))
+    Ok(Client::new(base, "fgds-cli".into()))
 }
 
 fn print(item: &Item, json: bool) {
@@ -112,12 +104,12 @@ fn named_dictionary(args: &ArgMatches) -> std::result::Result<Option<Value>, Str
 }
 
 /// The dictionary the names are listed from: the one `--dictionary` names, else the one of the running GDS.
-async fn dictionary_of(api: &Api, given: Option<Value>) -> Result<Value> {
+async fn dictionary_of(api: &Client, given: Option<Value>) -> Result<Value> {
     if let Some(dictionary) = given {
         return Ok(dictionary);
     }
     api.check_version().await?;
-    api.get("/dictionary", &[]).await
+    Ok(api.get("/dictionary", &[]).await?)
 }
 
 /// `fgds events` and `fgds channels`.
@@ -191,8 +183,8 @@ impl Subcommand for Records {
             // The cursor is read before anything else, so nothing falls between the
             // stored records and the live ones (API-6).
             let cursor = api.get("/cursor", &[]).await?;
-            let now =
-                api::seq(&cursor["seq"]).ok_or_else(|| Error::Other("the cursor has no sequence number".into()))?;
+            let now = fgds_client::seq(&cursor["seq"])
+                .ok_or_else(|| Error::Server("the cursor has no sequence number".into()))?;
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
             let mut on_record = |record: &Value| {
@@ -205,10 +197,10 @@ impl Subcommand for Records {
                 accepted
             };
             if args.get_flag("no-follow") {
-                api.history(self.kind, &mut after, Some(now), &mut on_record).await?;
+                api::history(&api, self.kind, &mut after, Some(now), &mut on_record).await?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let follow = api.follow(self.kind, &mut after, timeout.is_some(), &mut on_record);
+            let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &mut on_record);
             let limit = async {
                 match timeout {
                     Some(seconds) => tokio::time::sleep(Duration::from_secs_f64(seconds)).await,

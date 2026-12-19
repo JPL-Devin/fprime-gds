@@ -104,7 +104,7 @@ pub struct Record {
 impl Record {
     /// Typed access to the body for the plugin that owns the kind.
     pub fn body_as<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_value(self.body.clone()).map_err(Error::other)
+        serde_json::from_value(self.body.clone()).map_err(|e| Error::Invalid(e.to_string()))
     }
 
     /// The record as the network API carries it (API-4).
