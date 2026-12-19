@@ -755,6 +755,7 @@ dependencies = [
  "fgds-client",
  "fgds-core",
  "fgds-shell",
+ "futures-util",
  "reqwest",
  "serde",
  "tokio",
