@@ -23,13 +23,13 @@ class Screen:
     screen and back. Colours and other modes are read and dropped.
     """
 
-    def __init__(self, command, env, rows=45, columns=180):
+    def __init__(self, command, rows=45, columns=180):
         global ROWS, COLUMNS
         ROWS, COLUMNS = rows, columns
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
         self.before = termios.tcgetattr(slave)
-        self.process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+        self.process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         process.adopt(self.process)
         os.close(slave)
         self.seen, self.done = "", 0

@@ -29,10 +29,10 @@ def read_until(pipe, pattern, timeout=30.0):
 class Terminal:
     """A process on a pseudo-terminal, and everything it wrote there."""
 
-    def __init__(self, command, env):
+    def __init__(self, command):
         self.master, slave = pty.openpty()
         self.before = termios.tcgetattr(slave)
-        self.process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+        self.process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         process.adopt(self.process)
         os.close(slave)
         self.seen = ""

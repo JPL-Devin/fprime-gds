@@ -38,7 +38,7 @@ def lost_by_ref(out, failed):
     return sorted(t for t in printed - received if any(start <= t[0] + t[1] / 1e6 < end for start, end in spans))
 
 
-def test_ref_integration_tests_of_fprime_pass(fgds_bin, ref_bin, dictionary, fprime_venv, out):
+def test_ref_integration_tests_of_fprime_pass(fgds_bin, ref_bin, dictionary, fprime_venv, out, monkeypatch):
     source = Path(ref_bin).parents[5] / "TestDeploymentsProject" / "Ref" / "test" / "int"
     tests = f"{out}/int"
     shutil.copytree(source, tests)
@@ -49,10 +49,13 @@ def test_ref_integration_tests_of_fprime_pass(fgds_bin, ref_bin, dictionary, fpr
                  "-v", "-rs", "--fgds-url", gds.url, "--fgds-logs", f"{out}/logs",
                  "--deployment-config", "int_config.json", "--dictionary", dictionary, *more, *names],
                 cwd=tests,
-                # fprime-seqgen, which the tests call, is in the environment of F Prime.
-                env={**os.environ, "PYTHONPATH": str(ROOT / "python"), "FGDS": fgds_bin,
-                     "PATH": f"{fprime_venv}/bin" + os.pathsep + os.environ["PATH"]},
             ).returncode
+
+        # The environment of those tests is set here rather than handed over: a failure prints what it was handed.
+        monkeypatch.setenv("PYTHONPATH", str(ROOT / "python"))
+        monkeypatch.setenv("FGDS", fgds_bin)
+        # fprime-seqgen, which the tests call, is in the environment of F Prime.
+        monkeypatch.setenv("PATH", f"{fprime_venv}/bin" + os.pathsep + os.environ["PATH"])
 
         report = f"{out}/results.xml"
         names = sorted(name for name in os.listdir(tests) if name.endswith(".py"))

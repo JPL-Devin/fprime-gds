@@ -1,5 +1,4 @@
 """`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
-import os
 import subprocess
 import sys
 import threading
@@ -261,14 +260,16 @@ def test_alias(fprime_test_api, fgds_api):
 
 
 @pytest.mark.parametrize("by_option", [True, False])
-def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_environment(gds, tmp_path, by_option):
+def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_environment(gds, tmp_path, by_option, monkeypatch):
     (tmp_path / "test_project.py").write_text(PLUGIN_TEST)
-    environment = {**os.environ, "PYTHONPATH": str(PYTHON_DIR), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    # Set here rather than handed over: a failure to start the program prints the environment it was handed, secrets too.
+    monkeypatch.setenv("PYTHONPATH", str(PYTHON_DIR))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     command = [sys.executable, "-m", "pytest", "-q", "-p", "fgds_client.pytest_plugin", "-p", "no:cacheprovider", "--fgds-logs", "logs"]
     if by_option:
         command += ["--fgds-url", gds.url]
     else:
-        environment["FGDS_URL"] = gds.url
-    result = subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True, check=False)
+        monkeypatch.setenv("FGDS_URL", gds.url)
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "[STARTING CASE] test_alias (0)" in next((tmp_path / "logs").glob("test-*.log")).read_text()

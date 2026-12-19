@@ -23,15 +23,13 @@ from lib.screen import Screen
 from lib.terminal import require
 
 ROWS, COLUMNS = 30, 120
-ENV = {**os.environ, "TERM": "xterm", "NO_COLOR": "1"}
-COLOUR = {name: value for name, value in ENV.items() if name != "NO_COLOR"}
 HOSTILE = "a\x1b]0;TITLE\x07b\x1b[2Jc\x9b31md\r\ne\\f\u202eg"
 SHOWN = "a\\x1b]0;TITLE\\x07b\\x1b[2Jc\\u{9b}31md\\r\\ne\\\\f\\u{202e}g"
 LOST, BACK, OTHER = "trying again until the GDS answers", "the GDS answers again", "the GDS has another dictionary"
 
 
-def start(fgds_bin, fake, env=ENV, rows=ROWS, columns=COLUMNS):
-    screen = Screen([fgds_bin, "tui", "--url", fake.url], env, rows, columns)
+def start(fgds_bin, fake, rows=ROWS, columns=COLUMNS):
+    screen = Screen([fgds_bin, "tui", "--url", fake.url], rows, columns)
     wait_for("the stream of the screen", lambda: fake.streams)
     screen.expect(lambda: "fgds>" in screen.text(), 10.0)
     return screen
@@ -56,7 +54,7 @@ def test_an_error_before_the_screen_shows_no_control(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     fake.fail = {"/version": (500, HOSTILE)}
     master, slave = pty.openpty()
-    tui = subprocess.Popen([fgds_bin, "tui", "--url", fake.url], stdin=slave, stdout=slave, stderr=slave, env=ENV, start_new_session=True)
+    tui = subprocess.Popen([fgds_bin, "tui", "--url", fake.url], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
     process.adopt(tui)
     os.close(slave)
     code, seen = tui.wait(30), b""
@@ -72,9 +70,10 @@ def test_an_error_before_the_screen_shows_no_control(fgds_bin, out):
     fake.stop()
 
 
-def test_flight_text_and_wide_characters(fgds_bin, out):
+def test_flight_text_and_wide_characters(fgds_bin, out, monkeypatch):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
-    screen = start(fgds_bin, fake, COLOUR)
+    monkeypatch.delenv("NO_COLOR")
+    screen = start(fgds_bin, fake)
     try:
         fake.emit(fake_gds.event(f"A.b.{HOSTILE}", HOSTILE, "WARNING_HI"))
         fake.emit(fake_gds.channel("A.x\x1b[2J", "v\x1b]0;T\x07"))

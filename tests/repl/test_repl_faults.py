@@ -17,8 +17,6 @@ import signal
 import subprocess
 import termios
 
-import pytest
-
 from lib import fake_gds, process
 from lib.process import free_port, wait_for
 from lib.terminal import Terminal, read_until, require
@@ -31,29 +29,25 @@ SHOWN = "a\\x1b]0;TITLE\\x07b\\x1b[2Jc\\u{9b}31md\\r\\ne\\\\f\\u{202e}g\\x00\\x0
 LOST, BACK, OTHER = "trying again until the GDS answers", "the GDS answers again", "the GDS has another dictionary"
 
 
-@pytest.fixture
-def env(out):
-    """HOME: the history file of the prompt goes with the other output."""
-    return {**os.environ, "HOME": out, "TERM": "xterm", "NO_COLOR": "1"}
-
-
 def obeyed(seen):
     """What of HOSTILE a terminal would obey, in what was written to it."""
     return [bad for bad in ("\x1b]", "\x1b[2J", "\x9b", "\x07", "\u202e", "d\r\ne", "d\r\r\ne", "\x00", "\x08", "\x7f", "\x85", "\t", "\u200b", "\u2066", "\ufeff") if bad in seen]
 
 
-def prompt(fgds_bin, fake, env):
-    terminal = Terminal([fgds_bin, "repl", "--url", fake.url], env)
+def prompt(fgds_bin, fake):
+    terminal = Terminal([fgds_bin, "repl", "--url", fake.url])
     require("the prompt is drawn", terminal.expect(re.escape(PROMPT)), terminal.seen)
     wait_for("the stream of the prompt", lambda: fake.streams)
     return terminal
 
 
-def test_flight_text_with_escape_sequences_is_shown_as_visible_text(fgds_bin, out, env):
+def test_flight_text_with_escape_sequences_is_shown_as_visible_text(fgds_bin, out, monkeypatch):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO", f"A.b.{HOSTILE}"))
-    colour = {name: value for name, value in env.items() if name != "NO_COLOR"}
-    for name, shown in (("without colour", env), ("with colour", colour)):
-        terminal = prompt(fgds_bin, fake, shown)
+    for name, colour in (("without colour", False), ("with colour", True)):
+        with monkeypatch.context() as changed:
+            if colour:
+                changed.delenv("NO_COLOR")
+            terminal = prompt(fgds_bin, fake)
         at = len(terminal.seen)
         fake.emit(fake_gds.event(f"A.b.{HOSTILE}", HOSTILE, "WARNING_HI"))
         fake.emit(fake_gds.channel(f"A.b.{HOSTILE}", HOSTILE))
@@ -77,10 +71,10 @@ def test_flight_text_with_escape_sequences_is_shown_as_visible_text(fgds_bin, ou
         terminal.read()
         require(f"{name}: nothing of it reached the terminal as a control", not obeyed(terminal.seen), f"{obeyed(terminal.seen)} {terminal.seen!r}")
         coloured = "\x1b[31mWARNING_HI\x1b[0m" in terminal.seen
-        require(f"{name}: the severity is {'in red' if shown is colour else 'plain'}", coloured == (shown is colour), repr(terminal.seen))
+        require(f"{name}: the severity is {'in red' if colour else 'plain'}", coloured == colour, repr(terminal.seen))
 
     piped = subprocess.Popen([fgds_bin, "repl", "--url", fake.url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             env=env, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                             start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     process.adopt(piped)
     wait_for("the stream of the piped prompt", lambda: fake.streams)
     fake.emit(fake_gds.event(f"A.b.{HOSTILE}", HOSTILE))
@@ -94,32 +88,32 @@ def test_flight_text_with_escape_sequences_is_shown_as_visible_text(fgds_bin, ou
     fake.stop()
 
 
-def test_an_error_before_the_prompt_shows_no_control(fgds_bin, out, env):
+def test_an_error_before_the_prompt_shows_no_control(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     for path in ("/version", "/dictionary"):
         fake.fail = {path: (500, HOSTILE)}
-        terminal = Terminal([fgds_bin, "repl", "--url", fake.url], env)
+        terminal = Terminal([fgds_bin, "repl", "--url", fake.url])
         code = terminal.ended()
         terminal.read()
         require(f"{path} answers 500: the prompt ends with exit code 1 and the message as `{SHOWN}`",
                 code == 1 and f"error: 500 Internal Server Error: {SHOWN}" in terminal.seen and not obeyed(terminal.seen), f"{code} {terminal.seen!r}")
-    piped = subprocess.run([fgds_bin, "repl", "--url", fake.url], stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=30)
+    piped = subprocess.run([fgds_bin, "repl", "--url", fake.url], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
     printed = piped.stderr.decode(errors="replace")
     require("piped: the same", piped.returncode == 1 and f"error: 500 Internal Server Error: {SHOWN}" in printed and not obeyed(printed), repr(printed))
     fake.stop()
-    terminal = Terminal([fgds_bin, "repl", "--url", f"http://127.0.0.1:1/{HOSTILE}".replace("\x00", "")], env)  # an argument cannot hold NUL
+    terminal = Terminal([fgds_bin, "repl", "--url", f"http://127.0.0.1:1/{HOSTILE}".replace("\x00", "")])  # an argument cannot hold NUL
     code = terminal.ended()
     terminal.read()
     require("no GDS at `--url`: the address is in the error as visible text",
             code == 1 and "error: no GDS answers at http://127.0.0.1:1/a\\x1b]0;TITLE" in terminal.seen and not obeyed(terminal.seen), f"{code} {terminal.seen!r}")
 
 
-def test_what_is_typed_or_pasted(fgds_bin, out, env):
+def test_what_is_typed_or_pasted(fgds_bin, out):
     history = f"{out}/.fgds_history"
     with open(history, "w") as file:  # as `c381880f` could leave it
         file.write("#V2\ncmds plain\ncmds \x07\u202e\n")
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"), first_seq=0)
-    terminal = prompt(fgds_bin, fake, env)
+    terminal = prompt(fgds_bin, fake)
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
     answered = terminal.expect(r"CMD   A\.b\.GO \{\} by fgds-repl-\d+: sent", at)
@@ -179,9 +173,9 @@ def test_what_is_typed_or_pasted(fgds_bin, out, env):
     fake.stop()
 
 
-def test_what_is_pasted_while_a_command_is_sent(fgds_bin, out, env):
+def test_what_is_pasted_while_a_command_is_sent(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
-    terminal = prompt(fgds_bin, fake, env)
+    terminal = prompt(fgds_bin, fake)
     fake.delay = 1.0  # of the link: the prompt is not reading keys meanwhile
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
@@ -196,10 +190,10 @@ def test_what_is_pasted_while_a_command_is_sent(fgds_bin, out, env):
     fake.stop()
 
 
-def test_a_gds_that_refuses_the_stream(fgds_bin, out, env):
+def test_a_gds_that_refuses_the_stream(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     fake.no_stream = True
-    terminal = Terminal([fgds_bin, "repl", "--url", fake.url], env)
+    terminal = Terminal([fgds_bin, "repl", "--url", fake.url])
     lost = terminal.expect(LOST)
     wait_for("the prompt to ask for the stream three more times", lambda: terminal.read() or fake.stream_refusals >= 4, 60)
     require("one line says so, and more refusals add none", lost and terminal.seen.count(LOST) == 1 and "404" in terminal.seen, terminal.seen)
@@ -213,10 +207,10 @@ def test_a_gds_that_refuses_the_stream(fgds_bin, out, env):
     fake.stop()
 
 
-def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out, env):
+def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out):
     port = free_port()
     fake = fake_gds.Fake(port, fake_gds.dictionary("A.b.GO"), kinds=("fprime.event", "fprime.command"))
-    terminal = prompt(fgds_bin, fake, env)
+    terminal = prompt(fgds_bin, fake)
     try:
         missing = terminal.expect("the GDS has no records of kind fprime.channel: none are shown")
         fake.emit(fake_gds.event("A.b.Seen", "an event"))
@@ -266,13 +260,13 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out
         fake.stop()
 
 
-def test_signals_put_the_terminal_back_and_keep_the_history(fgds_bin, out, env):
+def test_signals_put_the_terminal_back_and_keep_the_history(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     history = f"{out}/.fgds_history"
     for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGINT, signal.SIGALRM, signal.SIGUSR1, signal.SIGUSR2):
         if os.path.exists(history):
             os.remove(history)
-        terminal = prompt(fgds_bin, fake, env)
+        terminal = prompt(fgds_bin, fake)
         at = len(terminal.seen)
         terminal.type(f"cmds {number.name}\r")
         terminal.expect(re.escape(PROMPT), terminal.expect(f"cmds {number.name}", at)[1])  # the line is entered
@@ -292,10 +286,10 @@ def test_signals_put_the_terminal_back_and_keep_the_history(fgds_bin, out, env):
 
 
 
-def test_a_command_whose_record_is_not_stored_yet(fgds_bin, out, env):
+def test_a_command_whose_record_is_not_stored_yet(fgds_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     fake.late = True
-    terminal = prompt(fgds_bin, fake, env)
+    terminal = prompt(fgds_bin, fake)
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
     said = terminal.expect(r"sent; its record is not stored yet", at)

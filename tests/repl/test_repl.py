@@ -9,7 +9,6 @@
 
 What the terminal received is kept in `<out>/transcript.txt`.
 """
-import os
 import re
 import signal
 import subprocess
@@ -28,17 +27,15 @@ def packets(proxy, scid):
 
 
 def test_prompt_against_ref(fgds_bin, ref_bin, dictionary, out):
-    # HOME: the history file of the prompt goes with the other output.
-    env = {**os.environ, "HOME": out, "TERM": "xterm", "NO_COLOR": "1"}
     with flight(fgds_bin, ref_bin, dictionary, out, proxied=True) as gds:
-        session(gds, env, wire.spacecraft_id(dictionary))
+        session(gds, wire.spacecraft_id(dictionary))
 
 
 def completions(gds, after):
     return [r for r in gds.records(EVENT, after_seq=after) if r["body"]["name"].endswith("OpCodeCompleted")]
 
 
-def session(gds, env, scid):
+def session(gds, scid):
     proxy, url = gds.proxy, gds.url
 
     def command_send():
@@ -52,7 +49,7 @@ def session(gds, env, scid):
     # The events of this command are over before the prompt starts.
     reference = command_send()
 
-    terminal = Terminal([gds.binary, "repl", "--url", url], env)
+    terminal = Terminal([gds.binary, "repl", "--url", url])
     try:
         require("the prompt is drawn", terminal.expect(re.escape(PROMPT)), terminal.seen)
         terminal.type("mute channels\r")
@@ -134,7 +131,7 @@ def session(gds, env, scid):
     # Without a terminal on the standard input: the stream is printed and nothing is read.
     # With the default action for SIGINT, whatever this check itself was started with.
     stream = subprocess.Popen([gds.binary, "repl", "--url", url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env=env, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                              start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     process.adopt(stream)
     printed = read_until(stream.stdout, " CHAN  ")
     command_send()

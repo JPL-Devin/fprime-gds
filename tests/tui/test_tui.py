@@ -9,7 +9,6 @@
 The screen after the commands is kept in `<out>/screen.txt`.
 """
 import json
-import os
 import re
 import subprocess
 import termios
@@ -37,7 +36,6 @@ def test_screen_against_ref(fgds_bin, ref_bin, dictionary, out):
 
 def session(gds, dictionary):
     proxy, url, scid = gds.proxy, gds.url, wire.spacecraft_id(dictionary)
-    env = {**os.environ, "TERM": "xterm", "NO_COLOR": "1"}
     with open(dictionary) as file:
         last = max(command["name"] for command in json.load(file)["commands"])
 
@@ -48,7 +46,7 @@ def session(gds, dictionary):
     wait_for("the command to complete", lambda: [
         r for r in gds.records(EVENT, after_seq=start) if r["body"]["name"].endswith("OpCodeCompleted")])
 
-    screen = Screen([gds.binary, "tui", "--url", url], env, ROWS, COLUMNS)
+    screen = Screen([gds.binary, "tui", "--url", url], ROWS, COLUMNS)
     try:
         titles = screen.expect(lambda: all(title in screen.text() for title in (" Events and commands ", " Channels: ", "fgds> ")))
         require("the three panes are drawn on the alternate screen", titles and screen.modes.get(1049), screen.text())
