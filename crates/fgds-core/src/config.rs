@@ -32,7 +32,7 @@ impl PluginConfig {
         T::Err: std::fmt::Display,
     {
         let Some(text) = self.get(name) else { return Ok(None) };
-        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: {text:?} is not accepted: {e}")))
+        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: \"{text}\" is not accepted: {e}")))
     }
 
     pub fn set(&mut self, key: &str, value: &str) {

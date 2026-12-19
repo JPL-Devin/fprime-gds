@@ -22,8 +22,8 @@ const OPTIONS: [(&str, &str); 8] = [
     ("storage", "Storage"),
     ("database", "Database file of the storage [default: one per log directory]"),
     ("logs", "Directory that receives one log directory per run"),
-    ("bind", "Address of the HTTP server"),
     ("allow-host", "Names the server is reached by besides localhost and its address, separated by commas"),
+    ("bind", "Address of the HTTP server"),
 ];
 
 /// The argument of option `name` of `plugin`: `--<plugin>-<name>`.
