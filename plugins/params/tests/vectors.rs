@@ -118,7 +118,7 @@ fn every_type_round_trips() {
     assert!(to_csv(&decoded).contains("c,T,\"a \"\"b\"\", c\",string,7"));
     assert_eq!(
         to_seq(&values[..2], true),
-        "; Autocoded sequence file from JSON\nR00:00:00 a.b.B_PRM_SET true\na.b.B_PRM_SAVE\nR00:00:00 a.b.F_PRM_SET 2.5\na.b.F_PRM_SAVE"
+        "; Autocoded sequence file from JSON\nR00:00:00 a.b.B_PRM_SET true\nR00:00:00 a.b.B_PRM_SAVE\nR00:00:00 a.b.F_PRM_SET 2.5\nR00:00:00 a.b.F_PRM_SAVE"
     );
     // The quotes inside a struct are doubled: the file is valid CSV.
     assert!(to_csv(&decoded).contains("c,S,\"{\"\"x\"\":18446744073709551615,"), "{}", to_csv(&decoded));

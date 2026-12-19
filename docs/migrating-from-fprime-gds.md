@@ -76,6 +76,8 @@ Output that differs:
 - `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
   wraps each in a description of its type. Type names are FPP names (`U32`).
 - `prm-decode` writes the values in the shape `prm-write` reads.
+- `prm-write seq --save` puts a time tag on each `_PRM_SAVE` line, so the sequence compiles (the Python tool
+  leaves these lines without one).
 - `seqgen` errors are `<file>:<line>:<column>: syntax error: unexpected ...`.
 
 ## The page

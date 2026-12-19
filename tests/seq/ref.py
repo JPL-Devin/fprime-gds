@@ -203,6 +203,17 @@ def typed(args, dictionary):
           f"decoded to the same values (JSON)")
 
 
+def saved(args, python, rust):
+    """`--save`: the Python tool writes the save lines without a time tag, which no compiler takes; fgds
+    writes the same file with the tag, and it compiles."""
+    tagged = "\n".join(line if line.startswith((";", "R")) else f"R00:00:00 {line}" for line in python.read_text().split("\n"))
+    if rust.read_text() != tagged:
+        failures.append(f"prm-write seq --save: {rust} is not {python} with a time tag on each save line")
+    done = run(args.fgds, "seqgen", rust, args.out / "params--save.rs.bin", "--dictionary", args.dictionary)
+    if done.returncode:
+        failures.append(f"prm-write seq --save: fgds seqgen refuses the file\n{done.stdout}{done.stderr}")
+
+
 def parameters(args, dictionary):
     source = args.out / "params.json"
     source.write_text("{}")
@@ -215,7 +226,10 @@ def parameters(args, dictionary):
             if done.returncode:
                 failures.append(f"prm-write {form} ({tool}): exit {done.returncode}\n{done.stdout}{done.stderr}")
             outputs.append(output)
-        same(f"prm-write {form} {options}", *outputs)
+        if options:
+            saved(args, *outputs)
+        else:
+            same(f"prm-write {form} {options}", *outputs)
     typed(args, dictionary)
     dat = args.out / "params.py.dat"
     if not dat.exists():

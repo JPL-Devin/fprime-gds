@@ -69,7 +69,8 @@ def answers(client, command, streaming=lambda: True):
     with client.stream(COMMAND) as stream:
         wait_for("the stream to be open", streaming)
         client.post("commands", {"name": command, "args": []})
-        seen["stream"] = next(iter(stream))
+        # The record of the refusal above may still be on its way to the stream: the one of this send is read.
+        seen["stream"] = next(record for record in stream if record["body"].get("outcome") != "rejected")
     return {request: shape(answer) for request, answer in seen.items()}
 
 

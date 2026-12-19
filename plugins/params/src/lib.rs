@@ -137,14 +137,15 @@ fn checksum(data: &[u8]) -> u32 {
     !fgds_core::crc32(data)
 }
 
-/// The text of a command sequence that sets these values; with `save`, also saves each.
+/// The text of a command sequence that sets these values; with `save`, also saves each. Every line has a
+/// time tag, so `seqgen` takes the file (the Python tool leaves the save lines without one).
 pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> String {
     let mut lines = vec!["; Autocoded sequence file from JSON".to_string()];
     for (param, value) in values {
         let command = format!("{}.{}", param.component, param.name.to_uppercase());
         lines.push(format!("R00:00:00 {command}_PRM_SET {}", fgds_core::offline::json_line(value)));
         if save {
-            lines.push(format!("{command}_PRM_SAVE"));
+            lines.push(format!("R00:00:00 {command}_PRM_SAVE"));
         }
     }
     lines.join("\n")
