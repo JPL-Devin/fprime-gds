@@ -45,8 +45,9 @@ def test_the_numeric_channels_are_offered_in_identifier_order_and_array_elements
 
 
 def test_a_chart_plots_from_the_first_sample_after_it_was_chosen_and_changes_size(page, charts, gds):
-    before = samples(gds, COUNTER)
-    assert before, "the counter has samples before the chart"
+    # The counter has samples before the chart.
+    gds.send(NO_OP)
+    before = wait_for("a sample of the counter", lambda: samples(gds, COUNTER))
     charts.locator(".chart-channel").first.select_option(COUNTER)
     canvas = charts.locator("canvas")
     expect(canvas).to_have_count(1)

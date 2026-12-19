@@ -71,8 +71,12 @@ def array_channel(gds):
     dictionary = gds.client.dictionary()
     arrays = {t["qualifiedName"] for t in dictionary["typeDefinitions"]
               if t["kind"] == "array" and t["size"] >= 2 and t["elementType"]["kind"] in ("integer", "float")}
-    sampled = {r["body"]["name"] for r in gds.client.latest(CHANNEL)}
-    name = next(c["name"] for c in dictionary["telemetryChannels"] if c["type"]["name"] in arrays and c["name"] in sampled)
+    names = [c["name"] for c in dictionary["telemetryChannels"] if c["type"]["name"] in arrays]
+
+    def sampled():
+        have = {r["body"]["name"] for r in gds.client.latest(CHANNEL)}
+        return [name for name in names if name in have]
+    name = wait_for("a sample of an array channel", sampled)[0]
     return name.rsplit(".", 1)[0], name
 
 

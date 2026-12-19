@@ -54,8 +54,9 @@ def test_errors_are_listed_and_marked_as_the_text_is_written_and_nothing_is_buil
     write("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_TEST_CMD_1\n"
           "  R00:00:02 CdhCore.cmdDisp.CMD_NO_OP 1, 2\n")
     # As it is written: every error with its line and column, listed under the editor and marked in it.
-    where = lambda: [(r.locator("td").nth(0).inner_text(), r.locator("td").nth(1).inner_text())
-                     for r in tab.locator("#sequence-problems tbody tr").all()]
+    # Read in one step: the list is drawn again as the text is checked.
+    where = lambda: [tuple(cells) for cells in page.eval_on_selector_all(  # noqa: E731
+        "#sequence-problems tbody tr", "(rows) => rows.map((row) => [row.cells[0].innerText, row.cells[1].innerText])")]
     wait_for("the errors of the text", lambda: len(where()) == 2)
     assert where() == [("2:1", "CdhCore.cmdDisp.CMD_TEST_CMD_1 takes 3 arguments, 0 given"),
                        ("3:3", "CdhCore.cmdDisp.CMD_NO_OP takes 0 arguments, 2 given")], where()

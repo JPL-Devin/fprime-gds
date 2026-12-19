@@ -59,7 +59,7 @@ def test_a_wrong_value_is_refused_in_the_page_or_by_the_gds(page, gds):
         page.click("#command-send")
         if message is None:
             expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
-            assert len(flown(gds)) == sent + 1, (name, text)
+            wait_for(f"the record of {name}={text!r}", lambda: len(flown(gds)) == sent + 1, 10)
         else:
             expect(page.locator("#command-message.error-text")).to_contain_text(message)
             assert ("invalid" in page.get_attribute(f"[data-arg={name}]", "class")) == (text == ""), (name, text)
