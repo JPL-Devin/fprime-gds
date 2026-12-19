@@ -29,7 +29,7 @@ impl Plugin for ReplPlugin {
         Manifest {
             name: "repl",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec![kinds::EVENT, kinds::CHANNEL, kinds::COMMAND],
+            requires_kinds: vec![kinds::EVENT, kinds::COMMAND],
             requires_routes: vec!["commands"],
             ..Default::default()
         }

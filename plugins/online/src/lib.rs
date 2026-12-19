@@ -25,7 +25,7 @@ impl Plugin for OnlinePlugin {
         Manifest {
             name: "online",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec![kinds::EVENT, kinds::CHANNEL],
+            requires_kinds: vec![kinds::EVENT],
             requires_routes: vec!["commands"],
             ..Default::default()
         }
