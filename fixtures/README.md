@@ -6,6 +6,9 @@ against them (design: `docs/design/requirements-and-architecture.md`, section 6.
 - Source repository: `JPL-Devin/fprime-gds`, branch `devel`, commit `de71b640e9ad95d5d4e0b4aa49fc954de873575b`.
 - Tool versions: `VERSIONS.txt` (Python 3.12.16, fprime-tools 4.4.0, pytest 9.2.0, lark 1.3.1; the
   file lists every installed package).
+- The fixtures are frozen: `cargo test` checks `fgds` against them on every push, and they change only when
+  the behaviour they describe is meant to change. `tools/` regenerates them from that commit of the Python
+  GDS and is kept as long as the Python GDS is a reference.
 - Nothing here is written by hand except this file and `tools/`. Everything else is either copied
   unchanged from the Python repository or produced by running the Python code.
 

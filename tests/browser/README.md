@@ -1,29 +1,22 @@
 # Browser checks
 
-`run.sh` is run by `scripts/check.sh` (or alone, from the repository root, with `FGDS`,
-`REF_BIN`, `DICTIONARY` and `OUT` set). It installs Playwright 1.60.0 and its
-Chromium in `target/browser-venv` on the first run and runs `ui.py` against the stock
-binary `$FGDS` and the stock `Ref` (CCSDS framing).
+The page in Chromium (Playwright, `tests/requirements.txt`) against the stock binary and the stock `Ref`
+(CCSDS framing). One file per tab; each test opens a page of its own and fails when the page has a script
+error or a console error.
 
-`examples/browser-gds` is the stock GDS plus a tab whose element throws; only the check
-of a failing tab runs it.
+| File | What it checks |
+|---|---|
+| `test_shell.py` | every tab loads; the header; the data-flow indicator; the address of each tab; the counters and Clear All; every request goes to the GDS itself |
+| `test_commanding.py` | typed inputs, numbers typed key by key (the packet sent), booleans, enums, strings, markup shown as text, the history, the Command String, the command search, parameter commands |
+| `test_events.py` | events of a command in the severity colour; the records of the API, none repeated or missing; pause, filter, severity boxes, component list, columns |
+| `test_channels.py` | values that follow the telemetry; `channels_display_last_received`; component list, an array opened into its members; Edit View; columns |
+| `test_files.py` | Uplink: staged files, packet selection, destinations, names, a refused file, the queue; Downlink: a file and a part of a file, download |
+| `test_data_products.py` | a product `Ref` downlinks is listed, decoded, filtered and downloaded |
+| `test_charts.py` | the entries offered; a channel plotted as it arrives; zoom, pan, Lock Scale, pause, collapse; export; Load |
+| `test_sequences.py` | the editor and its errors; Build; a sequence uplinked and run; completion |
+| `test_dashboard.py` | a definition file refused or shown live; the dashboard last loaded; what a definition names wrongly |
+| `test_plugins.py` | `examples/browser-gds` (the stock GDS plus a tab whose element throws and a widget type): an error panel names the plugin, the other tabs work |
+| `test_tables.py` | no `Ref`: the test is the flight side. 120,000 events in the shared table, CSV export, the theme, the problems of the Advanced tab, a stored run, a stream the server ends, the link going down |
 
-## `ui.py`: the page against a running `Ref`
-
-- each tab loads and shows data; the status bar reports the link;
-- `CMD_NO_OP` sent from the Commanding tab shows its events in the Events tab, in the
-  severity colour;
-- a text for an `I32` and 300 for a `U8` are refused in the page; enum inputs are sent;
-- a string that contains HTML is shown as text in the command history, Events and Logs;
-- a command history row loads into the form and is sent again;
-- a channel value changes while the page stays open;
-- the Events table has the records of the API, none repeated or missing; pause, resume, filter;
-- every request goes to the GDS itself (content security policy);
-- Uplink: a file chosen in the page is queued, resumed, finishes, and `Ref` has written the same bytes;
-- Downlink: a file sent by `Ref` is listed as finished and downloads from the page with the same bytes;
-- Data Products: a product `Ref` downlinks into the watched directory appears, and its detail opens decoded;
-- a stream the server ends (`lagged`, or cut) is opened again after the last record delivered;
-- no page error and no console error in any of the nine tabs;
-- with the broken tab: an error panel names its plugin, the other tabs work, Events stays live.
-
-Screenshots of each tab are written to `$OUT/ui`.
+`pages.py` holds what the tests do in the page (show a tab, read a table); `conftest.py` the GDS, `Ref` and
+the page. Screenshots are written to the output directory of the test (`target/check/tests/browser/...`).

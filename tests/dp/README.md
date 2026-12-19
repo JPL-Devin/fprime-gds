@@ -1,14 +1,12 @@
 # Data product checks
 
-`tests/dp/run.sh` is run by `scripts/check.sh` and can be run alone from the repository root.
-
-| Step | What is compared | Ground truth |
+| Where | What is compared | Ground truth |
 |---|---|---|
-| 1 | `cargo test -p data-products`: `fixtures.rs` (library on every product and mode), `index.rs` (watched directory), `robustness.rs` (truncated, corrupted and random inputs never panic) | `fixtures/dp/expected` |
-| 2 | `fgds dp` on 18 products x 10 modes and on the 22 cases of `cli_cases.json`: exit code, decoded values, files written | `fixtures/dp/expected` |
-| 3 | A running GDS with a watched directory: tab and assets, list, duplicate content, symbolic link, invalid product, export, missing and changed files | `fixtures/dp/expected` for the exported JSON |
+| `cargo test -p data-products` | `fixtures.rs` (library on every product and mode), `index.rs` (watched directory), `robustness.rs` (truncated, corrupted and random inputs never panic) | `fixtures/dp/expected` |
+| `test_dp_cli.py` | `fgds dp` on every product in every recorded mode and on every case of `cli_cases.json`: exit code, decoded values, files written | `fixtures/dp/expected` |
+| `test_dp_server.py` | A running GDS with a watched directory: tab module, list, duplicate content, symbolic link, invalid product, export, missing and changed files | `fixtures/dp/expected` for the exported JSON |
 
-Steps 2 and 3 run `$FGDS`, the stock binary.
+The two pytest files run the stock binary and need no flight software.
 
 ## Comparison rules
 
