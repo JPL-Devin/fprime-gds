@@ -1,6 +1,6 @@
 # Comparison with the Python GDS
 
-Section 6.1 of the design: the current `fprime-gds` is the reference for what `fgds` must report.
+The current `fprime-gds` is the reference for what `fgds` must report.
 `compare.py` runs both and fails on any difference that is not listed here.
 
 This is the `compare` level of `scripts/check.sh`: it runs each night and on request, not on every push

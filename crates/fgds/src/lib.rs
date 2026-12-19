@@ -1,4 +1,4 @@
-//! Composition of a GDS binary (section 4.3 of the design):
+//! Composition of a GDS binary (docs/plugins.md, "A project binary"):
 //!
 //! ```no_run
 //! fn main() -> std::process::ExitCode {

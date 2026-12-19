@@ -1,4 +1,4 @@
-//! F Prime data products (design section 3.6 and CLI-5).
+//! F Prime data products (docs/user-guide.md, "Data products"; CLI-5).
 //!
 //! - `decode`, `validate`: the decoder and validator, a library usable without a GDS.
 //!   The decoded values are those of `fprime-dp` (`tests/dp/README.md`).

@@ -13,7 +13,7 @@ rust-version = "1.89"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# Direct dependencies are limited to section 5 of the design (MNT-5).
+# What more than one crate uses; a dependency of one crate is in its manifest (docs/architecture.md, "Dependencies").
 [workspace.dependencies]
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }

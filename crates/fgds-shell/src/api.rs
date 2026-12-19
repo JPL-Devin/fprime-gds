@@ -1,4 +1,4 @@
-//! The core routes of `/api/v1` (section 4.7 of the design). Values are encoded as
+//! The core routes of `/api/v1` (docs/api.md). Values are encoded as
 //! API-4 requires by `Record::to_json`.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};

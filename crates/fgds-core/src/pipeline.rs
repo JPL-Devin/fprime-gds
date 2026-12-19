@@ -68,7 +68,7 @@ struct Inner {
     status: Status,
 }
 
-/// The record pipeline: number, store, then broadcast (section 4.2). Cheap to clone.
+/// The record pipeline: number, store, then broadcast (docs/architecture.md, "The pipeline"). Cheap to clone.
 #[derive(Clone)]
 pub struct Records(Arc<Inner>);
 
@@ -267,7 +267,7 @@ impl Records {
 
     /// Publish a record. Returns its sequence number, assigned now; storage follows.
     /// Waits while the hand-off queue is full and storage is not failed, which makes a TCP link
-    /// wait (section 4.2).
+    /// wait.
     pub async fn publish(&self, new: NewRecord) -> Result<u64> {
         loop {
             let space = self.0.space.notified();

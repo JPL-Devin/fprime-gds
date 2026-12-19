@@ -1,5 +1,5 @@
 //! Storage `sqlite`: every run of a database file, with the dictionary of each run
-//! (sections 4.2 and 4.6 of the design, requirements STO).
+//! (docs/architecture.md, "The pipeline"; requirements STO).
 //!
 //! One connection writes and a few read, all on blocking threads, so a slow disk never
 //! holds a runtime thread and a query waits neither for a commit nor for another query.
