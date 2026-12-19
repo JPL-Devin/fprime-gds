@@ -578,8 +578,8 @@ mod tests {
     fn the_queue_is_full_by_its_files_or_by_their_bytes() {
         use super::{State, Transfer, TransferState, MAX_QUEUED_BYTES, MAX_QUEUED_FILES};
         let transfer = |state, size| Transfer { state, size, ..Transfer::new(String::new(), TransferState::Queued) };
-        let mut state = State::default();
-        state.uplinks = vec![transfer(TransferState::Queued, 1); MAX_QUEUED_FILES - 1];
+        let mut state =
+            State { uplinks: vec![transfer(TransferState::Queued, 1); MAX_QUEUED_FILES - 1], ..State::default() };
         // Ended transfers do not count.
         state.uplinks.extend(vec![transfer(TransferState::Finished, MAX_QUEUED_BYTES); 3]);
         assert_eq!(state.full(1, 0), None);

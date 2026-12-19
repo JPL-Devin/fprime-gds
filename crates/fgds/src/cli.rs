@@ -356,6 +356,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
             fgds_core::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
         {
             fgds_core::err!("warning: {warning}");
+            core.status.warn(&warning);
         }
         let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
         let app_arguments = core.start_link()?;

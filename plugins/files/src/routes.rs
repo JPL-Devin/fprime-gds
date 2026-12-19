@@ -367,7 +367,8 @@ mod tests {
         .unwrap();
         assert_eq!((chosen.packets, chosen.source.as_str()), (Some(vec![1, 3]), "/op/fprime-uplink/a.bin"));
         assert_eq!((chosen.chunk, chosen.cooldown), (Some(1000), Some(Duration::from_millis(500))));
-        let refused: [(fn(&mut Upload), &str); 9] = [
+        type Change = fn(&mut Upload);
+        let refused: [(Change, &str); 9] = [
             (|upload| upload.name = "dir/".into(), "not a usable file name"),
             (|upload| upload.destination = None, "no destination"),
             (|upload| upload.destination = Some("a\0".into()), "control character"),
