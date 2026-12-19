@@ -3,7 +3,7 @@
 //! filters and completion as the prompt; only the screen and the line editor are here.
 
 use crate::complete::Names;
-use crate::{loaded, reload, show, url_arg, view, Item, Session, PROMPT};
+use crate::{loaded, reload, show, view, Item, Session, PROMPT};
 use fgds_core::clap::{ArgMatches, Command};
 use fgds_core::kinds::{self, ChannelBody, EventBody};
 use fgds_core::serde_json::Value;
@@ -421,7 +421,6 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
 
     let ((api, follower), panes_of_stream) = (session.follower(), shared.clone());
     std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let own = api.name().to_string();
         let on = |item: Item| match item {
             Item::Record(record) if record["kind"] == kinds::CHANNEL => panes(&panes_of_stream).sample(record),
@@ -431,10 +430,10 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
                 line.into_iter().for_each(|line| panes(&panes_of_stream).add(line, tone));
             }
             Item::Note(note) => panes(&panes_of_stream).add(show::visible(&note), Tone::Warning),
-            Item::Dictionary(read) => panes(&panes_of_stream).add(reload(&follower.dictionary, read), Tone::Warning),
+            Item::Dictionary(read) => panes(&panes_of_stream).add(reload(&follower.dictionary, *read), Tone::Warning),
         };
-        let read = crate::loaded(&follower.dictionary).value.clone();
-        runtime.block_on(crate::stream(api, read, on));
+        let read = crate::loaded(&follower.dictionary).dictionary.json.clone();
+        let _ = fgds_client::block_on(crate::stream(api, read, on));
     });
 
     let flight = Arc::new(Flight::default());
@@ -517,7 +516,7 @@ impl Subcommand for Tui {
         Command::new("tui")
             .about("Three panes on a running GDS: events and commands, latest channel values, command line")
             .after_help("The command line takes what `fgds repl` takes: type `help`. It needs a terminal.")
-            .arg(url_arg())
+            .arg(fgds_client::url_arg())
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
@@ -559,11 +558,11 @@ mod tests {
     use fgds_core::serde_json::json;
 
     fn names() -> Names {
-        Names::of(&json!({"commands": [
-            {"name": "A.disp.CMD_NO_OP", "formalParams": []},
-            {"name": "A.disp.CMD_NO_OP_STRING", "formalParams": []},
-            {"name": "B.other.CMD_GO", "formalParams": []},
-        ]}))
+        let command = |name: &str| (name.to_string(), Vec::new());
+        Names {
+            commands: ["A.disp.CMD_NO_OP", "A.disp.CMD_NO_OP_STRING", "B.other.CMD_GO"].map(command).into(),
+            ..Names::default()
+        }
     }
 
     #[test]

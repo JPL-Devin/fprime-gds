@@ -7,11 +7,11 @@ mod items;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use fgds_client::Client;
+use fgds_client::{block_on, url_arg, Client};
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::kinds;
 use fgds_core::serde_json::{json, Value};
-use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result, Subcommand};
+use fgds_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result, Subcommand};
 use items::{Filter, Item};
 use std::io::Write;
 use std::process::ExitCode;
@@ -38,10 +38,6 @@ impl Plugin for OnlinePlugin {
         reg.add_subcommand(Arc::new(CommandSend))?;
         reg.add_subcommand(Arc::new(SendRaw))
     }
-}
-
-fn url_arg() -> Arg {
-    Arg::new("url").long("url").value_name("URL").help("Address of the running GDS [default: the configured --bind]")
 }
 
 /// What was asked for is not done: why, on standard error.
@@ -76,16 +72,8 @@ fn filter_args() -> [Arg; 4] {
     ]
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)
-}
-
 fn api(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
-    let base = match args.get_one::<String>("url") {
-        Some(url) => fgds_client::base_url(url),
-        None => (env.client)()?.base_url,
-    };
-    Ok(Client::new(base, "fgds-cli".into()))
+    Client::for_cli(args, env, "fgds-cli")
 }
 
 fn print(item: &Item, json: bool) {
@@ -97,19 +85,18 @@ fn print(item: &Item, json: bool) {
 }
 
 /// The dictionary `--dictionary` names on the command line, for the listings: they then need no running GDS.
-fn named_dictionary(args: &ArgMatches) -> std::result::Result<Option<Value>, String> {
+fn named_dictionary(args: &ArgMatches) -> std::result::Result<Option<Dictionary>, String> {
     let Some(path) = args.try_get_one::<String>("dictionary").ok().flatten() else { return Ok(None) };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("dictionary file {path}: {e}"))?;
-    fgds_core::serde_json::from_str(&text).map(Some).map_err(|e| format!("dictionary file {path}: {e}"))
+    Dictionary::load(std::path::Path::new(path)).map(Some).map_err(|e| e.to_string())
 }
 
 /// The dictionary the names are listed from: the one `--dictionary` names, else the one of the running GDS.
-async fn dictionary_of(api: &Client, given: Option<Value>) -> Result<Value> {
+async fn dictionary_of(api: &Client, given: Option<Dictionary>) -> Result<Dictionary> {
     if let Some(dictionary) = given {
         return Ok(dictionary);
     }
     api.check_version().await?;
-    Ok(api.get("/dictionary", &[]).await?)
+    Ok(api.dictionary().await?)
 }
 
 /// `fgds events` and `fgds channels`.
@@ -171,7 +158,7 @@ impl Subcommand for Records {
         let json = args.get_flag("json");
         // Zero and below mean no limit.
         let timeout = args.get_one::<f64>("timeout").copied().filter(|t| *t > 0.0);
-        runtime()?.block_on(async {
+        block_on(async {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;
                 let definitions =
@@ -213,12 +200,12 @@ impl Subcommand for Records {
                 () = limit => Ok(if shown.get() { ExitCode::SUCCESS } else { ExitCode::FAILURE }),
                 () = fgds_core::interrupt() => Ok(ExitCode::SUCCESS),
             }
-        })
+        })?
     }
 }
 
 /// The commands of `dictionary` that the filters accept.
-fn list_commands(args: &ArgMatches, dictionary: &Value) -> ExitCode {
+fn list_commands(args: &ArgMatches, dictionary: &Dictionary) -> ExitCode {
     let filter = Filter::from(args);
     let json = args.get_flag("json");
     items::commands(dictionary).iter().filter(|item| filter.accepts(item, json)).for_each(|item| print(item, json));
@@ -242,10 +229,10 @@ impl Subcommand for Commands {
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let api = api(args, env)?;
-        runtime()?.block_on(async {
+        block_on(async {
             api.check_version().await?;
-            Ok(list_commands(args, &api.get("/dictionary", &[]).await?))
-        })
+            Ok(list_commands(args, &api.dictionary().await?))
+        })?
     }
 }
 
@@ -309,7 +296,7 @@ impl Subcommand for CommandSend {
             }
             ExitCode::FAILURE
         };
-        runtime()?.block_on(async {
+        block_on(async {
             let Some(name) = name.filter(|_| !listing) else {
                 return Ok(list_commands(args, &dictionary_of(&api, given).await?));
             };
@@ -323,7 +310,7 @@ impl Subcommand for CommandSend {
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    let dictionary = api.get("/dictionary", &[]).await?;
+                    let dictionary = api.dictionary().await?;
                     let commands = items::commands(&dictionary);
                     let Some(command) = commands.iter().find(|c| c.name == *name) else {
                         return Ok(unknown(name, &commands));
@@ -334,7 +321,7 @@ impl Subcommand for CommandSend {
                 }
             }
             Ok(ExitCode::SUCCESS)
-        })
+        })?
     }
 }
 
@@ -343,13 +330,10 @@ impl Subcommand for CommandSend {
 fn hex_bytes(text: &str) -> std::result::Result<Vec<u8>, String> {
     let digits: String =
         text.split_whitespace().map(|group| group.trim_start_matches("0x").trim_start_matches("0X")).collect();
-    if let Some(other) = digits.chars().find(|c| !c.is_ascii_hexdigit()) {
-        return Err(format!("{other:?} is not a hexadecimal digit"));
-    }
-    if digits.len() & 1 == 1 {
-        return Err(format!("{} hexadecimal digits are not a whole number of bytes", digits.len()));
-    }
-    hex::decode(digits).map_err(|e| e.to_string())
+    fgds_core::unhex(&digits).map_err(|wrong| match wrong {
+        Some(other) => format!("{other:?} is not a hexadecimal digit"),
+        None => format!("{} hexadecimal digits are not a whole number of bytes", digits.len()),
+    })
 }
 
 /// `fgds send-raw`: bytes sent as one packet, framed and nothing else.
@@ -393,17 +377,17 @@ impl Subcommand for SendRaw {
             Err(missing) => return Ok(not_done("sent", missing)),
         };
         let api = api(args, env)?;
-        runtime()?.block_on(async {
+        block_on(async {
             api.check_version().await?;
             if let Some(path) = args.get_one::<String>("bin-path") {
                 fgds_core::out!("Read {} bytes from {path}", data.len());
             }
             if args.get_flag("verbose") {
-                fgds_core::out!("Sending {} bytes of raw data: {}", data.len(), hex::encode(&data));
+                fgds_core::out!("Sending {} bytes of raw data: {}", data.len(), fgds_core::hex(&data));
             }
             api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await?;
             Ok(ExitCode::SUCCESS)
-        })
+        })?
     }
 }
 

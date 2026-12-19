@@ -31,6 +31,30 @@ fn loads_definitions() {
 }
 
 #[test]
+fn definitions_keep_their_annotation_and_the_name_of_their_type() {
+    let mut json: Value = serde_json::from_str(DICT).unwrap();
+    json["commands"][0]["annotation"] = json!("Sets the colour");
+    json["commands"][0]["formalParams"][1]["annotation"] = json!("How bright");
+    json["commands"][0]["formalParams"][1]["type"] = json!({"name": "FwOpcodeType", "kind": "qualifiedIdentifier"});
+    json["events"][0]["annotation"] = json!("A no-op");
+    json["telemetryChannels"][0]["annotation"] = json!("The bus");
+    let d = Dictionary::parse("small.json", &json.to_string()).unwrap();
+    let set = d.command("T.c.SET").unwrap();
+    assert_eq!((set.description.as_str(), set.params[0].description.as_str()), ("Sets the colour", ""));
+    let level = &set.params[1];
+    assert_eq!(
+        (level.description.as_str(), level.declared.as_str(), &level.ty),
+        ("How bright", "FwOpcodeType", &Type::U32)
+    );
+    assert_eq!(d.event(1).unwrap().description, "A no-op");
+    assert_eq!(
+        (d.channel(3).unwrap().description.as_str(), d.channel(3).unwrap().declared.as_str()),
+        ("The bus", "F32")
+    );
+    assert_eq!(d.channel(4).unwrap().description, "");
+}
+
+#[test]
 fn scalar_round_trips() {
     let d = dict();
     let int = |bits, signed| Type::Int { bits, signed };

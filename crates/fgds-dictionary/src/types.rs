@@ -66,6 +66,10 @@ impl Type {
 pub struct Param {
     pub name: String,
     pub ty: Type,
+    /// The type as the dictionary names it: an alias by its own name, not by what it stands for.
+    pub declared: String,
+    /// The annotation of the dictionary, empty when there is none.
+    pub description: String,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +77,7 @@ pub struct Command {
     pub name: String,
     pub opcode: u32,
     pub params: Vec<Param>,
+    pub description: String,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +87,7 @@ pub struct Event {
     pub severity: String,
     pub format: String,
     pub params: Vec<Param>,
+    pub description: String,
 }
 
 #[derive(Debug, Clone)]
@@ -89,7 +95,10 @@ pub struct Channel {
     pub name: String,
     pub id: u32,
     pub ty: Type,
+    /// The type as the dictionary names it.
+    pub declared: String,
     pub format: Option<String>,
+    pub description: String,
 }
 
 /// A flight time tag as it is on the wire.

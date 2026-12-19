@@ -1,9 +1,7 @@
 //! `fgds repl`: the prompt on a terminal, and the stream alone without one. Everything `fgds tui`
 //! does not use is here: the line editor (rustyline), what it may take, and printing above it.
 
-use crate::{
-    loaded, reload, restore_on_signal, show, stream, url_arg, view, Dictionary, Follower, Item, Session, PROMPT,
-};
+use crate::{loaded, reload, restore_on_signal, show, stream, view, Current, Follower, Item, Session, PROMPT};
 use fgds_client::Client;
 use fgds_core::clap::{ArgMatches, Command};
 use fgds_core::{CliEnv, Error, Result, Subcommand};
@@ -21,9 +19,9 @@ async fn stream_lines(api: Client, session: Follower, colour: bool, mut print: i
     let on = |item: Item| match item {
         Item::Record(record) => view(&session.shared).line(record, &own, colour).into_iter().for_each(&mut print),
         Item::Note(note) => print(show::visible(&note)),
-        Item::Dictionary(read) => print(reload(&session.dictionary, read)),
+        Item::Dictionary(read) => print(reload(&session.dictionary, *read)),
     };
-    let read = loaded(&session.dictionary).value.clone();
+    let read = loaded(&session.dictionary).dictionary.json.clone();
     stream(api, read, on).await;
 }
 
@@ -138,7 +136,7 @@ impl rustyline::ConditionalEventHandler for Typed {
 }
 
 struct Helper {
-    dictionary: Dictionary,
+    dictionary: Current,
     shown: Shown,
 }
 
@@ -220,8 +218,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     let (api, follower) = session.follower();
     let above = shown.clone();
     std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        runtime.block_on(stream_lines(api, follower, colour, |line| print_above(&above, &line)));
+        let _ = fgds_client::block_on(stream_lines(api, follower, colour, |line| print_above(&above, &line)));
     });
     loop {
         *screen(&shown) = Screen { state: Row::Typed, ..Default::default() };
@@ -268,7 +265,7 @@ impl Subcommand for Repl {
                 "Type `help` at the prompt. When the standard input is not a terminal, nothing is read: \
                  events, channel samples and commands are printed until interrupted.",
             )
-            .arg(url_arg())
+            .arg(fgds_client::url_arg())
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {

@@ -13,10 +13,10 @@ mod tui;
 use base64::Engine;
 use complete::Names;
 use fgds_client::{Client, ClientError, StreamMessage};
-use fgds_core::clap::{Arg, ArgMatches};
+use fgds_core::clap::ArgMatches;
 use fgds_core::kinds::{self, EventBody};
 use fgds_core::serde_json::{json, Value};
-use fgds_core::{CliEnv, Error, Manifest, Plugin, Registry, Result};
+use fgds_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result};
 use filter::Filter;
 use line::Line;
 use std::sync::{Arc, Mutex};
@@ -91,7 +91,7 @@ fn view(shared: &Shared) -> std::sync::MutexGuard<'_, View> {
 enum Item<'a> {
     Record(&'a Value),
     Note(String),
-    Dictionary(Value),
+    Dictionary(Box<Dictionary>),
 }
 
 /// The waits between two attempts to open the stream: the first, and the longest.
@@ -144,10 +144,10 @@ async fn stream(api: Client, mut dictionary: Value, mut on: impl FnMut(Item)) {
     let mut without = Vec::new();
     loop {
         // A GDS started again may have another dictionary under the same version: the content is compared.
-        if let Ok(read) = api.get("/dictionary", &[]).await {
-            if read != dictionary {
-                dictionary.clone_from(&read);
-                on(Item::Dictionary(read));
+        if let Ok(read) = api.dictionary().await {
+            if read.json != dictionary {
+                dictionary.clone_from(&read.json);
+                on(Item::Dictionary(Box::new(read)));
             }
         }
         let (kinds, missing) = kinds(&api).await;
@@ -189,30 +189,30 @@ async fn stream(api: Client, mut dictionary: Value, mut on: impl FnMut(Item)) {
 
 /// The dictionary of the GDS as last read, with the names Tab completes.
 struct Loaded {
-    value: Value,
+    dictionary: Dictionary,
     names: Names,
 }
 
-type Dictionary = Arc<Mutex<Arc<Loaded>>>;
+type Current = Arc<Mutex<Arc<Loaded>>>;
 
-fn loaded(dictionary: &Dictionary) -> Arc<Loaded> {
-    dictionary.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+fn loaded(current: &Current) -> Arc<Loaded> {
+    current.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
 }
 
-fn load(value: Value) -> Arc<Loaded> {
-    Arc::new(Loaded { names: Names::of(&value), value })
+fn load(dictionary: Dictionary) -> Arc<Loaded> {
+    Arc::new(Loaded { names: Names::of(&dictionary), dictionary })
 }
 
 /// Takes the dictionary the stream has read from a GDS that has another one; the line to print.
-fn reload(dictionary: &Dictionary, read: Value) -> String {
-    *dictionary.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = load(read);
+fn reload(current: &Current, read: Dictionary) -> String {
+    *current.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = load(read);
     "the GDS has another dictionary: names, completion and usage are from it now".to_string()
 }
 
 /// What the thread of the stream takes from a session.
 struct Follower {
     shared: Shared,
-    dictionary: Dictionary,
+    dictionary: Current,
 }
 
 /// On a signal that ends the process (SIGTERM, SIGHUP, SIGQUIT, SIGINT, SIGALRM, SIGUSR1, SIGUSR2), calls `restore` to put
@@ -221,8 +221,7 @@ fn restore_on_signal(restore: impl FnOnce() + Send + 'static) {
     use tokio::signal::unix::{signal, SignalKind};
     let (ready, waits) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        runtime.block_on(async {
+        let _ = fgds_client::block_on(async {
             let (got, mut signals) = tokio::sync::mpsc::channel(1);
             let kinds = [
                 SignalKind::terminate(),
@@ -255,27 +254,19 @@ const PROMPT: &str = "fgds> ";
 
 struct Session {
     api: Client,
-    dictionary: Dictionary,
+    dictionary: Current,
     shared: Shared,
     runtime: tokio::runtime::Runtime,
-}
-
-fn url_arg() -> Arg {
-    Arg::new("url").long("url").value_name("URL").help("Address of the running GDS [default: the configured --bind]")
 }
 
 impl Session {
     /// Reads the dictionary of the GDS at `--url`; `name` is the subcommand, for the client name.
     fn open(name: &str, args: &ArgMatches, env: &CliEnv) -> Result<Session> {
-        let base = match args.get_one::<String>("url") {
-            Some(url) => fgds_client::base_url(url),
-            None => (env.client)()?.base_url,
-        };
-        let api = Client::new(base, format!("fgds-{name}-{}", std::process::id()));
+        let api = Client::for_cli(args, env, &format!("fgds-{name}-{}", std::process::id()))?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
         let dictionary = runtime.block_on(async {
             api.check_version().await?;
-            api.get("/dictionary", &[]).await
+            api.dictionary().await
         })?;
         let dictionary = Arc::new(Mutex::new(load(dictionary)));
         Ok(Session { api, dictionary, shared: Shared::default(), runtime })
@@ -294,7 +285,7 @@ impl Session {
     }
 
     fn answer(&self, line: &str) -> Option<Vec<String>> {
-        let dictionary = &loaded(&self.dictionary).value;
+        let dictionary = &loaded(&self.dictionary).dictionary;
         let parsed = match line::parse(line) {
             Ok(parsed) => parsed,
             Err(error) => return Some(vec![error]),
@@ -329,7 +320,7 @@ impl Session {
             Line::RawUplink(bytes) => {
                 let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
                 match self.runtime.block_on(self.api.post("/raw", &[], &json!({"data": data}))) {
-                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), hex::encode(&bytes))],
+                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), fgds_core::hex(&bytes))],
                     Err(error) => vec![unsent(&error)],
                 }
             }
@@ -339,7 +330,7 @@ impl Session {
     /// Sends a command through the GDS, which checks and encodes it; prints its record. A name
     /// the dictionary read here does not have is sent as well: the GDS is the judge.
     fn command(&self, name: &str, args: &[String]) -> Vec<String> {
-        let dictionary = &loaded(&self.dictionary).value;
+        let dictionary = &loaded(&self.dictionary).dictionary;
         let known = show::command_parameters(dictionary, name);
         let request = json!({"name": name, "args": line::arguments(args, known.as_deref().unwrap_or(&[]))});
         self.runtime.block_on(async {
