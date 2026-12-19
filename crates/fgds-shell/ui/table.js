@@ -23,7 +23,13 @@ import { gds } from "/ui/shell.js";
 const SIZES = [50, 200, 1000];
 const collator = new Intl.Collator(undefined, { numeric: true });
 
-const csvField = (text) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+// A field of the export. One that a spreadsheet would take for a formula (it starts with = + - @, a tab or a
+// carriage return, and is not a number) gets an apostrophe before it: text of the flight side is not run by the
+// program that opens the file.
+function csvField(text) {
+  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
 
 class GdsTable extends LitElement {
   static properties = {

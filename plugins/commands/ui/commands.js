@@ -3,6 +3,7 @@
 import { LitElement, html, nothing } from "/ui/lit.js";
 
 const KIND = "fprime.command";
+const KEEP = 200000; // commands kept in the page; older ones stay in the record API
 
 // The value an input of `type` holds when the page opens: an enum its default constant, a boolean nothing
 // chosen, a number nothing (null, which the page tells from a text typed and removed, ""). `cleared` is
@@ -254,16 +255,20 @@ class CommandsTab extends LitElement {
         <button class="action secondary" type="button" data-action="resend" title="Send this command again as it was sent"
           ?disabled=${!this.gds.run.live} @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>` },
     ];
-    this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => {
-      this.history.unshift(...records.slice().reverse());
-      this.version += 1;
-    });
+    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => this.sent(records));
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.stop) this.stop();
+  }
+
+  // Commands the GDS recorded, oldest first: they go on top of the history.
+  sent(records) {
+    this.history.unshift(...records.slice().reverse());
+    this.history.length = Math.min(this.history.length, KEEP);
+    this.version += 1;
   }
 
   // The arguments of a history row, in the order and the text of the Python GDS page.
@@ -569,4 +574,4 @@ class CommandsTab extends LitElement {
 }
 customElements.define("commands-tab", CommandsTab);
 
-export default { id: "commands", title: "Commanding", element: "commands-tab" };
+export default { element: "commands-tab" };

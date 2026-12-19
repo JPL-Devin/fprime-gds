@@ -1,4 +1,4 @@
-/* The common look of the page shell and of the built-in tabs. Severity colours are those of the Python GDS. */
+/* The common look of the page shell and of the built-in tabs. */
 :root {
   --fatal-bkg: rgb(251, 128, 114);
   --warn-hi-bkg: rgb(242, 142, 44);
@@ -70,11 +70,12 @@ body {
 .badge.bad { background: var(--bad); }
 #data-flow { width: 14px; height: 14px; border-radius: 50%; background: var(--bad); border: 2px solid var(--navbar-text); }
 #data-flow[data-flow="on"] { background: var(--good); }
-#stored-run { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
-#stored-run[hidden] { display: none; }
-#counters { display: flex; flex-direction: column; justify-content: center; padding: 2px 8px; }
-#counters span { font-size: 11px; line-height: 1.25; padding: 0 8px; color: var(--on-colour); background: var(--fatal-bkg); }
-#counters span[data-counter="WARNING_HI"] { background: var(--warn-hi-bkg); }
+#stored-run, #notice { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
+#stored-run[hidden], #notice[hidden] { display: none; }
+#counters { display: flex; flex-direction: column; justify-content: center; padding: 2px 8px; white-space: nowrap; }
+#counters span { font-size: 11px; line-height: 1.25; padding: 0 8px; }
+#counters span.raised { color: var(--on-colour); background: var(--fatal-bkg); }
+#counters span.raised[data-counter="WARNING_HI"] { background: var(--warn-hi-bkg); }
 #tab { flex: 1; overflow: auto; padding: 12px 16px; min-height: 0; }
 #tab > [hidden] { display: none; }
 #status {
@@ -146,7 +147,7 @@ tr.limit-ok { background: var(--limit-ok-bkg); }
 /* A coloured row keeps dark text in both themes. */
 tr.sev-FATAL, tr.sev-WARNING_HI, tr.sev-WARNING_LO, tr.sev-ACTIVITY_HI, tr.sev-ACTIVITY_LO, tr.sev-COMMAND,
 tr.outcome-rejected, tr.outcome-failed, tr.outcome-error, tr[class*="limit-"] { color: var(--on-colour); --muted: var(--on-colour-muted); --accent: var(--on-colour); }
-table.gds tr[aria-selected="true"] { background: var(--selected); }
+table.gds tr[aria-selected="true"], table.gds tr.selected { background: var(--selected); }
 table.gds tbody tr.choice { cursor: pointer; }
 table.gds [hidden] { display: none; }
 
@@ -187,4 +188,3 @@ dl.facts dd { margin: 0; }
 .severities label.sev-ACTIVITY_LO { background: var(--act-lo-bkg); }
 .severities label.sev-COMMAND { background: var(--command-bkg); }
 .stale { padding: 0 4px; border-radius: 2px; background: var(--warn-lo-bkg); color: var(--on-colour); }
-.stale::after { content: " \00b7  stale"; }

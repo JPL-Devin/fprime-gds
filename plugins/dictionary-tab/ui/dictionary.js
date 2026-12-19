@@ -104,4 +104,4 @@ class DictionaryTab extends LitElement {
 }
 customElements.define("dictionary-tab", DictionaryTab);
 
-export default { id: "dictionary", title: "Dictionaries", element: "dictionary-tab" };
+export default { element: "dictionary-tab" };

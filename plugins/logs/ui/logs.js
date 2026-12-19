@@ -92,4 +92,4 @@ class LogsTab extends LitElement {
 }
 customElements.define("logs-tab", LogsTab);
 
-export default { id: "logs", title: "Logs", element: "logs-tab", live: true };
+export default { element: "logs-tab", live: true };

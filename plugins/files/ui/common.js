@@ -13,7 +13,7 @@ export class FilesTab extends LitElement {
     super.connectedCallback();
     this.refresh();
     // Records tell when something changed; the route gives the whole state.
-    this.unsubscribe = this.gds.records.subscribe({ kinds: [this.kind] }, () => this.refresh());
+    this.unsubscribe = this.gds.records.follow({ kinds: [this.kind] }, () => this.refresh());
     this.timer = setInterval(() => this.refresh(), 2000);
   }
 
