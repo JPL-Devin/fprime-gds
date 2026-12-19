@@ -373,10 +373,15 @@ impl Adapter for Udp {
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
         Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
     }
+
+    fn warning(&self) -> Option<String> {
+        self.warning.clone()
+    }
 }
 ```
 
-`app_arguments`, which an adapter may define, gives the arguments with which a flight application started by
+`warning`, which an adapter may define, is shown in the status and the log: the stock adapters say there that
+their address is reached from other machines (`fgds_core::options::exposure_warning`). `app_arguments`, which an adapter may define, gives the arguments with which a flight application started by
 `--app` on this machine reaches it; the `tcp-server` adapter does. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
 core calls `connect` again every second after a failure or a closed link. When the adapter cannot be built, or
 panics, the core builds it again after a delay that doubles from 1 s to 30 s. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
