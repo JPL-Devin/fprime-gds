@@ -1,6 +1,6 @@
-use crate::supervisor::panic_message;
+use crate::supervisor::{caught, panic_message};
 use crate::{
-    Adapter, Deframe, Deframed, Frame, FramingLayer, NewRecord, PacketMeta, PeerInfo, PluginConfig, Records, Result,
+    Adapter, Deframe, Deframed, Frame, FramingLayer, LinkState, NewRecord, PacketMeta, PeerInfo, Records, Result,
     Router, ShutdownToken, Status, KIND_DISCARDED, KIND_STATUS,
 };
 use bytes::{Bytes, BytesMut};
@@ -32,8 +32,8 @@ pub enum LinkError {
     Failed(String),
 }
 
-/// One framing layer of the active profile and its options.
-pub type Layer = (Arc<dyn FramingLayer>, PluginConfig);
+/// One framing layer of the active profile, built from its options.
+pub type Layer = Arc<dyn FramingLayer>;
 
 struct Shared {
     layers: Vec<Layer>,
@@ -72,7 +72,7 @@ impl RawLog {
 
 /// What the layers say of their limit (`FramingLayer::limit`), outermost first.
 pub fn packet_limit(layers: &[Layer]) -> Option<String> {
-    let said: Vec<String> = layers.iter().filter_map(|(layer, cfg)| layer.limit(cfg)).collect();
+    let said: Vec<String> = layers.iter().filter_map(|layer| layer.limit()).collect();
     (!said.is_empty()).then(|| said.join("; "))
 }
 
@@ -81,9 +81,9 @@ pub fn packet_limit(layers: &[Layer]) -> Option<String> {
 pub fn max_packet(layers: &[Layer]) -> Option<usize> {
     let framed = |length: usize| {
         let mut data = BytesMut::zeroed(length);
-        layers.iter().rev().all(|(layer, cfg)| {
+        layers.iter().rev().all(|layer| {
             let mut out = BytesMut::new();
-            let framed = layer.trial_framer(cfg).frame(&data, &PacketMeta::default(), &mut out).is_ok();
+            let framed = layer.trial_framer().frame(&data, &PacketMeta::default(), &mut out).is_ok();
             data = out;
             framed
         })
@@ -114,9 +114,9 @@ impl Link {
 
     /// A link that also writes every chunk received and sent to `raw_log` (LNK-7).
     pub fn with_raw_log(layers: Vec<Layer>, status: Status, raw_log: Option<std::fs::File>) -> Link {
-        let framers = layers.iter().rev().map(|(l, cfg)| l.framer(cfg)).collect();
+        let framers = layers.iter().rev().map(|layer| layer.framer()).collect();
         let max_packet = max_packet(&layers);
-        status.set_link("disconnected", None);
+        status.set_link(LinkState::Disconnected, None);
         Link(Arc::new(Shared {
             layers,
             max_packet,
@@ -147,12 +147,12 @@ impl Link {
     }
 
     /// Set the link state in the status and, when it changed, publish it (`gds.status`).
-    fn set_state(&self, state: &str, peer: Option<String>, error: Option<String>) {
+    fn set_state(&self, state: LinkState, peer: Option<String>, error: Option<String>) {
         if !self.0.status.set_link_state(state, peer.clone(), error.clone()) {
             return;
         }
         if let Some(records) = self.0.records.get() {
-            let body = json!({"link": state, "peer": peer, "error": error});
+            let body = json!({"link": state.as_str(), "peer": peer, "error": error});
             // Fails only when the pipeline is stopped.
             let _ = records.publish_uplink(NewRecord::new(KIND_STATUS, body));
         }
@@ -193,7 +193,7 @@ impl Link {
         *slot = None;
         drop(slot);
         tracing::warn!(error = %failure, "link write failed; the connection is dropped");
-        self.set_state("disconnected", None, Some(failure.clone()));
+        self.set_state(LinkState::Disconnected, None, Some(failure.clone()));
         self.0.reset.send_modify(|n| *n += 1);
         Err(LinkError::Failed(failure))
     }
@@ -217,25 +217,23 @@ impl Link {
             let mut wait = RETRY;
             let mut reported: Option<String> = None;
             while !shutdown.is_cancelled() {
-                let run = make_adapter().map(|adapter| {
-                    let downlink = Downlink {
-                        link: link.clone(),
-                        router: router.clone(),
-                        records: records.clone(),
-                        dict: dict.clone(),
-                    };
-                    tokio::spawn(downlink.run(adapter, shutdown.clone()))
-                });
-                let fault = match run {
-                    Ok(task) => match task.await {
-                        Ok(()) => return,
-                        Err(e) if e.is_panic() => panic_message(&e.into_panic()),
-                        Err(_) => return,
-                    },
+                let fault = match make_adapter() {
+                    Ok(adapter) => {
+                        let downlink = Downlink {
+                            link: link.clone(),
+                            router: router.clone(),
+                            records: records.clone(),
+                            dict: dict.clone(),
+                        };
+                        match caught(downlink.run(adapter, shutdown.clone())).await {
+                            Ok(()) => return,
+                            Err(panic) => panic,
+                        }
+                    }
                     Err(e) => e.to_string(),
                 };
                 *link.0.writer.lock().await = None;
-                link.set_state("disconnected", None, Some(fault.clone()));
+                link.set_state(LinkState::Disconnected, None, Some(fault.clone()));
                 if reported.as_ref() != Some(&fault) {
                     crate::report_fault(&records, &link.0.status, &plugin, &fault).await;
                     reported = Some(fault);
@@ -265,7 +263,7 @@ impl Downlink {
         let mut last_error: Option<String> = None;
         loop {
             if !*enabled.borrow_and_update() {
-                self.link.set_state("disabled", None, None);
+                self.link.set_state(LinkState::Disabled, None, None);
                 tokio::select! {
                     _ = enabled.changed() => continue,
                     _ = shutdown.cancelled() => return,
@@ -281,7 +279,7 @@ impl Downlink {
                     let mut reset = shared.reset.subscribe();
                     *shared.writer.lock().await = Some(writer);
                     last_error = None;
-                    self.link.set_state("connected", Some(peer.address.clone()), None);
+                    self.link.set_state(LinkState::Connected, Some(peer.address.clone()), None);
                     let mut chain = Chain::new(&shared.layers, &peer);
                     let mut buf = BytesMut::new();
                     loop {
@@ -313,8 +311,8 @@ impl Downlink {
                         }
                     }
                     *shared.writer.lock().await = None;
-                    if shared.status.link() == "connected" {
-                        self.link.set_state("disconnected", None, None);
+                    if shared.status.link() == LinkState::Connected {
+                        self.link.set_state(LinkState::Disconnected, None, None);
                     }
                 }
                 Err(e) => {
@@ -323,7 +321,7 @@ impl Downlink {
                     if last_error.as_ref() != Some(&error) {
                         tracing::warn!(error = %error, "link not connected; retrying every second");
                     }
-                    self.link.set_state("disconnected", None, Some(error.clone()));
+                    self.link.set_state(LinkState::Disconnected, None, Some(error.clone()));
                     last_error = Some(error);
                 }
             }
@@ -374,7 +372,7 @@ impl<'a> Chain<'a> {
         Chain {
             layers,
             peer,
-            deframers: layers.iter().map(|(l, cfg)| l.deframer(cfg, peer)).collect(),
+            deframers: layers.iter().map(|layer| layer.deframer(peer)).collect(),
             // Without a layer the one buffer holds what was read.
             inputs: vec![BytesMut::new(); layers.len().max(1)],
         }
@@ -415,8 +413,7 @@ impl<'a> Chain<'a> {
             // An error or a panic: drop the input and rebuild the layer (LNK-8).
             let bytes = input.split().freeze();
             out.push(Deframed::Discarded { bytes, reason });
-            let (layer, cfg) = &self.layers[level];
-            self.deframers[level] = layer.deframer(cfg, self.peer);
+            self.deframers[level] = self.layers[level].deframer(self.peer);
         }
         for item in produced {
             match item {

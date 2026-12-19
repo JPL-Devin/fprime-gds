@@ -110,6 +110,18 @@ impl Adapter for Server {
         let info = PeerInfo { address: peer.to_string(), message_boundaries: false };
         Ok((Box::new(Reader(reader, Some(connected))), Box::new(Writer(writer)), info))
     }
+
+    /// `-a <host> -p <port>`, as `fprime-gds` gives them: where this adapter listens, seen from this machine.
+    fn app_arguments(&self) -> Option<Vec<String>> {
+        let listening = self.listener.local_addr().ok()?;
+        let host = match listening.ip() {
+            // Every interface: the application is on this machine.
+            ip if ip.is_unspecified() && ip.is_ipv4() => "127.0.0.1".to_string(),
+            ip if ip.is_unspecified() => "::1".to_string(),
+            ip => ip.to_string(),
+        };
+        Some(vec!["-a".into(), host, "-p".into(), listening.port().to_string()])
+    }
 }
 
 fn io(address: &str, e: std::io::Error) -> Error {

@@ -19,23 +19,29 @@ pub async fn report_fault(records: &Records, status: &Status, plugin: &str, mess
     let _ = records.publish(NewRecord::new(KIND_PLUGIN_FAULT, body)).await;
 }
 
+/// Await `task`; a panic in it is returned as its message instead of unwinding into the caller.
+pub(crate) async fn caught<T>(task: impl Future<Output = T>) -> Result<T, String> {
+    let mut task = std::pin::pin!(task);
+    std::future::poll_fn(|cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task.as_mut().poll(cx))) {
+        Ok(poll) => poll.map(Ok),
+        Err(panic) => std::task::Poll::Ready(Err(panic_message(&panic))),
+    })
+    .await
+}
+
 /// Run plugin code in its own task. A panic is caught and reported; the task is not restarted.
+/// Aborting the handle returned ends the plugin code.
 pub fn spawn_supervised<F>(plugin: &str, records: Records, status: Status, task: F) -> tokio::task::JoinHandle<()>
 where
     F: Future<Output = Result<()>> + Send + 'static,
 {
     let plugin = plugin.to_string();
     status.handle(&plugin).set_state("running");
-    let inner = tokio::spawn(task);
     tokio::spawn(async move {
-        match inner.await {
+        match caught(task).await {
             Ok(Ok(())) => status.handle(&plugin).set_state("stopped"),
             Ok(Err(e)) => status.handle(&plugin).set_state(&format!("failed: {e}")),
-            Err(e) if e.is_panic() => {
-                let message = panic_message(&e.into_panic());
-                report_fault(&records, &status, &plugin, &message).await;
-            }
-            Err(_) => status.handle(&plugin).set_state("cancelled"),
+            Err(message) => report_fault(&records, &status, &plugin, &message).await,
         }
     })
 }

@@ -36,7 +36,7 @@ fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> 
 fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
     json!({
         "paused": state.paused,
-        "link": ctx.status.link(),
+        "link": ctx.status.link().as_str(),
         // Where uploads are staged: the source path of each transfer starts with it.
         "directory": shared.options(ctx).ok().map(|options| options.uplink_dir()),
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
@@ -179,7 +179,7 @@ async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> 
 
 /// Resume the queue; refused while the link is not connected (FIL-4).
 async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    if ctx.status.link() != "connected" {
+    if ctx.status.link() != fgds_core::LinkState::Connected {
         let message = "the link is not connected: the uplink queue stays paused";
         return Err(error(StatusCode::SERVICE_UNAVAILABLE, "link_down", message));
     }

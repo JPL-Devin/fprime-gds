@@ -48,7 +48,7 @@ impl Server {
         config.plugins.insert("files".into(), files);
         let plugin = files::FilesPlugin { directory: Some(store.clone()) };
         let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
-        gds.wait_for_link("connected").await;
+        gds.wait_for_link(fgds_core::LinkState::Connected).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}/api/v1/files", listener.local_addr().unwrap());
         let app = fgds_shell::router(gds.core.clone());

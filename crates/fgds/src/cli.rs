@@ -1,6 +1,6 @@
 //! The command line: `run`, `check` and the subcommands of the plugins (section 4.9).
 
-use crate::launch::{app_arguments, App, Deployment};
+use crate::launch::{App, Deployment};
 use crate::GdsBuilder;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::{ApiClient, CliEnv, Config, Core, Dictionary, Error, Registry, Result};
@@ -348,12 +348,16 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
         fgds_core::err!("listening on http://{}{what}", listener.local_addr().map_err(Error::Io)?);
         let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
-        core.start_link()?;
+        let app_arguments = core.start_link()?;
         // The link listens: the application finds it at its first attempt.
         let app = match app {
             Some(path) => {
-                let address = core.config.plugin_config(&core.registry, "comm-tcp")?.get("address").unwrap_or_default();
-                let arguments = app_arguments(&core.config.comm, &address);
+                // The adapter says how the application reaches it; one that cannot leaves that to the application.
+                let arguments = app_arguments.unwrap_or_else(|| {
+                    let comm = &core.config.comm;
+                    fgds_core::err!("warning: --comm {comm} does not say how the application reaches it: the application is started without arguments");
+                    Vec::new()
+                });
                 match App::start(&path, &arguments, core.run_dir.as_deref()) {
                     Ok(app) => Some(app),
                     Err(e) => {

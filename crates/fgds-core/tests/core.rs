@@ -236,10 +236,10 @@ async fn uplink_validates_sends_and_records_every_outcome() {
 
     // Link disabled: rejected, never queued (LNK-11, LNK-22).
     gds.core.link.set_enabled(false);
-    gds.wait_for_link("disabled").await;
+    gds.wait_for_link(fgds_core::LinkState::Disabled).await;
     assert_eq!(uplink.send("test", &json!({"byte": 6}), "tester").await, Err(SendError::LinkDown));
     gds.core.link.set_enabled(true);
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     uplink.send("test", &json!({"byte": 7}), "tester").await.unwrap();
     assert_eq!(gds.link.sent().len(), 2, "the rejected command was not sent later");
 
@@ -257,8 +257,8 @@ async fn uplink_validates_sends_and_records_every_outcome() {
 async fn link_reconnects_after_the_peer_closes() {
     let gds = gds().await;
     gds.link.close();
-    gds.wait_for_link("disconnected").await;
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Disconnected).await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     gds.receive(&[0, 1]).await;
     assert_eq!(gds.records(&["t.packet"]).await.len(), 1);
 }
@@ -344,4 +344,104 @@ async fn storage_failure_is_broadcast_unstored_and_reported_on_recovery() {
     // A replay from the start crosses the gap and is told about it.
     let replay = records.query(Query::default()).await.unwrap();
     assert_eq!(replay.records.iter().map(|r| r.seq).collect::<Vec<_>>(), [2, 3, 4]);
+}
+
+/// Never ends by itself and does not look at the shutdown token; says when it is dropped.
+struct DeafHandler(Option<tokio::sync::oneshot::Sender<()>>);
+
+impl Drop for DeafHandler {
+    fn drop(&mut self) {
+        let _ = self.0.take().map(|dropped| dropped.send(()));
+    }
+}
+
+#[async_trait]
+impl Handler for DeafHandler {
+    fn subscription(&self) -> Filter {
+        Filter::kinds(&["t.packet"])
+    }
+    async fn run(self: Box<Self>, _: Context, _: RecordStream) -> Result<()> {
+        std::future::pending().await
+    }
+}
+
+/// A plugin whose handler is built by the function given.
+struct HandlerPlugin(HandlerFactory);
+
+impl Plugin for HandlerPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest { name: "handler", version: "1", requires_kinds: vec!["t.packet"], ..Default::default() }
+    }
+    fn register(&self, reg: &mut Registry) -> Result<()> {
+        reg.add_handler(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn stopping_ends_a_handler_that_does_not_stop_by_itself() {
+    let (dropped, ended) = tokio::sync::oneshot::channel();
+    let dropped = std::sync::Mutex::new(Some(dropped));
+    let plugin = HandlerPlugin(Arc::new(move |_| Ok(Box::new(DeafHandler(dropped.lock().unwrap().take())))));
+    let gds = FakeGds::start(&[&TestPlugin, &plugin], empty_dictionary()).await.unwrap();
+    gds.core.stop().await.unwrap();
+    // The handler itself is gone, not only the task that watched it.
+    ended.await.unwrap();
+}
+
+/// Memory storage that counts the runs it was asked to begin.
+#[derive(Default)]
+struct CountingStorage(fgds_core::MemoryStorage, std::sync::atomic::AtomicUsize);
+
+#[async_trait]
+impl Storage for CountingStorage {
+    async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.open(cfg).await
+    }
+    async fn append(&self, batch: &[Record]) -> Result<()> {
+        self.0.append(batch).await
+    }
+    async fn query(&self, q: &Query) -> Result<Page> {
+        self.0.query(q).await
+    }
+    async fn latest(&self, q: &Query) -> Result<Page> {
+        self.0.latest(q).await
+    }
+    async fn runs(&self) -> Result<Vec<RunInfo>> {
+        self.0.runs().await
+    }
+    async fn close(&self) -> Result<()> {
+        self.0.close().await
+    }
+}
+
+struct CountingPlugin(Arc<CountingStorage>);
+
+impl Plugin for CountingPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest { name: "counting", version: "1", ..Default::default() }
+    }
+    fn register(&self, reg: &mut Registry) -> Result<()> {
+        reg.add_storage("counting", self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn a_handler_that_cannot_be_built_refuses_the_start_before_a_run_begins() {
+    let storage = Arc::new(CountingStorage::default());
+    let refusing = HandlerPlugin(Arc::new(|_| Err(Error::Config("limit: not a number".into()))));
+    let config = Config { storage: "counting".into(), ..FakeGds::config() };
+    let plugins: [&dyn Plugin; 3] = [&TestPlugin, &CountingPlugin(storage.clone()), &refusing];
+    let refused = FakeGds::start_with(&plugins, empty_dictionary(), config).await.err().expect("refused");
+    assert_eq!(refused.to_string(), "configuration: [plugins.handler] limit: not a number");
+    assert_eq!(storage.1.load(std::sync::atomic::Ordering::SeqCst), 0, "no run was begun");
+}
+
+#[test]
+fn a_number_of_seconds_too_large_to_wait_is_refused() {
+    assert_eq!(seconds("timeout", 1.5).unwrap(), std::time::Duration::from_millis(1500));
+    for bad in [1e300, -1.0, f64::NAN, f64::INFINITY] {
+        let refused = seconds("timeout", bad).unwrap_err().to_string();
+        assert!(refused.contains("timeout"), "{refused}");
+    }
 }

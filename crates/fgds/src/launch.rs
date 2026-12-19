@@ -64,19 +64,6 @@ fn not_one(dir: &Path, what: &str, found: &[PathBuf]) -> Error {
     Error::Config(format!("--deployment {}: {what}{found}", dir.display()))
 }
 
-/// The arguments that make the flight application connect to the link of the GDS, as `fprime-gds`
-/// gives them: `-a <host> -p <port>` when the GDS listens on TCP; none for another adapter.
-pub fn app_arguments(comm: &str, address: &str) -> Vec<String> {
-    match address.rsplit_once(':') {
-        Some((host, port)) if comm == "tcp-server" => {
-            // The GDS listens on every interface: the application is on this machine.
-            let host = if matches!(host, "0.0.0.0" | "[::]") { "127.0.0.1" } else { host };
-            vec!["-a".into(), host.into(), "-p".into(), port.into()]
-        }
-        _ => Vec::new(),
-    }
-}
-
 /// The flight application, running as a child of the GDS.
 pub struct App {
     stop: oneshot::Sender<()>,
@@ -181,13 +168,6 @@ mod tests {
         assert!(Deployment::find(&apps).unwrap_err().to_string().contains("not exactly one application; give --app"));
         let dictionaries = scratch("dictionaries", &["dict/readme", "bin/A"]);
         assert!(Deployment::find(&dictionaries).unwrap_err().to_string().contains("give --dictionary"));
-    }
-
-    #[test]
-    fn the_application_is_told_where_the_gds_listens() {
-        assert_eq!(app_arguments("tcp-server", "127.0.0.1:50000"), ["-a", "127.0.0.1", "-p", "50000"]);
-        assert_eq!(app_arguments("tcp-server", "0.0.0.0:50001"), ["-a", "127.0.0.1", "-p", "50001"]);
-        assert!(app_arguments("udp", "127.0.0.1:50000").is_empty());
     }
 
     #[tokio::test]

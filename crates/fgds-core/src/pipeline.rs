@@ -72,14 +72,8 @@ struct Inner {
 
 /// Await a call into the storage plugin; a panic there is an error like any other it returns (MNT-7).
 async fn contained<T>(call: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    let mut call = std::pin::pin!(call);
-    std::future::poll_fn(|cx| {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call.as_mut().poll(cx))).unwrap_or_else(|panic| {
-            let message = crate::supervisor::panic_message(&panic);
-            std::task::Poll::Ready(Err(Error::storage(format!("storage panicked: {message}"))))
-        })
-    })
-    .await
+    let panicked = |message| Error::storage(format!("storage panicked: {message}"));
+    crate::supervisor::caught(call).await.map_err(panicked)?
 }
 
 /// The record pipeline: number, store, then broadcast (section 4.2). Cheap to clone.

@@ -101,7 +101,7 @@ impl Handler for UplinkHandler {
         // files wait in the queue.
         let mut was_connected = false;
         loop {
-            let connected = ctx.status.link() == "connected";
+            let connected = ctx.status.link() == fgds_core::LinkState::Connected;
             if was_connected && !connected {
                 self.shared.state().paused = true;
             }
@@ -137,7 +137,7 @@ impl Handler for UplinkHandler {
             if matches!(outcome, Err(Stop::LinkLost)) {
                 self.shared.state().paused = true;
             }
-            was_connected = ctx.status.link() == "connected";
+            was_connected = ctx.status.link() == fgds_core::LinkState::Connected;
             let ended = self.update(&transfer.id, |t| {
                 // The end time is when the end packet is sent.
                 t.ended = Transfer::now();
@@ -185,7 +185,7 @@ impl UplinkHandler {
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
     /// software refuses the file; `sent` when `CONFIRM` has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
-        let connected = ctx.status.link() == "connected";
+        let connected = ctx.status.link() == fgds_core::LinkState::Connected;
         let now = tokio::time::Instant::now();
         let mut waiting = Vec::new();
         for item in std::mem::take(&mut self.unconfirmed) {
@@ -239,7 +239,7 @@ impl UplinkHandler {
                 let state = self.shared.state();
                 (state.uplinks.iter().any(|t| t.id == transfer.id && t.cancel), state.paused)
             };
-            if ctx.status.link() != "connected" {
+            if ctx.status.link() != fgds_core::LinkState::Connected {
                 return Err(Stop::LinkLost);
             }
             while let Ok(Some(record)) = tokio::time::timeout(Duration::ZERO, records.next()).await {

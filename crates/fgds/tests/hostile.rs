@@ -32,9 +32,9 @@ proptest! {
     #[test]
     fn no_framing_layer_panics_on_bytes_from_the_link(input in hostile(), step in 1usize..300) {
         let (registry, dictionary) = stock();
-        for (name, (_, layer)) in &registry.framing_layers {
-            let layer = layer.with_dictionary(&dictionary).unwrap_or_else(|| layer.clone());
-            let mut deframer = layer.deframer(&PluginConfig::default(), &PeerInfo::default());
+        for (name, (_, factory)) in &registry.framing_layers {
+            let layer = factory(&PluginConfig::default(), &dictionary).expect("layer");
+            let mut deframer = layer.deframer(&PeerInfo::default());
             let (mut buffer, mut out) = (BytesMut::new(), Vec::new());
             for piece in input.chunks(step) {
                 buffer.extend_from_slice(piece);

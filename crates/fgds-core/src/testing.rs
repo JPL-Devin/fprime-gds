@@ -2,9 +2,9 @@
 //! trivial framing layer, a core started on them, and the storage conformance suite.
 
 use crate::{
-    async_trait, Adapter, Config, Core, Deframe, Deframed, Error, Frame, FramingLayer, LinkReader, LinkWriter,
-    Manifest, MemoryStorage, PacketMeta, Page, PeerInfo, Plugin, PluginConfig, Query, Record, Registry, Result,
-    RunInfo, Storage, StorageConfig,
+    async_trait, Adapter, Config, Core, Deframe, Deframed, Error, Frame, FramingLayer, LinkReader, LinkState,
+    LinkWriter, Manifest, MemoryStorage, PacketMeta, Page, PeerInfo, Plugin, Query, Record, Registry, Result, RunInfo,
+    Storage, StorageConfig,
 };
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use fgds_dictionary::Dictionary;
@@ -218,10 +218,10 @@ impl LengthFraming {
 }
 
 impl FramingLayer for LengthFraming {
-    fn deframer(&self, _: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
         Box::new(LengthFraming)
     }
-    fn framer(&self, _: &PluginConfig) -> Box<dyn Frame> {
+    fn framer(&self) -> Box<dyn Frame> {
         Box::new(LengthFraming)
     }
 }
@@ -264,7 +264,7 @@ impl Plugin for Doubles {
     fn register(&self, reg: &mut Registry) -> Result<()> {
         reg.add_storage("memory", Arc::new(MemoryStorage::default()))?;
         reg.add_adapter("scripted", self.0.factory())?;
-        reg.add_framing_layer("length", Arc::new(LengthFraming))?;
+        reg.add_framing_layer("length", Arc::new(|_, _| Ok(Arc::new(LengthFraming))))?;
         reg.add_framing_profile("length", &["length"])
     }
 }
@@ -280,7 +280,7 @@ impl FakeGds {
     /// Register `plugins` beside the test doubles and start the core with the link up.
     pub async fn start(plugins: &[&dyn Plugin], dictionary: Dictionary) -> Result<FakeGds> {
         let gds = Self::start_with(plugins, dictionary, Self::config()).await?;
-        gds.wait_for_link("connected").await;
+        gds.wait_for_link(LinkState::Connected).await;
         Ok(gds)
     }
 
@@ -328,14 +328,14 @@ impl FakeGds {
         panic!("packet not received");
     }
 
-    pub async fn wait_for_link(&self, state: &str) {
+    pub async fn wait_for_link(&self, state: LinkState) {
         for _ in 0..5000 {
             if self.core.status.link() == state {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
-        panic!("link did not become {state}");
+        panic!("link did not become {}", state.as_str());
     }
 
     /// Every stored record of the given kinds (all kinds when empty).

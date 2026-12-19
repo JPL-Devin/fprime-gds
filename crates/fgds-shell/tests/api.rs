@@ -156,7 +156,7 @@ async fn the_link_is_switched_and_raw_bytes_are_sent() {
     assert_eq!(server.post("/api/v1/raw", json!({"data": "AQI="})).await, (200, json!({"sent": 2, "seq": "2"})));
     assert_eq!(server.gds.link.sent(), [vec![0, 2, 1, 2]]);
     assert_eq!(server.post("/api/v1/link", json!({"enabled": false})).await.0, 200);
-    server.gds.wait_for_link("disabled").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Disabled).await;
     let (status, body) = server.post("/api/v1/raw", json!({"data": "AQI="})).await;
     assert_eq!((status, body["error"]["code"].as_str()), (503, Some("link_down")));
     // Both sends are recorded, the accepted one with the packet (SEC-5).
@@ -171,7 +171,7 @@ async fn the_link_is_switched_and_raw_bytes_are_sent() {
     let (_, page) = server.get("/api/v1/records?kind=raw.sent&filter=outcome:prefix:se").await;
     assert_eq!(page["records"].as_array().unwrap().len(), 1);
     server.post("/api/v1/link", json!({"enabled": true})).await;
-    server.gds.wait_for_link("connected").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Connected).await;
 }
 
 #[tokio::test]
@@ -306,7 +306,7 @@ async fn a_failed_write_is_502_and_a_packet_too_large_for_the_frame_is_422() {
 
     // Refused by the framing layer: nothing is written, the link stays up.
     server.gds.link.set_writes(fgds_core::testing::Writes::Accept);
-    server.gds.wait_for_link("connected").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Connected).await;
     let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, vec![0u8; 70_000]);
     let (status, body) = server.post("/api/v1/raw", json!({"data": data})).await;
     assert_eq!((status, &body["error"]["code"]), (422, &json!("invalid")));

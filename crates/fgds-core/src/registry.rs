@@ -1,6 +1,6 @@
 use crate::record::core_kinds;
 use crate::{
-    AdapterFactory, Config, Decoder, DecoderFactory, Encoder, EncoderFactory, Error, FramingLayer, HandlerFactory,
+    AdapterFactory, Config, Decoder, DecoderFactory, Encoder, EncoderFactory, Error, FramingFactory, HandlerFactory,
     KindSpec, Manifest, OptionCheck, PacketMatch, Plugin, Result, Routes, Storage, Subcommand, UiBundle,
 };
 use std::collections::BTreeMap;
@@ -9,6 +9,13 @@ use std::sync::Arc;
 /// The options of the core: global arguments of the command line, `--<name>`.
 pub const CORE_OPTIONS: &[&str] =
     &["config", "dictionary", "comm", "framing", "storage", "database", "logs", "read-only", "bind", "no-page"];
+
+/// The first path segment of every route the core serves under `/api/v1`: no plugin may take one as its prefix.
+pub const CORE_ROUTES: &[&str] =
+    &["version", "status", "dictionary", "runs", "kinds", "records", "cursor", "stream", "raw", "link"];
+
+/// The namespaces of the record kinds of the core.
+const CORE_KIND_NAMESPACES: &[&str] = &["gds.", "raw."];
 
 /// Everything the compiled-in plugins declare, with the plugin that declared it.
 /// Each `add_` call fails when the name is already taken, naming both plugins (CUS-10).
@@ -21,7 +28,7 @@ pub struct Registry {
     pub kinds: Vec<KindSpec>,
     /// name -> (owning plugin, factory)
     pub adapters: BTreeMap<String, (String, AdapterFactory)>,
-    pub framing_layers: BTreeMap<String, (String, Arc<dyn FramingLayer>)>,
+    pub framing_layers: BTreeMap<String, (String, FramingFactory)>,
     pub framing_profiles: BTreeMap<String, Vec<String>>,
     /// (owning plugin, factory): decoders are built from their plugin's options at start.
     pub decoders: Vec<(String, DecoderFactory)>,
@@ -55,6 +62,10 @@ impl Registry {
         for subcommand in ["run", "check"] {
             reg.claim("subcommand", subcommand).expect("core subcommands are distinct");
         }
+        // Plugin routes are served beside the core's, `/api/v1/<prefix>`.
+        for route in CORE_ROUTES {
+            reg.claim("route prefix", route).expect("core routes are distinct");
+        }
         reg
     }
 
@@ -85,6 +96,14 @@ impl Registry {
 
     pub fn add_kind(&mut self, kind: KindSpec) -> Result<()> {
         self.claim("record kind", &kind.id)?;
+        if let Some(reserved) =
+            CORE_KIND_NAMESPACES.iter().find(|ns| self.current != "core" && kind.id.starts_with(**ns))
+        {
+            return Err(Error::Conflict(format!(
+                "record kind \"{}\" of plugin \"{}\" is in the namespace \"{reserved}\" of the core",
+                kind.id, self.current
+            )));
+        }
         self.kinds.push(kind);
         Ok(())
     }
@@ -95,10 +114,10 @@ impl Registry {
         Ok(())
     }
 
-    pub fn add_framing_layer(&mut self, name: &str, layer: Arc<dyn FramingLayer>) -> Result<()> {
+    /// A framing layer, built at start from the options of its plugin and the dictionary.
+    pub fn add_framing_layer(&mut self, name: &str, factory: FramingFactory) -> Result<()> {
         self.claim("framing layer", name)?;
-        let entry = (self.current.clone(), layer);
-        self.framing_layers.insert(name.to_string(), entry);
+        self.framing_layers.insert(name.to_string(), (self.current.clone(), factory));
         Ok(())
     }
 
@@ -187,7 +206,15 @@ impl Registry {
         Ok(())
     }
 
+    /// Routes under `/api/v1/<prefix>`. The prefix is one path segment of lower-case letters, digits and `-`.
     pub fn add_routes(&mut self, routes: Routes) -> Result<()> {
+        let segment = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if routes.prefix.is_empty() || !routes.prefix.chars().all(segment) {
+            return Err(Error::Config(format!(
+                "route prefix \"{}\" of plugin \"{}\" is not one path segment of a-z, 0-9 and -",
+                routes.prefix, self.current
+            )));
+        }
         self.claim("route prefix", routes.prefix)?;
         self.routes.push((self.current.clone(), routes));
         Ok(())
