@@ -130,6 +130,8 @@ struct Request {
     content: Vec<u8>,
     /// The query of `POST /files/uplink`.
     query: Vec<(&'static str, String)>,
+    /// How long the uplink is waited for.
+    timeout: Duration,
 }
 
 /// What the command line asks to queue, refused here as the GDS would refuse it; the inner error is the line to print.
@@ -153,13 +155,17 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
         }
         query.push(("cooldown", cooldown.to_string()));
     }
-    Ok(Ok(Request { name, content, query }))
+    let seconds = args.try_get_one::<f64>("timeout").ok().flatten().copied().unwrap_or(60.0);
+    match fgds_core::options::seconds("--timeout", seconds) {
+        Ok(timeout) => Ok(Ok(Request { name, content, query, timeout })),
+        Err(wrong) => Ok(Err(format!("Error: {wrong}"))),
+    }
 }
 
 /// `fgds file-uplink`: queue the file, wait until every packet is
 /// sent, then for the event of the flight software that confirms or refuses the file.
 async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
-    let Request { name, content, query } = match request(args)? {
+    let Request { name, content, query, timeout } = match request(args)? {
         Ok(request) => request,
         Err(refused) => {
             fgds_core::out!("{refused}");
@@ -169,8 +175,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     // Read before the file is queued: the events of this uplink come after it.
     let cursor = api.get("/cursor", &[]).await?;
     let after = cursor["seq"].as_str().unwrap_or("0").to_string();
-    let seconds = args.get_one::<f64>("timeout").copied().unwrap_or(60.0);
-    let deadline = tokio::time::Instant::now() + fgds_core::options::seconds("--timeout", seconds)?;
+    let deadline = tokio::time::Instant::now() + timeout;
 
     let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let json = match api.post_bytes("/files/uplink", &query, content).await {
@@ -193,7 +198,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         Some(true) => wait_confirmed(api, after, deadline).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
-            fgds_core::out!("Error: uplink of '{name}' did not complete within {seconds:?} seconds");
+            fgds_core::out!("Error: uplink of '{name}' did not complete within {:?} seconds", timeout.as_secs_f64());
             Ok(ExitCode::FAILURE)
         }
     }
@@ -377,6 +382,12 @@ mod tests {
 
         assert_eq!(asked(&["no/such.bin", "/a"]), Err("Error: File not found at no/such.bin".into()));
         assert_eq!(asked(&[file]), Err("Error: no destination on the spacecraft is given for Cargo.toml".into()));
+        // A time that cannot be waited is refused before the file is queued; 1e19 s was a panic.
+        for timeout in ["-1", "NaN", "inf", "1e19", "1e30"] {
+            let refused = asked(&[file, "/a", &format!("--timeout={timeout}")]).unwrap_err();
+            assert!(refused.contains("--timeout"), "{refused}");
+        }
+        assert_eq!(asked(&[file, "/a", "--timeout=1.5"]).unwrap().timeout, Duration::from_millis(1500));
         for cooldown in ["-1", "NaN", "inf", "1e19"] {
             let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
             assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");

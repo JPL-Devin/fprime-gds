@@ -120,3 +120,28 @@ def test_a_removed_or_changed_file_is_missing_and_not_read(gds, listed):
     assert gds.fetch(f"/api/v1/data-products/{whole}/export")[0] == 404
     assert gds.fetch(f"/api/v1/data-products/{whole}/raw")[0] == 404
     wait_for("the changed file to be indexed again", lambda: products(gds)[whole]["missing"] and len(products(gds)) == 5)
+
+
+def test_a_product_of_a_stored_run_is_decoded_before_the_live_run_indexed_it(fgds_bin, module_out):
+    """After a restart on the same database the index of the new run has not read the file yet."""
+    cwd = scratch(module_out, "stored")
+    watched, product = os.path.join(cwd, "watched"), sha256(WHOLE.read_bytes())
+    os.makedirs(watched)
+    shutil.copy(WHOLE, f"{watched}/whole.fdp")
+    options = ("--database", f"{cwd}/gds.db", "--data-products-dir", watched, "--data-products-settle-ms")
+    first = Gds(fgds_bin, cwd, *options, "300", dictionary=DATA / "dictionary_ref.json")
+    try:
+        wait_for("the product", lambda: product in products(first))
+    finally:
+        first.stop()
+    # A file is indexed once it has not changed for an hour: never, in this run.
+    second = Gds(fgds_bin, cwd, *options, "3600000", dictionary=DATA / "dictionary_ref.json")
+    try:
+        assert products(second) == {}
+        status, body, _ = second.fetch(f"/api/v1/data-products/{product}")
+        detail = json.loads(body)
+        assert status == 200 and detail["error"] is None, detail
+        assert same_json(json.dumps(detail["decoded"]), (EXPECTED / "DpDemoUncompressed.fdp/decode.json").read_text())
+        assert second.fetch(f"/api/v1/data-products/{product}/raw")[1] == WHOLE.read_bytes()
+    finally:
+        second.stop()

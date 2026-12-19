@@ -574,6 +574,9 @@ mod tests {
         for (name, value) in [
             ("cooldown", "1e300"),
             ("timeout", "1e300"),
+            // A duration, and one no clock can add to now: the downlink handler panicked on it.
+            ("timeout", "1e19"),
+            ("cooldown", "1e19"),
             ("timeout", "0"),
             ("timeout", "-1"),
             ("cooldown", "nan"),

@@ -13,8 +13,10 @@ const api = {
 };
 
 // The run the GDS wrote when the page was loaded. Every request names it, and a GDS that writes another
-// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again on the new live
-// run and says so, so that nothing is sent while a run that is over is shown as the live one.
+// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again and says so: on the
+// new live run when it showed the live one, so that nothing is sent while a run that is over is shown as
+// the live one; on the same stored run when it showed one, which stays read only until the operator
+// chooses another.
 let liveRun = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
 const NOTICE = "gds.notice";
@@ -29,9 +31,13 @@ async function request(path, options = {}) {
     error.code = body && body.error ? body.error.code : String(response.status);
     if (error.code === "run_changed" && !leaving) {
       leaving = true;
-      sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
       const address = new URL(location.href);
-      address.searchParams.delete("run");
+      if (gds.run.live) {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+        address.searchParams.delete("run");
+      } else {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
+      }
       history.replaceState(null, "", address);
       location.reload();
     }
