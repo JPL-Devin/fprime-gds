@@ -51,6 +51,28 @@ fn shown(text: &str, lines: bool) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// `bytes` in hexadecimal: two digits each, small letters.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The bytes that `digits` name, two hexadecimal digits each. The error is the first character
+/// that is not a digit, or `None` when the digits are not pairs.
+pub fn unhex(digits: &str) -> Result<Vec<u8>, Option<char>> {
+    if let Some(other) = digits.chars().find(|c| !c.is_ascii_hexdigit()) {
+        return Err(Some(other));
+    }
+    if digits.len() % 2 == 1 {
+        return Err(None);
+    }
+    // Every character is an ASCII digit: a pair is two bytes and a number.
+    Ok(digits
+        .as_bytes()
+        .chunks(2)
+        .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect())
+}
+
 /// `println!` with the control characters of the whole line shown: one call, one line.
 #[macro_export]
 macro_rules! out {
@@ -90,5 +112,15 @@ mod tests {
         for text in ["", "plain ~ text", "é ü 日本 \u{1f680} \u{a0}\u{ad}", "<b>&amp;</b>"] {
             assert!(matches!(visible(text), Cow::Borrowed(same) if same == text));
         }
+    }
+
+    #[test]
+    fn bytes_are_written_and_read_in_hexadecimal() {
+        assert_eq!(hex(&[0, 0x1f, 0xff]), "001fff");
+        assert_eq!(unhex("001FfF"), Ok(vec![0, 0x1f, 0xff]));
+        assert_eq!(unhex(""), Ok(Vec::new()));
+        assert_eq!(unhex("0g1"), Err(Some('g')));
+        assert_eq!(unhex("+1"), Err(Some('+')));
+        assert_eq!(unhex("abc"), Err(None));
     }
 }

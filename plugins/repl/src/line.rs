@@ -83,9 +83,9 @@ pub fn words(line: &str) -> Result<Vec<String>, String> {
 }
 
 fn hex(text: &str) -> Result<Vec<u8>, String> {
-    match hex::decode(text) {
+    match fgds_core::unhex(text) {
         Ok(bytes) if !bytes.is_empty() => Ok(bytes),
-        Err(hex::FromHexError::InvalidHexCharacter { c, .. }) => Err(format!("`{c}` is not a hexadecimal digit")),
+        Err(Some(c)) => Err(format!("`{c}` is not a hexadecimal digit")),
         _ => Err("the bytes are pairs of hexadecimal digits".into()),
     }
 }
