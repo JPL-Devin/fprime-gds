@@ -17,11 +17,15 @@ framing=${3:-ccsds}
 top="$work/TestDeploymentsProject/Ref/Top"
 artifacts="$work/TestDeploymentsProject/build-artifacts/Linux/Ref"
 
-if [ -x "$artifacts/bin/Ref" ] && [ -f "$artifacts/dict/RefTopologyDictionary.json" ]; then
+# Built already, from this revision of F Prime: nothing to do.
+revision=$(git -C "$fprime" rev-parse HEAD)
+if [ -x "$artifacts/bin/Ref" ] && [ "$(cat "$work/ref-build.rev" 2>/dev/null)" = "$revision" ]; then
     exit 0
 fi
 
-rsync -a --delete --exclude .git --exclude 'build-*' --exclude '*-venv' "$fprime/" "$work/"
+rm -rf "$work"
+mkdir -p "$work"
+rsync -a --exclude .git --exclude 'build-*' --exclude '*-venv' "$fprime/" "$work/"
 
 case "$framing" in
 ccsds) ;;
@@ -44,4 +48,5 @@ esac
 cd "$work/TestDeploymentsProject/Ref"
 fprime-util generate > "$work/ref-build.log" 2>&1 || { tail -40 "$work/ref-build.log" >&2; exit 1; }
 fprime-util build -j"$(nproc)" >> "$work/ref-build.log" 2>&1 || { tail -40 "$work/ref-build.log" >&2; exit 1; }
-test -x "$artifacts/bin/Ref"
+test -x "$artifacts/bin/Ref" && test -f "$artifacts/dict/RefTopologyDictionary.json"
+echo "$revision" > "$work/ref-build.rev"

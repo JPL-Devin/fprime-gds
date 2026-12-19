@@ -1,0 +1,6 @@
+# What the checks under tests/ run with (scripts/check.sh installs it in target/test-venv).
+pytest==8.4.2
+pytest-xdist==3.8.0
+pytest-timeout==2.4.0
+pytest-playwright==0.7.1
+playwright==1.60.0
