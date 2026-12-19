@@ -1,7 +1,6 @@
 """What every check gets: the binaries, an output directory of its own, and its level.
 
-A check is `fast` unless it asks for `Ref` (`ref`) or for the Python GDS (`compare`):
-`pytest -m fast`, `-m ref`, `-m compare`, as `scripts/check.sh` runs them.
+A check is `fast` unless it asks for `Ref` (`ref`): `pytest -m fast`, `-m ref`, as `scripts/check.sh` runs them.
 """
 import os
 import re
@@ -21,7 +20,7 @@ REF = "TestDeploymentsProject/build-artifacts/Linux/Ref"
 def pytest_collection_modifyitems(items):
     for item in items:
         names = getattr(item, "fixturenames", ())
-        level = "compare" if "python_gds" in names else "ref" if {"ref_bin", "ref_fprime_bin"} & set(names) else "fast"
+        level = "ref" if {"ref_bin", "ref_fprime_bin"} & set(names) else "fast"
         item.add_marker(level)
 
 
@@ -81,15 +80,9 @@ def dictionary_fprime(ref_fprime_bin):
 
 @pytest.fixture(scope="session")
 def fprime_venv():
-    """The virtual environment of F Prime: `fprime-seqgen` and, for the comparison, the Python GDS."""
+    """The virtual environment of F Prime, which has `fprime-seqgen`."""
     default = Path(os.environ["FPRIME"]) / "fprime-venv" if os.environ.get("FPRIME") else "no-fprime"
     return _built("FPRIME_VENV", default, "set FPRIME to an fprime checkout with its fprime-venv")
-
-
-@pytest.fixture(scope="session")
-def python_gds(fprime_venv):
-    """The Python of the environment that has the Python GDS installed."""
-    return f"{fprime_venv}/bin/python"
 
 
 def _fresh(*parts):
