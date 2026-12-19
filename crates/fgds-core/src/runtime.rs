@@ -333,7 +333,6 @@ fn in_plugin(plugin: &str, e: Error) -> Error {
 }
 
 /// The names of the framing layers in use, outermost first.
-
 pub fn framing_layers(registry: &Registry, config: &Config) -> Result<Vec<String>> {
     let names = match config.framing_layers.is_empty() {
         true => named(&registry.framing_profiles, "framing profile", &config.framing)?.clone(),

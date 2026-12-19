@@ -23,6 +23,7 @@ application the one file of `bin/`.
 | `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand |
 | `--open` | Open the page in the browser |
 | `--bind <address>` | Address of the page and the API (default `127.0.0.1:5000`) |
+| `--allow-host <names>` | Names the page and the API are reached by, besides `localhost` and the address of `--bind`, separated by commas |
 | `--no-page` | Serve the API alone |
 | `--comm <adapter>` | `tcp-server` (default), `tcp-client`, `udp`, `uart` |
 | `--framing <profile>` | `ccsds` (default: Space Packets in TM and TC frames), `ccsds-space-packet`, `fprime` |

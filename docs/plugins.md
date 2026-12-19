@@ -254,7 +254,10 @@ impl Frame for StationFramer {
     fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> { /* ... */ }
 }
 
-reg.add_framing_layer("station", Arc::new(StationFraming))?;
+// Built once at start from the options and the dictionary; an error stops `run` and `check`.
+reg.add_framing_layer("station", Arc::new(|cfg, _dictionary| {
+    Ok(Arc::new(StationFraming { station: cfg.parse("station")? }))
+}))?;
 reg.add_framing_profile("station-fprime", &["station", "fprime"])   // outermost first
 ```
 
