@@ -111,7 +111,8 @@ def session(gds, dictionary):
         screen.type("\x1b[6~" * 60)  # Page Down
         follows = screen.expect(lambda: "lines back" not in screen.rows()[0] and f"{last} (0x" in screen.events())
         require("Page Down follows the stream again", follows, screen.text())
-        screen.type("subscribe *.CommandsDispatched\r")
+        # Of CdhCore alone: Ref.wasmSeq has a channel of that name too, sampled now and then.
+        screen.type("subscribe CdhCore.*.CommandsDispatched\r")
         only = screen.expect(lambda: " Channels: 1 of " in screen.rows()[0] and [row.split()[0] for row in screen.channels() if row] == [COUNT])
         require("a subscription leaves its channels in the table", only, screen.text())
 
