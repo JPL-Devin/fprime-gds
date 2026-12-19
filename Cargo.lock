@@ -356,6 +356,8 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "fgds-core",
+ "fgds-shell",
+ "reqwest",
  "serde",
  "tokio",
 ]
@@ -1865,6 +1867,9 @@ dependencies = [
  "crc",
  "fgds-core",
  "fgds-offline",
+ "fgds-shell",
+ "reqwest",
+ "tokio",
 ]
 
 [[package]]

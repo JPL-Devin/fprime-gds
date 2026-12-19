@@ -3,12 +3,16 @@
 Section 6.1 of the design: the current `fprime-gds` is the reference for what `fgds` must report.
 `compare.py` runs both and fails on any difference that is not listed here.
 
+This is the `compare` level of `scripts/check.sh`: it runs each night and on request, not on every push
+(`tests/README.md` says why). `files.py` compares the file packets sent to `Ref` and the files that go both ways.
+
 | File | Role |
 |---|---|
 | `scenario.py` | The scenario (commands, timing), the TCP proxy that captures both directions, the common form, the coverage count |
 | `python_gds.py` | The Python GDS side; needs the fprime virtual environment |
 | `rust_gds.py` | The `fgds` side: `fgds run` and its HTTP API; standard library only |
 | `compare.py` | Runs both sides, compares, prints one line per comparison and the coverage |
+| `files.py` | The same three files uplinked, a file and a data product downlinked, with each ground system: the file packets must be equal whole |
 
 Three comparisons, on two builds of `Ref`:
 

@@ -111,7 +111,7 @@ def live(args):
          "--ip-address", "127.0.0.1", "--ip-port", str(gds_port), "--framing-selection", framing,
          "--dictionary", args.dictionary, "--no-zmq", "--tts-port", str(tts_port), "--tts-addr", "127.0.0.1",
          "--file-storage-directory", f"{args.out}/files", "--logs", f"{args.out}/gds-logs"],
-        open(f"{args.out}/gds.log", "w"),
+        f"{args.out}/gds.log",
     )
     ref = None
     try:

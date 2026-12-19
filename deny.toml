@@ -16,7 +16,8 @@ allow = [
 ]
 
 [bans]
-multiple-versions = "allow"
+# Two versions of one crate are reported, not refused: most leave with the next upgrade of axum.
+multiple-versions = "warn"
 
 [sources]
 unknown-registry = "deny"

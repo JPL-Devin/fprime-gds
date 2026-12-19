@@ -12,3 +12,8 @@ workspace = true
 fgds-core = { workspace = true }
 fgds-offline = { workspace = true }
 crc = { workspace = true }
+
+[dev-dependencies]
+fgds-shell = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
