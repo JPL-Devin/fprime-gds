@@ -29,4 +29,4 @@ class FgdsDownlink extends FilesTab {
 
 customElements.define("fgds-downlink", FgdsDownlink);
 
-export default { id: "downlink", title: "Downlink", element: "fgds-downlink", live: true };
+export default { element: "fgds-downlink", live: true };

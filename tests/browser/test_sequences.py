@@ -116,6 +116,8 @@ def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, fgds_bin, 
     assert open(f"{gds.ref_dir}/page.bin", "rb").read() == built and saved == built
     wait_for("the uplink finished", lambda: [t for t in gds.client.get("files/uplink")["files"]
                                                      if t["name"] == "page.bin" and t["state"] == "finished"])
+    # The events to confirm before Run are shown in place.
+    expect(tab.locator("#sequence-events li").filter(has_text="Received file ./page.bin")).to_have_count(1)
     crc = struct.unpack(">I", built[-4:])[0]
     assert said == (f"Sequence is {len(built) - 15} bytes with timebase ANY\nCRC: {crc} (0x{crc:04X})\n"
                     "Uplinking to ./page.bin. Please confirm uplink EVRs before running.\n"), said

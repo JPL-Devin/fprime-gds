@@ -151,6 +151,21 @@ async fn version_status_kinds_runs_and_dictionary_are_served() {
 }
 
 #[tokio::test]
+async fn a_request_that_names_another_run_as_the_live_one_is_refused() {
+    let server = Server::start().await;
+    let post = |run: &'static str| {
+        let request = server.http.post(format!("http://{}/api/v1/link", server.address));
+        request.header("x-fgds-run", run).json(&json!({"enabled": false})).send()
+    };
+    let refused = post("2").await.unwrap();
+    assert_eq!(refused.status().as_u16(), 409);
+    assert_eq!(refused.json::<Value>().await.unwrap()["error"]["code"], "run_changed");
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
+    assert_eq!(post("1").await.unwrap().status().as_u16(), 200);
+    server.gds.wait_for_link("disabled").await;
+}
+
+#[tokio::test]
 async fn the_link_is_switched_and_raw_bytes_are_sent() {
     let server = Server::start().await;
     assert_eq!(server.post("/api/v1/raw", json!({"data": "AQI="})).await, (200, json!({"sent": 2, "seq": "2"})));
@@ -268,6 +283,8 @@ async fn a_panicking_route_answers_500_and_the_server_keeps_running() {
     assert_eq!((status, body["error"]["code"].as_str()), (500, Some("plugin_fault")));
     let (_, faults) = server.get("/api/v1/records?kind=gds.plugin_fault").await;
     assert_eq!(faults["records"][0]["body"], json!({"plugin": "test", "message": "route bug"}));
+    // Counted by kind like a record decoded from the link, though no packet made it.
+    assert_eq!(server.get("/api/v1/status").await.1["counters"]["kind.gds.plugin_fault"], 1);
     let (_, status) = server.get("/api/v1/status").await;
     assert_eq!(status["plugins"]["test"]["fault"], "route bug");
     assert_eq!(server.get("/api/v1/cursor").await.0, 200);

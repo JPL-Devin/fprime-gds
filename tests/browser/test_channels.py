@@ -25,19 +25,18 @@ def test_a_sample_older_than_a_minute_is_marked_stale_in_its_age_cell(page):
     assert age.count() == 0
     page.evaluate("() => { window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
     expect(age).to_have_count(1)
-    assert "stale" in age.evaluate("(e) => getComputedStyle(e, '::after').content")
+    expect(age).to_contain_text("· stale")
     page.evaluate("() => { Date.now = window.realNow; }")
     expect(age).to_have_count(0)
 
 
 def test_without_display_last_received_a_later_sample_is_still_shown(page):
-    """`channels_display_last_received` of the Advanced tab: ticked at first. (A sample with an earlier time is
-    not sent by Ref: that part of the rule is not checked here.)"""
+    """The box is ticked at first. (A sample with an earlier time is not sent by Ref: that part of the rule
+    is not checked here.)"""
     shown(page)
-    show(page, "advanced")
-    assert page.is_checked("#channels-display-last-received")
-    page.uncheck("#channels-display-last-received")
-    show(page, "channels")
+    expect(page.locator("label", has_text="Show the last sample received")).to_be_visible()
+    assert page.is_checked("#channels-last-received")
+    page.uncheck("#channels-last-received")
     seen = page.evaluate(NEWEST)
     page.wait_for_function(f"() => {NEWEST} > {seen}")
 

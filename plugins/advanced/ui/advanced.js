@@ -33,7 +33,7 @@ class AdvancedTab extends LitElement {
     ];
     this.kindColumns = [
       { key: "kind", title: "Kind", class: "nowrap mono", text: (k) => k.id },
-      { key: "received", title: "Received", class: "nowrap mono", text: (k) => String(k.received) },
+      { key: "records", title: "Records", class: "nowrap mono", text: (k) => String(k.records) },
       { key: "description", title: "Description", text: (k) => k.description },
       { key: "stored", title: "Stored", text: (k) => (k.transient ? "no" : "yes") },
       { key: "fields", title: "Filter fields", text: (k) => k.fields.map((f) => f.name).join(", ") },
@@ -53,7 +53,7 @@ class AdvancedTab extends LitElement {
       if (last) this.gds.settings.set(`advanced.cleared.${this.gds.run.number}`, last.seq);
       this.problems = [];
     };
-    this.stopProblems = this.gds.records.follow({ kinds: PROBLEMS }, (records) => {
+    this.stopProblems = this.gds.records.follow({ kinds: PROBLEMS, afterSeq: 0 }, (records) => {
       this.problems.push(...records.filter((r) => BigInt(r.seq) > BigInt(cleared())));
       this.version += 1;
     });
@@ -104,18 +104,12 @@ class AdvancedTab extends LitElement {
         <button id="link-disable" ?disabled=${!this.gds.run.live} @click=${() => this.link(false)}>Disable link</button>
         <span id="advanced-message" role="status">${this.message}</span>
       </div>
-      <h3>Miscellaneous</h3>
-      <label title="When set, any channel received will update the displayed value. Otherwise only channels with newer timestamps update the displayed value.">
-        <input type="checkbox" id="channels-display-last-received"
-          .checked=${this.gds.session.channels_display_last_received}
-          @change=${(e) => { this.gds.session.channels_display_last_received = e.target.checked; }}>
-        channels_display_last_received</label>
       <h3>Problems</h3>
       <gds-table id="advanced-problems" name="problems" latest="last" .columns=${this.problemColumns} .rows=${this.problems}
         .version=${this.version} .rowClass=${() => "outcome-failed"} .rowId=${(r) => r.seq}
         .controls=${html`<button id="problems-clear" title="Empty the table; the GDS keeps its records" @click=${() => this.clear()}>Clear All</button>`}></gds-table>
-      <h3>Received, by record kind</h3>
-      <gds-table id="advanced-kinds" name="kinds" plain .columns=${this.kindColumns} .rows=${this.kinds.map((k) => ({ ...k, received: s.counters[`kind.${k.id}`] || 0 }))}></gds-table>
+      <h3>Records of the live run, by kind</h3>
+      <gds-table id="advanced-kinds" name="kinds" plain .columns=${this.kindColumns} .rows=${this.kinds.map((k) => ({ ...k, records: s.counters[`kind.${k.id}`] || 0 }))}></gds-table>
       <h3>Counters</h3>
       <table class="gds" id="advanced-counters">
         <thead><tr><th>Counter</th><th>Value</th></tr></thead>
@@ -142,4 +136,4 @@ class AdvancedTab extends LitElement {
 }
 customElements.define("advanced-tab", AdvancedTab);
 
-export default { id: "advanced", title: "Advanced", element: "advanced-tab" };
+export default { element: "advanced-tab" };

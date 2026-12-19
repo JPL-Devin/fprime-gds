@@ -131,16 +131,13 @@ def sort_and_hide_columns(page, tab, table, keys, live):
         received = column(page, table, key)
         page.click(f"#{table} th[data-col={key}]")
         up = column(page, table, key)
-        # The Python page sorts the description and the value by what it holds, not by the text shown
-        # (a command name is an element, a structure an object).
-        held = key in ("text", "value")
         # With rows arriving, the texts read after the click are compared with themselves in order.
-        assert held or up == page.evaluate(SORTED, up if live else received), f"{tab} {key}: not ascending"
+        assert up == page.evaluate(SORTED, up if live else received), f"{tab} {key}: not ascending"
         page.click(f"#{table} th[data-col={key}]")
         down = column(page, table, key)
         if live:
             up = page.evaluate(SORTED, down)
-        assert held or down == up[::-1] or len(set(up)) < len(up), f"{tab} {key}: not descending"
+        assert down == up[::-1], f"{tab} {key}: not descending"
         assert live or sorted(column(page, table, key)) == sorted(up)
         page.click(f"#{table} th[data-col={key}]")
         if not live:

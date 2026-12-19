@@ -103,4 +103,4 @@ class DashboardTab extends LitElement {
 
 customElements.define("dashboard-tab", DashboardTab);
 
-export default { id: "dashboard", title: "Dashboard", element: "dashboard-tab" };
+export default { element: "dashboard-tab" };

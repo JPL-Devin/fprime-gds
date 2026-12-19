@@ -258,6 +258,8 @@ impl Records {
     fn broadcast(&self, batch: Vec<Record>, stored: impl Fn(&Record) -> bool) {
         self.0.status.count("records", batch.len() as u64);
         for mut record in batch {
+            // Every record numbered, whoever published it: the link, the uplink service, a plugin.
+            self.0.status.count(&format!("kind.{}", record.kind), 1);
             record.stored = stored(&record);
             self.0.cursor.fetch_max(record.seq, Ordering::SeqCst);
             // An error only means there is no subscriber.

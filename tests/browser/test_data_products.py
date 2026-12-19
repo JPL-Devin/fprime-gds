@@ -14,8 +14,10 @@ def test_a_product_ref_downlinks_is_listed_decoded_filtered_and_downloaded(page,
     expect(downlink.locator("tr", has_text=product).first).to_contain_text("finished", timeout=30000)
     show(page, "data-products")
     products = page.locator("data-products-tab")
-    row = products.locator("table.products tbody tr")
+    row = products.locator("#products-table tbody tr")
     expect(row).to_have_count(1, timeout=30000)
+    # The table of every tab: its filter, its columns, its export.
+    assert [products.locator(f"#products-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
     row.click()
     expect(products.locator(".panel table.tree tr").first).to_be_visible(timeout=30000)
     assert products.locator(".bad").count() == 0, products.locator(".bad").all_text_contents()

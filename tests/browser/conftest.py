@@ -9,14 +9,14 @@ from pages import open_page
 DOWN_SOURCE = bytes(range(256)) * 20
 
 
-def with_ref(binary, ref_bin, dictionary, out):
+def with_ref(binary, ref_bin, dictionary, out, *options):
     """`binary` with Ref connected. `gds.ref_dir` is where Ref runs: its files and its data products."""
     ref_dir = f"{out}/ref"
     os.makedirs(f"{ref_dir}/DpCat")
     with open(f"{ref_dir}/down-source.bin", "wb") as file:
         file.write(DOWN_SOURCE)
     return flight(binary, ref_bin, dictionary, out, "--files-directory", f"{out}/files",
-                  "--data-products-dir", f"{out}/files/downlink", ref_dir=ref_dir)
+                  "--data-products-dir", f"{out}/files/downlink", *options, ref_dir=ref_dir)
 
 
 @pytest.fixture(scope="module")

@@ -9,7 +9,7 @@ from pages import COUNTER, ELEMENTS, NO_OP, TABS, run, show
 CONTENT = {"commands": "#command-select option", "events": "#events-table tbody tr",
            "channels": "#channels-table tbody tr", "dictionary": "#dictionary-table tbody tr",
            "logs": "#logs-select option", "advanced": "#advanced-plugins tbody tr",
-           "uplink": "#files", "downlink": "table", "data-products": "table.products",
+           "uplink": "#files", "downlink": "table", "data-products": "#products-table",
            "charts": ".chart-channel option", "sequences": "#sequence-editor .CodeMirror", "dashboard": "#dashboard-open"}
 
 
@@ -53,12 +53,21 @@ def test_the_data_flow_indicator_and_the_address_of_each_tab(page, gds):
     opened.value.close()
 
 
-def test_the_counters_of_the_top_bar_and_clear_all(page, gds):
+def test_the_counters_of_the_top_bar_and_clear_all(page, gds, problems):
     """As the Python GDS page. Clear All empties the tables of the page; the GDS keeps its records."""
     run(gds, NO_OP)
     severities = [r["body"]["severity"] for r in gds.records(EVENT)]
     expected = [f"WARNING HI: {severities.count('WARNING_HI')}", f"FATAL: {severities.count('FATAL')}", "GDS Errors: 0"]
     wait_for("the counters", lambda: page.locator("#counters span").all_text_contents() == expected)
+    # A count of zero is no alarm: it has no colour behind it. One above zero has, on one line however narrow the bar.
+    assert page.locator("#counters span[data-counter=GDS_Errors]").get_attribute("class") == ""
+    page.evaluate("() => { Promise.reject(new Error('an error of the page')); }")
+    raised = page.locator("#counters span.raised[data-counter=GDS_Errors]")
+    expect(raised).to_have_text("GDS Errors: 1")
+    wait_for("the error made here", lambda: problems == ["an error of the page"])
+    problems.clear()
+    page.set_viewport_size({"width": 500, "height": 700})
+    assert raised.evaluate("(e) => e.getClientRects().length") == 1
     show(page, "events")
     page.click("#events-clear")
     assert page.locator("#events-table tbody tr").count() == 0
@@ -66,7 +75,9 @@ def test_the_counters_of_the_top_bar_and_clear_all(page, gds):
     page.wait_for_function("() => document.querySelectorAll('#events-table tbody tr').length >= 2")
     assert len(gds.records(EVENT)) >= len(severities) + 2
     show(page, "channels")
-    assert page.locator("#channels-table tbody tr").count() > 0
+    # The tab reads the latest values when it is first shown: its rows are there once that request is answered.
+    page.wait_for_function("() => document.querySelector('channels-tab').dataset.history === 'loaded'")
+    expect(page.locator("#channels-table tbody tr").first).to_be_visible()
     left = page.evaluate("""async () => {
         document.querySelector('#channels-clear').click();
         await document.querySelector('channels-tab').updateComplete;

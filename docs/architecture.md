@@ -190,7 +190,7 @@ A tab is a module embedded in its plugin crate. Its default export names the tab
 module defines:
 
 ```js
-export default { id: "notes", title: "Notes", element: "notes-tab" };
+export default { element: "notes-tab" };
 ```
 
 `live: true` in that object says the tab works on the live GDS only: while a stored run is shown, the shell
@@ -201,14 +201,13 @@ The shell (`crates/fgds-shell/ui/shell.js`) sets the property `gds` of every tab
 | Member | Purpose |
 |---|---|
 | `gds.api.get(path)`, `gds.api.post(path, body)` | Calls of `/api/v1`; a refusal is thrown with the message of the API |
-| `gds.records.subscribe(query, callback)` | Stored records after a sequence number, then live ones; one WebSocket per subscription, opened again after a cut. Returns the function that ends it |
-| `gds.records.follow(query, callback)` | The same for a table: the history of the run shown, then the live records when that run is the live one |
+| `gds.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
 | `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
 | `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |
 | `gds.run` | `{ number, live }`: the run shown and whether it is the live one |
 | `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)` |
 | `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |
-| `gds.settings`, `gds.session` | Values kept by the browser, across reloads and for one window |
+| `gds.settings` | Values kept by the browser across reloads |
 | `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |
 
 `<gds-table>` (`crates/fgds-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,

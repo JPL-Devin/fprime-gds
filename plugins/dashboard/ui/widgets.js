@@ -92,8 +92,8 @@ const feed = {
   listen(gds, callback) {
     this.listeners.add(callback);
     if (!this.stop) {
-      this.stop = gds.records.subscribe({ kinds: [CHANNEL, EVENT] }, (record) => {
-        for (const listener of this.listeners) listener(record);
+      this.stop = gds.records.follow({ kinds: [CHANNEL, EVENT] }, (records) => {
+        for (const record of records) for (const listener of this.listeners) listener(record);
       });
     }
     return () => {

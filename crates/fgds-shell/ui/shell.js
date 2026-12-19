@@ -2,6 +2,9 @@
 // Tabs reach the GDS only through `gds`, which uses the public API (/api/v1) alone.
 import { html, render } from "/ui/lit.js";
 
+let leaving = false;
+addEventListener("pagehide", () => { leaving = true; });
+
 const api = {
   async get(path) { return request(path); },
   async post(path, body) {
@@ -9,13 +12,29 @@ const api = {
   },
 };
 
-async function request(path, options) {
-  const response = await fetch("/api/v1" + path, options);
+// The run the GDS wrote when the page was loaded. Every request names it, and a GDS that writes another
+// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again on the new live
+// run and says so, so that nothing is sent while a run that is over is shown as the live one.
+let liveRun = null;
+let kinds = new Set(); // the record kinds the plugins of this GDS registered
+const NOTICE = "gds.notice";
+
+async function request(path, options = {}) {
+  const headers = liveRun === null ? options.headers : { ...options.headers, "x-fgds-run": liveRun };
+  const response = await fetch("/api/v1" + path, { ...options, headers });
   let body = null;
   try { body = await response.json(); } catch { /* an answer without JSON */ }
   if (!response.ok) {
     const error = new Error(body && body.error ? body.error.message : response.statusText);
     error.code = body && body.error ? body.error.code : String(response.status);
+    if (error.code === "run_changed" && !leaving) {
+      leaving = true;
+      sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+      const address = new URL(location.href);
+      address.searchParams.delete("run");
+      history.replaceState(null, "", address);
+      location.reload();
+    }
     throw error;
   }
   return body;
@@ -36,55 +55,24 @@ function params(query = {}) {
 
 const PAGE = 5000;
 
-let leaving = false;
-addEventListener("pagehide", () => { leaving = true; });
-
 const records = {
-  // Replay from `afterSeq`, then live. Returns a function that ends the subscription.
-  // When the server says `lagged` or the connection closes, the subscription is opened
-  // again after the last record delivered, so nothing is missed or repeated.
-  subscribe(query, callback) {
-    const scheme = location.protocol === "https:" ? "wss" : "ws";
-    let last = query.afterSeq;
-    let ended = false;
-    let socket;
-    const open = () => {
-      // A stored run has no live records: its tabs read it through `follow` and `query`.
-      if (!gds.run.live) return;
-      socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${params({ ...query, afterSeq: last })}`);
-      socket.onmessage = (message) => {
-        const data = JSON.parse(message.data);
-        if (data.type === "record") {
-          last = data.record.seq;
-          callback(data.record);
-        }
-        // The stored records have all arrived; `onLive` is optional.
-        if (data.type === "live") {
-          if (last === undefined) last = data.seq;
-          if (query.onLive) query.onLive(data.seq);
-        }
-        if (data.type === "lagged") last = data.last_seq;
-      };
-      socket.onclose = () => { if (!ended) setTimeout(open, 1000); };
-    };
-    open();
-    return () => { ended = true; if (socket) socket.close(); };
-  },
   query(query) { return api.get("/records?" + params(query)); },
   latest(kind) { return api.get("/records/latest?" + params({ kinds: [kind] })); },
 
-  // History then live, each record once and in order: the stored records are read page
-  // by page through the record API, then the stream is opened after the last one read, so
-  // the server replays whatever arrived in between. A dropped or lagging stream is
-  // reopened after the last record delivered. `callback` receives arrays of records.
+  // The records of the run shown, each once and in order; `callback` receives arrays of records.
+  // With `afterSeq` the stored records after it are read first, page by page through the record API
+  // (a stored run ends there); without it only what arrives from now on is delivered. The stream is
+  // then opened after the last record read, so the server replays whatever arrived in between; a
+  // dropped or lagging stream is opened again after the last record delivered.
+  // Returns the function that ends it; its `ready` resolves when the stored records have been delivered.
   follow(query, callback) {
-    let last = BigInt(query.afterSeq ?? 0);
+    let last = query.afterSeq === undefined ? null : BigInt(query.afterSeq);
     let stopped = false;
     let socket = null;
     let timer = null;
     const deliver = (list) => {
       // The stream replays what is after a record whatever its run: only the run shown is delivered.
-      const fresh = list.filter((r) => BigInt(r.seq) > last && r.run === gds.run.number);
+      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number);
       if (!fresh.length || stopped) return;
       last = BigInt(fresh[fresh.length - 1].seq);
       callback(fresh);
@@ -92,19 +80,18 @@ const records = {
     const open = () => {
       if (stopped || !gds.run.live) return;
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      const q = params({ kinds: query.kinds, afterSeq: last.toString() });
+      const q = params({ kinds: query.kinds, afterSeq: last === null ? undefined : last.toString() });
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${q}`);
       socket.onmessage = (message) => {
         const data = JSON.parse(message.data);
         if (data.type === "record") deliver([data.record]);
-        // Records were dropped for this subscriber: read again from the last one delivered.
-        if (data.type === "lagged") socket.close();
+        // From here every record is live: a stream opened again continues after this one.
+        if (data.type === "live" && last === null) last = BigInt(data.seq);
       };
       socket.onclose = () => { if (!stopped) timer = setTimeout(open, 1000); };
     };
     const history = async () => {
-      for (;;) {
-        if (stopped) return;
+      while (last !== null && !stopped) {
         const page = await records.query({ kinds: query.kinds, afterSeq: last.toString(), limit: PAGE });
         deliver(page.records);
         if (page.next === null || page.next === undefined) break;
@@ -113,14 +100,16 @@ const records = {
       }
       open();
     };
+    // A kind no plugin of this GDS registers (its plugin is disabled) has no record to read or to wait for.
+    const known = query.kinds.every((kind) => kinds.has(kind));
     // A page that is being left has its requests cut: that is not an error.
-    const done = history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
+    const done = !known ? Promise.resolve() : history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
     const stop = () => {
       stopped = true;
       clearTimeout(timer);
       if (socket) socket.close();
     };
-    stop.ready = done; // resolves when the history has been delivered
+    stop.ready = done;
     return stop;
   },
 };
@@ -130,7 +119,7 @@ const records = {
 const pad = (n, width) => String(n).padStart(width, "0");
 
 const format = {
-  // The filter of the tables of the Python GDS page (`filter` in its `utils.js`): the text is cut at spaces,
+  // The filter of the tables: the text is cut at spaces,
   // every word must be in the line (the column texts joined by spaces), case ignored; `a -or- b` takes either.
   // Quotes are characters like any other. Returns the test of a line.
   filter(text) {
@@ -254,7 +243,7 @@ function renderStatus() {
   const item = (label, value) => html`<span><span class="label">${label}</span> ${value}</span>`;
   const errors = (counters["kind.gds.decode_error"] || 0) + (counters["kind.gds.unknown_packet"] || 0)
     + (counters["kind.raw.discarded"] || 0) + (counters["kind.gds.plugin_fault"] || 0);
-  // As the line at the foot of the Python GDS page: `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
+  // `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
   const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
   // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
   render(html`
@@ -274,9 +263,6 @@ function renderStatus() {
 
 // ---- settings (kept in the browser) ---------------------------------------------------
 
-// Settings of the Advanced tab that last as long as the page, as those of the Python GDS page.
-const session = { channels_display_last_received: true };
-
 const settings = {
   get(name, fallback) {
     try {
@@ -289,7 +275,7 @@ const settings = {
   },
 };
 
-export const gds = { api, records, format, status, settings, session, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
+export const gds = { api, records, format, status, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
 window.gds = gds;
 
 // ---- shared elements ------------------------------------------------------------------
@@ -384,7 +370,7 @@ function mount(tab) {
   }
 }
 
-// The tab named in the address: as the Python GDS page the fragment is the name the tab shows (`#Channels`);
+// The tab named in the address: the fragment is the name the tab shows (`#Channels`);
 // the identifier of a tab is taken too. With no fragment the first tab is shown and the address is left as it is.
 function fromAddress() {
   let name = location.hash.slice(1);
@@ -419,6 +405,7 @@ function showCounts() {
   document.querySelector("#counters").replaceChildren(...Object.entries(counts).map(([name, count]) => {
     const counter = document.createElement("span");
     counter.dataset.counter = name;
+    counter.className = count ? "raised" : ""; // the colour of an alarm, for a count that is one
     counter.textContent = `${name.replace("_", " ")}: ${count}`;
     return counter;
   }));
@@ -464,27 +451,33 @@ async function start() {
     const number = asked === null ? current.run : Number(asked);
     if (!runs.some((r) => r.run === number)) throw new Error(`the database holds no run ${asked}`);
     gds.run = { number, live: number === current.run };
+    liveRun = current.run;
     runSelector(runs, current.run);
     [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
+    kinds = new Set((await api.get("/kinds")).map((kind) => kind.id));
     gds.types = typeResolver(gds.dictionary);
   } catch (error) {
     document.querySelector("#tab").append(errorPanel({ id: "shell", title: "GDS", module: "/api/v1" }, error));
     return;
   }
   showCounts();
-  // As the Python GDS page: a button that opens the page in a new window, and an indicator that is on while
+  const notice = document.querySelector("#notice");
+  notice.querySelector("span").textContent = sessionStorage.getItem(NOTICE) || "";
+  notice.hidden = !sessionStorage.getItem(NOTICE);
+  notice.querySelector("button").onclick = () => { sessionStorage.removeItem(NOTICE); notice.hidden = true; };
+  // A button that opens the page in a new window, and an indicator that is on while
   // events or channels arrive and goes off 5 s after the last of them.
   document.querySelector("#new-window").onclick = () => window.open(window.location);
   const flow = document.querySelector("#data-flow");
   let quiet = null;
-  gds.records.follow({ kinds: ["fprime.event", "fprime.channel"], afterSeq: (await api.get("/status")).cursor }, (records) => {
+  gds.records.follow({ kinds: ["fprime.event", "fprime.channel"] }, (records) => {
     if (!records.length) return;
     flow.dataset.flow = "on";
     flow.title = "Data is arriving";
     clearTimeout(quiet);
     quiet = setTimeout(() => { flow.dataset.flow = "off"; flow.title = "No data for 5 seconds"; }, 5000);
   });
-  gds.records.follow({ kinds: ["fprime.event"] }, (records) => {
+  gds.records.follow({ kinds: ["fprime.event"], afterSeq: 0 }, (records) => {
     for (const record of records) if (record.body.severity in counts) counts[record.body.severity] += 1;
     showCounts();
   });

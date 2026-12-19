@@ -84,7 +84,7 @@ class FgdsUplink extends FilesTab {
         <button id="files-add" title="Select files to upload" @click=${() => this.renderRoot.querySelector("#files").click()}>Add Files</button>
         <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}>
         <button class="action" id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
-        ${data.paused || !data.files.length
+        ${data.paused
           ? html`<button id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
           : html`<button id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
         <button id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
@@ -113,4 +113,4 @@ class FgdsUplink extends FilesTab {
 
 customElements.define("fgds-uplink", FgdsUplink);
 
-export default { id: "uplink", title: "Uplink", element: "fgds-uplink", live: true };
+export default { element: "fgds-uplink", live: true };

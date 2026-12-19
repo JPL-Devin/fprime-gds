@@ -92,7 +92,9 @@ def test_a_chosen_file_waits_until_begin_uplink_and_its_packets_can_be_selected(
     uplink.locator("#packetList").fill("")
     uplink.locator("#packets-save").click()
     expect(uplink.locator("tr.staged td").nth(2)).to_have_text("up.bin")
-    assert uplink.locator("#unpause").count() == 1 and uplink.locator("#pause").count() == 0
+    # The queue runs, though it is empty: the button offers what can be done, to pause it.
+    expect(uplink.locator(".toolbar", has_text="Queue: running")).to_be_visible()
+    assert uplink.locator("#unpause").count() == 0 and uplink.locator("#pause").count() == 1
     uplink.locator("#directory").fill("")
     assert not posts and gds.client.get("files/uplink")["files"] == [] and not os.path.exists(f"{gds.ref_dir}/up.bin")
     uplink.locator("tr.staged").get_by_role("button", name="Remove").click()

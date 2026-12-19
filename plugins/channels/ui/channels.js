@@ -40,6 +40,7 @@ class ChannelsTab extends LitElement {
     this.packet = "";
     this.component = "";
     this.all = false;
+    this.lastReceived = true;
     this.version = 0;
     this.editing = false;
     this.view = []; // channel names of "Edit View"; empty: every channel
@@ -61,7 +62,7 @@ class ChannelsTab extends LitElement {
       // An old sample is marked, in the live run: in a stored run every sample is old.
       { key: "age", title: "Age", class: "nowrap mono", text: ({ r }) => (r ? format.age(r.ground_time) : ""),
         cell: ({ r }) => (!r ? "" : this.gds.run.live && stale(r)
-          ? html`<span class="stale" title="No sample of this channel for more than a minute">${format.age(r.ground_time)}</span>`
+          ? html`<span class="stale" title="No sample of this channel for more than a minute">${format.age(r.ground_time)} · stale</span>`
           : format.age(r.ground_time)),
         rank: ({ r }) => (r ? -Date.parse(r.ground_time) : -Infinity) },
       { key: "id", title: "Channel Id", class: "nowrap mono", text: ({ d }) => format.hexId(d.id) },
@@ -77,9 +78,9 @@ class ChannelsTab extends LitElement {
 
   async start() {
     const accept = (records) => {
-      // `channels_display_last_received` of the Advanced tab, as in the Python GDS page: set, a sample
-      // received replaces the value shown; unset, only a sample that is not older than the one shown does.
-      const always = this.gds.session.channels_display_last_received;
+      // Ticked, a sample received replaces the value shown; not ticked, only a sample whose flight time
+      // is not before that of the one shown does.
+      const always = this.lastReceived;
       const micros = (r) => (r.flight_time ? BigInt(r.flight_time.seconds) * 1000000n + BigInt(r.flight_time.microseconds) : 0n);
       for (const record of records) {
         const shown = this.latest.get(record.id);
@@ -168,6 +169,9 @@ class ChannelsTab extends LitElement {
           </label>
           <label><input type="checkbox" id="channels-all" .checked=${this.all}
             @change=${(e) => { this.all = e.target.checked; }}>Channels without a value</label>
+          <label title="Ticked: any sample received replaces the value shown. Not ticked: only a sample with a later flight time does.">
+            <input type="checkbox" id="channels-last-received" .checked=${this.lastReceived}
+            @change=${(e) => { this.lastReceived = e.target.checked; }}>Show the last sample received</label>
           ${this.editing ? html`
             <button id="view-clear" title="Take every channel out of the view" @click=${() => this.setView([])}>Clear View</button>
             <button id="view-open" @click=${() => this.querySelector("#view-load").click()}>Load</button>
@@ -184,4 +188,4 @@ class ChannelsTab extends LitElement {
 }
 customElements.define("channels-tab", ChannelsTab);
 
-export default { id: "channels", title: "Channels", element: "channels-tab" };
+export default { element: "channels-tab" };

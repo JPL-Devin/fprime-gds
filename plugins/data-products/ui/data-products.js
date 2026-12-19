@@ -4,29 +4,20 @@ import { LitElement, html, nothing } from "/ui/lit.js";
 
 const KIND = "fprime.data_product";
 const SHOWN = 500; // records drawn at once; the others are reached with the filter or `Show all`
+const time = (p) => (p.time ? `${p.time.seconds}.${String(p.time.microseconds).padStart(6, "0")}` : "");
+const flagged = (text, bad) => (bad ? html`<span class="bad error-text">${text}</span>` : text);
 const COLUMNS = [
-  ["container", "Container"],
-  ["container_id", "Id"],
-  ["time", "Flight time"],
-  ["priority", "Priority"],
-  ["size", "Size"],
-  ["source", "Source"],
-  ["validation", "Validation"],
+  // A button, so that a product is also chosen from the keyboard; a click anywhere in its row does the same.
+  { key: "container", title: "Container", text: (p) => p.container ?? "", cell: (p) => html`<button type="button" class="choose">${p.container}</button>` },
+  { key: "container_id", title: "Id", class: "nowrap", text: (p) => p.container_id ?? "" },
+  { key: "time", title: "Flight time", class: "nowrap", text: time },
+  { key: "priority", title: "Priority", class: "nowrap", text: (p) => p.priority ?? "" },
+  { key: "size", title: "Size", class: "nowrap", text: (p) => p.size ?? "" },
+  { key: "source", title: "Source", text: (p) => (p.missing ? "missing" : p.sources.map((s) => `${s.source}: ${s.path}`).join(", ")),
+    cell: (p) => flagged(COLUMNS[5].text(p), p.missing) },
+  { key: "validation", title: "Validation", text: (p) => (p.valid ? "valid" : p.error || "invalid"),
+    cell: (p) => flagged(COLUMNS[6].text(p), !p.valid) },
 ];
-
-// The text of one column of one product: what is shown and what the filter matches.
-function cell(product, column) {
-  switch (column) {
-    case "time":
-      return product.time ? `${product.time.seconds}.${String(product.time.microseconds).padStart(6, "0")}` : "";
-    case "source":
-      return product.missing ? "missing" : product.sources.map((s) => `${s.source}: ${s.path}`).join(", ");
-    case "validation":
-      return product.valid ? "valid" : product.error || "invalid";
-    default:
-      return product[column] === null || product[column] === undefined ? "" : String(product[column]);
-  }
-}
 
 // A decoded value as rows of [label, text]: nested members and elements are indented.
 function rows(value, label, depth, out) {
@@ -43,7 +34,6 @@ function rows(value, label, depth, out) {
 class DataProductsTab extends LitElement {
   static properties = {
     products: { state: true },
-    filters: { state: true },
     selected: { state: true },
     detail: { state: true },
     failure: { state: true },
@@ -56,7 +46,6 @@ class DataProductsTab extends LitElement {
   constructor() {
     super();
     this.products = new Map();
-    this.filters = {};
     this.selected = null;
     this.detail = null;
     this.failure = null;
@@ -67,9 +56,9 @@ class DataProductsTab extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     // Replay the index of this run, then follow it: each record replaces its entity.
-    this.stop = this.gds.records.subscribe({ kinds: [KIND], afterSeq: 0 }, (record) => {
-      this.products = new Map(this.products).set(record.entity, record.body);
-      if (record.entity === this.selected) this.select(record.entity);
+    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => {
+      this.products = new Map([...this.products, ...records.map((record) => [record.entity, record.body])]);
+      if (records.some((record) => record.entity === this.selected)) this.select(this.selected);
     });
   }
 
@@ -91,35 +80,16 @@ class DataProductsTab extends LitElement {
     }
   }
 
-  visible() {
-    const wanted = Object.entries(this.filters).filter(([, text]) => text);
-    return [...this.products.values()].filter((product) =>
-      wanted.every(([column, text]) => cell(product, column).toLowerCase().includes(text.toLowerCase())));
-  }
-
   render() {
-    const products = this.visible();
-    const choose = (product) => (event) => {
-      if (event.type === "click" || event.key === "Enter" || event.key === " ") { event.preventDefault(); this.select(product.hash); }
+    const choose = (event) => {
+      const row = event.target.closest("tr[data-row]");
+      if (row) this.select(row.dataset.row);
     };
     return html`
       <h2>Data Products</h2>
-      <table class="gds products">
-        <thead>
-          <tr>${COLUMNS.map(([, title]) => html`<th>${title}</th>`)}</tr>
-          <tr>${COLUMNS.map(([column, title]) => html`<th><input type="search"
-            aria-label="Filter ${title}" placeholder="filter" .value=${this.filters[column] || ""}
-            @input=${(event) => { this.filters = { ...this.filters, [column]: event.target.value }; }}></th>`)}</tr>
-        </thead>
-        <tbody>
-          ${products.map((product) => html`
-            <tr class="choice" tabindex="0" aria-selected=${product.hash === this.selected} @click=${choose(product)} @keydown=${choose(product)}>
-              ${COLUMNS.map(([column]) => html`<td class=${column === "validation" && !product.valid
-                || column === "source" && product.missing ? "bad error-text" : ""}>${cell(product, column)}</td>`)}
-            </tr>`)}
-        </tbody>
-      </table>
-      ${products.length ? nothing : html`<div class="muted empty">${this.products.size ? "No rows." : "No data product indexed in this run."}</div>`}
+      <gds-table id="products-table" name="products" .columns=${COLUMNS} .rows=${[...this.products.values()]}
+        .rowId=${(p) => p.hash} .rowClass=${(p) => (p.hash === this.selected ? "choice selected" : "choice")}
+        @click=${choose}></gds-table>
       ${this.selected ? this.renderDetail() : nothing}`;
   }
 
@@ -172,4 +142,4 @@ class DataProductsTab extends LitElement {
 }
 customElements.define("data-products-tab", DataProductsTab);
 
-export default { id: "data-products", title: "Data Products", element: "data-products-tab" };
+export default { element: "data-products-tab" };

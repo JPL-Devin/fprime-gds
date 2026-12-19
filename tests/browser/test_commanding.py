@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 
 from lib.gds import COMMAND
 from lib.process import wait_for
-from pages import HTML, NO_OP, NO_OP_STRING, TEST_CMD, choose, dispatched_since, events_named, flown, rows, settled, show
+from pages import HTML, NO_OP, NO_OP_STRING, TEST_CMD, choose, dispatched_since, events_named, flown, rows, run, settled, show
 
 
 def last_command(gds):
@@ -152,6 +152,18 @@ def test_a_string_longer_than_its_type_is_refused_and_an_empty_one_is_sent(page,
     expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP_STRING sent")
     wait_for("the empty string in the history", lambda: rows(page, "#command-history")[0]["string"] == f'{NO_OP_STRING}, ""', 10)
     assert rows(page, "#command-history")[0]["string"] == f'{NO_OP_STRING}, ""'
+
+
+def test_the_history_keeps_the_newest_commands_up_to_a_count(page, gds):
+    run(gds, NO_OP)
+    expect(page.locator("#command-history tbody tr").first).to_be_visible()
+    kept = page.evaluate("""() => {
+        const tab = document.querySelector("commands-tab");
+        const last = tab.history[0];
+        // In pages, as the record API gives them.
+        for (let n = 0; n <= 200000; n += 1000) tab.sent(Array.from({ length: 1000 }, (_, i) => ({ ...last, seq: `more-${n + i}` })));
+        return [tab.history.length, tab.history[0].seq, tab.history.at(-1).seq]; }""")
+    assert kept == [200000, "more-200999", "more-1000"], kept
 
 
 def test_markup_in_a_string_is_shown_as_text_and_a_history_row_loads_and_resends(page, gds):

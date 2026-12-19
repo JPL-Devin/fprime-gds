@@ -10,6 +10,7 @@ import "./chart.umd.js"; // Chart.js, vendored; it defines `globalThis.Chart`
 const KIND = "fprime.channel";
 const SHOWN = 60000; // milliseconds of the scrolling axis
 const REFRESH = 100; // milliseconds between two steps of the scrolling axis
+const KEEP = 200000; // samples a chart holds at most
 const STEP = 0.1; // part of the range one wheel notch adds or removes
 const MODES = [["realtime", "Realtime"], ["anchored", "Realtime (anchored)"], ["ert", "Earth Received Time"]];
 
@@ -115,7 +116,7 @@ class ChartsTab extends LitElement {
 
   // Channel records are read only while a chart has a channel, and only those that arrive from then on.
   listen() {
-    if (!this.stop) this.stop = this.gds.records.subscribe({ kinds: [KIND] }, (record) => this.accept(record));
+    if (!this.stop) this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => records.forEach((record) => this.accept(record)));
   }
 
   accept(record) {
@@ -126,7 +127,10 @@ class ChartsTab extends LitElement {
       const y = number(record, chart.selected);
       if (y === null) continue;
       const x = chart.mode === "ert" ? Date.parse(record.ground_time) : flightMillis(record);
-      this.data.get(chart.id).push({ x, y });
+      const data = this.data.get(chart.id);
+      data.push({ x, y });
+      // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
+      if (data.length > KEEP) data.splice(0, data.length - KEEP);
       this.show(chart);
     }
   }
@@ -383,6 +387,7 @@ class ChartsTab extends LitElement {
     canvas.dataset.first = data.length ? String(data[0].y) : "";
     canvas.dataset.from = String(drawn.scales.x.min);
     canvas.dataset.to = String(drawn.scales.x.max);
+    canvas.dataset.now = String(now); // the present of this drawing: what a scrolling range is measured from
     canvas.dataset.low = String(drawn.scales.y.min);
     canvas.dataset.high = String(drawn.scales.y.max);
     canvas.dataset.zoomed = String(Boolean(view.x || view.y));
@@ -495,9 +500,11 @@ class ChartWidget extends HTMLElement {
       this.chart.update("none");
       canvas.dataset.points = String(data.length);
     };
-    this.stop = this.gds.records.subscribe({ kinds: [KIND] }, (record) => {
-      const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
-      if (y !== null) data.push({ x: flightMillis(record), y });
+    this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => {
+      for (const record of records) {
+        const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
+        if (y !== null) data.push({ x: flightMillis(record), y });
+      }
     });
     this.timer = setInterval(draw, 1000);
     draw();
@@ -511,4 +518,4 @@ class ChartWidget extends HTMLElement {
 }
 customElements.define("gds-widget-chart", ChartWidget);
 
-export default { id: "charts", title: "Charts", element: "charts-tab", live: true };
+export default { element: "charts-tab", live: true };
