@@ -4,6 +4,21 @@
 receives, and serves a web page and an HTTP API. The other subcommands are tools: some talk to a running GDS,
 some work on files alone. `fgds --help` and `fgds <subcommand> --help` list every option.
 
+Coming from the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same, what differs and
+what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
+
+## Installing
+
+There is no packaged release: `fgds` is built from source, with Rust 1.89 or newer and a C compiler.
+
+```sh
+cargo build --locked --release          # in the checkout; gives target/release/fgds
+ln -s "$PWD/target/release/fgds" ~/.local/bin/fgds      # or copy it to any directory of PATH
+pip install ./python                    # optional: the Python client; './python[test]' adds pytest
+```
+
+The binary holds the page and every tool. It needs no Python and no other file at run time.
+
 ## Starting the GDS
 
 ```
@@ -180,7 +195,46 @@ fgds channels --timeout 10 --search CommandsDispatched
 | `fgds dp decode`, `fgds dp validate` | Decode a data product file to JSON; check its header and checksums. |
 | `fgds merge-dictionary <first> <second>` | Merge two dictionaries into one. |
 
-Those that need the dictionary take `--dictionary`.
+Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
+Python tools).
+
+A sequence, built on the ground, uplinked and run by `Ref` (`CS_RUN` reads the file where the flight software
+runs, so the destination is a path it can write):
+
+```sh
+cat > demo.seq <<'END'
+; two commands, one second apart
+R00:00:00 CdhCore.cmdDisp.CMD_NO_OP
+R00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"
+END
+fgds seqgen demo.seq --dictionary RefTopologyDictionary.json        # writes demo.bin
+fgds file-uplink demo.bin demo-fsw.bin
+fgds command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK
+```
+
+Parameters, from values to a database file and back:
+
+```sh
+echo '{"Ref.wasmSeq": {"HOST_FUNCTION_TIMEOUT_SECS": 30.0}}' > prm.json
+fgds prm-write dat prm.json -d RefTopologyDictionary.json           # writes prm.dat
+fgds prm-write seq prm.json -d RefTopologyDictionary.json           # writes prm.seq, the commands that set them
+fgds prm-decode prm.dat -d RefTopologyDictionary.json -f text -o prm.txt
+```
+
+A data product file, checked and decoded:
+
+```sh
+fgds dp validate -b product.fdp -d RefTopologyDictionary.json
+fgds dp decode -b product.fdp -d RefTopologyDictionary.json -o product.json
+fgds dp decode -B files/downlink -d RefTopologyDictionary.json      # every *.fdp of a directory
+```
+
+Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
+decide the names; `--help` lists them):
+
+```sh
+fgds merge-dictionary First.json Second.json --output Merged.json
+```
 
 ## A data product of Ref, end to end
 
@@ -250,7 +304,68 @@ queue; an upload beyond that is refused.
 The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they
 are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.
 
-## Scripting
+## Scripting and integration tests
 
-- The HTTP and WebSocket API: [api.md](api.md).
-- The Python client and the integration-test API (`fprime_test_api`): [python-client.md](python-client.md).
+Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fgds_client` is that API
+in Python, with the standard library alone; it talks to a GDS that is already running.
+
+```python
+from fgds_client import Client
+
+gds = Client("http://127.0.0.1:5000")
+print(gds.status()["link"]["state"])
+gds.send_command("CdhCore.cmdDisp.CMD_NO_OP")
+for record in gds.records(kind="fprime.event", limit=3):
+    print(record["body"]["display_text"])
+```
+
+Integration tests take the fixture `fprime_test_api`, as with the Python GDS, and are run against a GDS that
+is up (`fgds run --deployment ...` in another terminal or started by the test job):
+
+```python
+def test_noop(fprime_test_api):
+    fprime_test_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    fprime_test_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
+```
+
+```sh
+pip install './python[test]'
+pytest --fgds-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
+```
+
+Where the Python GDS is installed too, add `-p no:fprime_test_api` so that the fixture of `fgds_client` is the
+one used. [python-client.md](python-client.md) lists every method of the test API as supported, different or
+dropped.
+
+## A project binary
+
+A project that needs its own framing, adapter, decoder, tab or subcommand builds its own GDS: the stock
+plugins, minus those it does not want, plus its own. Nothing is loaded at run time.
+
+```toml
+# Cargo.toml of the project
+[dependencies]
+fgds = { path = "../fprime-gds/crates/fgds" }
+```
+
+```rust
+// src/main.rs
+fn main() -> std::process::ExitCode {
+    fgds::Gds::builder()
+        .with_defaults()        // every stock plugin
+        .without("charts")      // by the name `fgds check` prints
+        .with(MyPlugin)         // a type that implements fgds::core::prelude::Plugin
+        .run()
+}
+```
+
+The binary has the command line of `fgds`, with the options and subcommands of its plugins, and
+`<binary> check` prints what it is made of. [`examples/custom-gds`](../examples/custom-gds) is a complete
+project (a framing layer, a decoder, a tab, a route, a subcommand):
+
+```sh
+cargo run --release -p custom-gds --bin custom-gds -- check --dictionary RefTopologyDictionary.json
+```
+
+[plugins.md](plugins.md) explains how each kind of plugin is written. Without a build, a stock plugin is
+left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the configuration file.
