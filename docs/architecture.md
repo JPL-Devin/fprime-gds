@@ -51,35 +51,40 @@ flowchart LR
 The crates, each depending only on those to its left:
 
 ```
-fgds-dictionary  →  fgds-core  →  fgds-shell, plugins/*  →  fgds
+fgds-dictionary  →  fgds-core  →  fgds-shell, fgds-client  →  plugins/*  →  fgds
 ```
+
+A plugin uses `fgds-core`. `online`, `repl` and `files` also use `fgds-client`, for their subcommands that
+talk to a running GDS. No plugin uses `fgds-shell`, except in its tests.
 
 | Crate | Content |
 |---|---|
 | `crates/fgds-dictionary` | The dictionary model; encoding and decoding of F Prime types; command argument encoding |
-| `crates/fgds-core` | Records, pipeline, router, uplink service, status, configuration, registry, the extension-point traits (`plugin.rs`), test doubles (`testing`) |
+| `crates/fgds-core` | Records, pipeline, router, uplink service, status, configuration, registry, the extension-point traits (`plugin.rs`), test doubles (`testing`), and what several plugins share (`offline`: dictionary file handling, sequence JSON, checksum) |
 | `crates/fgds-shell` | The web server: record API, WebSocket stream, the page and its shared modules |
-| `crates/fgds-offline` | What the offline tools share (dictionary file handling, sequence JSON, checksum). A library, because plugins may not depend on each other |
+| `crates/fgds-client` | The client of the HTTP API and of the WebSocket stream that the subcommands for a running GDS use |
 | `crates/fgds` | `Gds::builder` and the stock binary: the one place that lists the plugins |
 | `plugins/*` | One crate per feature, holding its backend, routes, tab and subcommands. Omitting the crate removes the feature |
 | `python/fgds_client` | Python client and pytest fixture ([python-client.md](python-client.md)) |
 | `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
 
-`scripts/check.sh` reads the crate graph and fails when a plugin depends on another plugin.
+`scripts/check.sh` reads the crate graph and fails when a plugin depends on another plugin. That rule is what
+lets a project leave any plugin out, and it is why a helper that two plugins need lives in `fgds-core` and
+not in one of them.
 
 ## What is a plugin
 
 | Extension point | Active | Chosen by | Stock plugins |
 |---|---|---|---|
 | Adapter | one | `--comm` | `comm-tcp` (`tcp-server`, `tcp-client`), `comm-udp` (`udp`), `comm-uart` (`uart`) |
-| Framing layer and profile | an ordered list of layers | `--framing`, or `framing_layers` in the configuration file | `framing-fprime` (profile `fprime`), `framing-ccsds` (profile `ccsds`) |
+| Framing layer and profile | an ordered list of layers | `--framing`, or `framing_layers` in the configuration file | `framing-fprime` (profile `fprime`), `framing-ccsds` (profiles `ccsds`, `ccsds-space-packet`) |
 | Decoder | one per match rule | registration | `events`, `channels`, `files`, `data-products` |
 | Encoder | one per request kind | registration | `commands` |
-| Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index), `logs` |
+| Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index) |
 | Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
 | Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
 | Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
-| Subcommand | many, one name each | registration | `online`, `repl`, `files`, `sequences`, `params`, `data-products` |
+| Subcommand | many, one name each | registration | `online`, `repl`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products` |
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
 configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
@@ -176,7 +181,7 @@ With `--read-only` (and `fgds run --replay`) the storage is opened without start
 handlers are not started, and publishing is refused.
 
 SQLite is synchronous: `storage-sqlite` owns one writer thread and four read connections and never runs a
-query on a runtime thread. Its schema is three tables (`meta`, `runs`, `records`); one SQL step per schema
+query on a runtime thread. Its schema is four tables (`meta`, `dictionaries`, `runs`, `records`); one SQL step per schema
 version migrates an older file after copying it to `<file>.bak`.
 
 ## The page
@@ -223,8 +228,9 @@ not used anywhere.
 
 ## Dependencies
 
-Direct dependencies are those of `[workspace.dependencies]` in `Cargo.toml` and of the plugin that alone needs
-one. `cargo deny check` (`deny.toml`) checks licences and advisories.
+A dependency that more than one crate uses is declared once, in `[workspace.dependencies]` of `Cargo.toml`.
+One that a single crate uses is declared in the manifest of that crate. `cargo deny check` (`deny.toml`)
+checks licences and advisories.
 
 | Need | Crate |
 |---|---|
@@ -234,9 +240,13 @@ one. `cargo deny check` (`deny.toml`) checks licences and advisories.
 | Command line | `clap` |
 | JSON, configuration file | `serde`, `serde_json`, `toml` |
 | HTTP and WebSocket client of the command-line tools | `reqwest`, `tokio-tungstenite` |
-| Prompt and panes of `fgds repl` and `fgds tui` | `rustyline`, `ratatui` with `crossterm` |
+| Prompt and panes of `fgds repl` and `fgds tui` | `rustyline`, `ratatui` with `crossterm`, `unicode-width` |
 | Logging, errors | `tracing`, `thiserror` |
-| Checksums, hashes, time, base64 | `crc`, `sha2`, `time`, `base64` |
+| Checksums, hashes, time, base64, hexadecimal | `crc`, `sha2`, `time`, `base64`, `hex` |
+| Signals, terminal modes, file locks, serial ports | `nix`, `rustix` |
+| Opening the page in a browser (`--open`) | `open` |
+| Compressed data products | `miniz_oxide` |
+| Streams, in the client | `futures-util` |
 
 The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
 are re-exported by `fgds-core`; a plugin uses them through it.
