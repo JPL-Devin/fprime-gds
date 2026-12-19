@@ -735,17 +735,8 @@ dependencies = [
 name = "fgds-dictionary"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "fgds-offline"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "serde",
 ]
 
 [[package]]
@@ -1473,7 +1464,6 @@ name = "params"
 version = "0.1.0"
 dependencies = [
  "fgds-core",
- "fgds-offline",
 ]
 
 [[package]]
@@ -1876,7 +1866,6 @@ name = "sequences"
 version = "0.1.0"
 dependencies = [
  "fgds-core",
- "fgds-offline",
  "time",
 ]
 

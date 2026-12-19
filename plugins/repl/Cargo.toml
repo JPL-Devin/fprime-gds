@@ -3,6 +3,7 @@ name = "repl"
 description = "`fgds repl` and `fgds tui`: an interactive prompt and a three-pane screen on a running GDS"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

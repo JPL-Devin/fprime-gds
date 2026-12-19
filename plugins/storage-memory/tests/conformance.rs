@@ -1,4 +1,5 @@
-use fgds_core::testing::{conformance::storage_conformance, MemoryStorage};
+use fgds_core::testing::conformance::storage_conformance;
+use fgds_core::MemoryStorage;
 use fgds_core::Registry;
 use std::sync::Arc;
 

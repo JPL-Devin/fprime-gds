@@ -41,7 +41,7 @@ pub struct ParamDictionary {
 
 impl ParamDictionary {
     pub fn load(path: &Path) -> std::result::Result<Self, String> {
-        Self::from_json(&path.display().to_string(), fgds_offline::read_dictionary_json(path)?)
+        Self::from_json(&path.display().to_string(), fgds_core::offline::read_dictionary_json(path)?)
     }
 
     pub fn from_json(file: &str, mut json: serde_json::Value) -> std::result::Result<Self, String> {
@@ -142,7 +142,7 @@ pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> String {
     let mut lines = vec!["; Autocoded sequence file from JSON".to_string()];
     for (param, value) in values {
         let command = format!("{}.{}", param.component, param.name.to_uppercase());
-        lines.push(format!("R00:00:00 {command}_PRM_SET {}", fgds_offline::json_line(value)));
+        lines.push(format!("R00:00:00 {command}_PRM_SET {}", fgds_core::offline::json_line(value)));
         if save {
             lines.push(format!("{command}_PRM_SAVE"));
         }
@@ -221,7 +221,7 @@ fn dictionary_arg() -> Arg {
 fn dictionary_path(args: &ArgMatches, env: &CliEnv) -> Result<PathBuf> {
     match args.get_one::<String>("dictionary-short") {
         Some(path) => Ok(PathBuf::from(path)),
-        None => fgds_offline::dictionary_path(env),
+        None => fgds_core::offline::dictionary_path(env),
     }
 }
 
@@ -310,7 +310,7 @@ impl Subcommand for WriteCommand {
             return Ok(refused);
         }
         finish((|| {
-            let bytes = fgds_offline::read_file(&input)?;
+            let bytes = fgds_core::offline::read_file(&input)?;
             let file = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
             let dict = ParamDictionary::load(&dictionary)?;
             let values = dict.select(&file, args.get_flag("defaults"))?;
@@ -355,7 +355,7 @@ impl Subcommand for DecodeCommand {
             return Ok(refused);
         }
         finish((|| {
-            let bytes = fgds_offline::read_file(&input)?;
+            let bytes = fgds_core::offline::read_file(&input)?;
             let dict = ParamDictionary::load(&dictionary)?;
             let values = dict.from_dat(&bytes)?;
             let text = match format {

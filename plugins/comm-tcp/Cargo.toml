@@ -3,6 +3,7 @@ name = "comm-tcp"
 description = "TCP client and TCP server link adapters"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

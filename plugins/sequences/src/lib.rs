@@ -7,7 +7,7 @@
 pub mod parser;
 pub mod time;
 
-pub use fgds_offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
+pub use fgds_core::offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
 
 use fgds_core::axum::extract::State;
 use fgds_core::axum::http::StatusCode;

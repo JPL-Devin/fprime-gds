@@ -3,6 +3,7 @@ name = "data-products"
 description = "F Prime data products: decoder and validator, `dp` subcommand, index of a watched directory, routes and tab"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

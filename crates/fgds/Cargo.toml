@@ -3,6 +3,7 @@ name = "fgds"
 description = "The F Prime GDS: Gds::builder for project binaries and the stock `fgds` binary"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

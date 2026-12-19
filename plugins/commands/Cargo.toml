@@ -3,6 +3,7 @@ name = "commands"
 description = "F Prime command encoder and the command send route"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@ name = "fgds-core"
 description = "F Prime GDS core: records, pipeline, registry, router, uplink, status and the extension-point traits"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@ name = "storage-sqlite"
 description = "Storage plugin that keeps every run in one SQLite database"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]

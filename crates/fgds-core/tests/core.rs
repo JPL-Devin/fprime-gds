@@ -287,7 +287,7 @@ async fn invalid_queries_are_rejected() {
 }
 
 /// Memory storage whose `append` fails while the flag is set.
-struct FlakyStorage(testing::MemoryStorage, std::sync::atomic::AtomicBool);
+struct FlakyStorage(fgds_core::MemoryStorage, std::sync::atomic::AtomicBool);
 
 #[async_trait]
 impl Storage for FlakyStorage {

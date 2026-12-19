@@ -3,6 +3,7 @@ name = "sequences"
 description = "Compiler for classic CmdSequencer sequence files (the function of fprime-seqgen)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
@@ -10,5 +11,4 @@ workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-fgds-offline = { workspace = true }
 time = { workspace = true }
