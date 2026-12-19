@@ -2,9 +2,9 @@
 //! trivial framing layer, a core started on them, and the storage conformance suite.
 
 use crate::{
-    async_trait, Adapter, Config, Core, Deframe, Deframed, Error, Frame, FramingLayer, LinkReader, LinkWriter,
-    Manifest, MemoryStorage, PacketMeta, Page, PeerInfo, Plugin, PluginConfig, Query, Record, Registry, Result,
-    RunInfo, Storage, StorageConfig,
+    async_trait, Adapter, Config, Core, Deframe, Deframed, Error, Frame, FramingLayer, LinkReader, LinkState,
+    LinkWriter, Manifest, MemoryStorage, PacketMeta, Page, PeerInfo, Plugin, Query, Record, Registry, Result, RunInfo,
+    Storage, StorageConfig,
 };
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use fgds_dictionary::Dictionary;
@@ -17,26 +17,28 @@ pub enum Fault {
     None,
     /// `append` returns an error.
     Fail,
-    /// `append` does not return.
+    /// `append` does not return until the fault is changed; it then does what the new one says.
     Hang,
+    /// `append` panics.
+    Panic,
 }
 
-/// A memory storage whose `append` fails or hangs when the test says so: the double
+/// A memory storage whose `append` fails, hangs or panics when the test says so: the double
 /// for the storage failure path of the pipeline (STO-9).
 pub struct FaultyStorage {
     inner: MemoryStorage,
-    fault: Mutex<Fault>,
+    fault: tokio::sync::watch::Sender<Fault>,
 }
 
 impl Default for FaultyStorage {
     fn default() -> Self {
-        FaultyStorage { inner: MemoryStorage::default(), fault: Mutex::new(Fault::None) }
+        FaultyStorage { inner: MemoryStorage::default(), fault: tokio::sync::watch::channel(Fault::None).0 }
     }
 }
 
 impl FaultyStorage {
     pub fn set(&self, fault: Fault) {
-        *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = fault;
+        self.fault.send_replace(fault);
     }
 }
 
@@ -46,11 +48,15 @@ impl Storage for FaultyStorage {
         self.inner.open(cfg).await
     }
     async fn append(&self, batch: &[Record]) -> Result<()> {
-        let fault = *self.fault.lock().unwrap_or_else(|e| e.into_inner());
-        match fault {
-            Fault::None => self.inner.append(batch).await,
-            Fault::Fail => Err(Error::storage("disk full")),
-            Fault::Hang => std::future::pending().await,
+        let mut fault = self.fault.subscribe();
+        loop {
+            let now = *fault.borrow_and_update();
+            match now {
+                Fault::None => return self.inner.append(batch).await,
+                Fault::Fail => return Err(Error::storage("disk full")),
+                Fault::Hang => fault.changed().await.map_err(|_| Error::storage("storage dropped"))?,
+                Fault::Panic => panic!("storage bug"),
+            }
         }
     }
     async fn dictionary(&self, run: u32) -> Result<Option<Vec<u8>>> {
@@ -212,10 +218,10 @@ impl LengthFraming {
 }
 
 impl FramingLayer for LengthFraming {
-    fn deframer(&self, _: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
         Box::new(LengthFraming)
     }
-    fn framer(&self, _: &PluginConfig) -> Box<dyn Frame> {
+    fn framer(&self) -> Box<dyn Frame> {
         Box::new(LengthFraming)
     }
 }
@@ -258,7 +264,7 @@ impl Plugin for Doubles {
     fn register(&self, reg: &mut Registry) -> Result<()> {
         reg.add_storage("memory", Arc::new(MemoryStorage::default()))?;
         reg.add_adapter("scripted", self.0.factory())?;
-        reg.add_framing_layer("length", Arc::new(LengthFraming))?;
+        reg.add_framing_layer("length", Arc::new(|_, _| Ok(Arc::new(LengthFraming))))?;
         reg.add_framing_profile("length", &["length"])
     }
 }
@@ -274,7 +280,7 @@ impl FakeGds {
     /// Register `plugins` beside the test doubles and start the core with the link up.
     pub async fn start(plugins: &[&dyn Plugin], dictionary: Dictionary) -> Result<FakeGds> {
         let gds = Self::start_with(plugins, dictionary, Self::config()).await?;
-        gds.wait_for_link("connected").await;
+        gds.wait_for_link(LinkState::Connected).await;
         Ok(gds)
     }
 
@@ -322,14 +328,14 @@ impl FakeGds {
         panic!("packet not received");
     }
 
-    pub async fn wait_for_link(&self, state: &str) {
+    pub async fn wait_for_link(&self, state: LinkState) {
         for _ in 0..5000 {
             if self.core.status.link() == state {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
-        panic!("link did not become {state}");
+        panic!("link did not become {}", state.as_str());
     }
 
     /// Every stored record of the given kinds (all kinds when empty).

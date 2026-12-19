@@ -34,8 +34,9 @@ impl Plugin for FprimeFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| flight_frame_size(cfg, STOCK_FLIGHT_FRAME).map(|_| ())));
-        reg.add_framing_layer("fprime", Arc::new(FprimeFraming::default()))?;
+        // Also when another framing is in use: an option that is wrong is refused, not ignored.
+        reg.add_option_check(Arc::new(|cfg, startup| FprimeFraming::new(cfg, startup.dictionary).map(|_| ())));
+        reg.add_framing_layer("fprime", Arc::new(|cfg, dict| Ok(Arc::new(FprimeFraming::new(cfg, dict)?))))?;
         reg.add_framing_profile("fprime", &["fprime"])
     }
 }
@@ -46,50 +47,42 @@ const STOCK_FLIGHT_FRAME: usize = 2048;
 /// That constant, when a project puts it in its dictionary.
 const FLIGHT_CONSTANT: &str = "ComFprimeConfig.BuffMgr.frameAccumulatorSize";
 
-/// The largest frame the flight software accepts: from a frame of one byte to the largest of this framing.
-fn flight_frame_size(cfg: &PluginConfig, otherwise: usize) -> Result<usize> {
-    let (least, most) = (HEADER + TRAILER + 1, HEADER + TRAILER + MAX_PACKET - 1);
-    match cfg.parse_optional::<usize>(FLIGHT_FRAME_SIZE)? {
-        None => Ok(otherwise),
-        Some(size) if (least..=most).contains(&size) => Ok(size),
-        Some(size) => {
-            Err(Error::Config(format!("{FLIGHT_FRAME_SIZE}: {size} is not a number of bytes from {least} to {most}")))
-        }
-    }
-}
-
 /// `flight_frame`: the largest frame sent. Receiving has the limit of the framing alone.
 pub struct FprimeFraming {
     flight_frame: usize,
 }
 
-impl Default for FprimeFraming {
-    fn default() -> Self {
-        FprimeFraming { flight_frame: STOCK_FLIGHT_FRAME }
-    }
-}
-
 impl FprimeFraming {
-    /// The option as checked when the GDS started (`add_option_check`), else what the dictionary or stock F Prime has.
-    fn configured(&self, cfg: &PluginConfig) -> FprimeFraming {
-        FprimeFraming { flight_frame: flight_frame_size(cfg, self.flight_frame).unwrap_or(self.flight_frame) }
+    /// The largest frame the flight software accepts is the option, else what the dictionary has, else
+    /// what stock F Prime has. The option goes from a frame of one byte to the largest of this framing.
+    pub fn new(cfg: &PluginConfig, dict: &Dictionary) -> Result<FprimeFraming> {
+        let (least, most) = (HEADER + TRAILER + 1, HEADER + TRAILER + MAX_PACKET - 1);
+        let flight_frame = match cfg.parse_optional::<usize>(FLIGHT_FRAME_SIZE)? {
+            Some(size) if (least..=most).contains(&size) => size,
+            Some(size) => {
+                let message = format!("{FLIGHT_FRAME_SIZE}: {size} is not a number of bytes from {least} to {most}");
+                return Err(Error::Config(message));
+            }
+            None => {
+                let constants = dict.json["constants"].as_array();
+                let constant = constants.and_then(|all| all.iter().find(|c| c["qualifiedName"] == FLIGHT_CONSTANT));
+                let size = constant.and_then(|c| c["value"].as_u64()).and_then(|size| usize::try_from(size).ok());
+                size.map_or(STOCK_FLIGHT_FRAME, |size| size.max(least))
+            }
+        };
+        Ok(FprimeFraming { flight_frame })
     }
 }
 
 impl FramingLayer for FprimeFraming {
-    fn with_dictionary(&self, dict: &Dictionary) -> Option<Arc<dyn FramingLayer>> {
-        let constants = dict.json["constants"].as_array()?;
-        let size = constants.iter().find(|c| c["qualifiedName"] == FLIGHT_CONSTANT)?["value"].as_u64()?;
-        Some(Arc::new(FprimeFraming { flight_frame: usize::try_from(size).ok()?.max(HEADER + TRAILER + 1) }))
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
+        Box::new(FprimeFraming { flight_frame: self.flight_frame })
     }
-    fn deframer(&self, _: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
-        Box::new(FprimeFraming::default())
+    fn framer(&self) -> Box<dyn Frame> {
+        Box::new(FprimeFraming { flight_frame: self.flight_frame })
     }
-    fn framer(&self, cfg: &PluginConfig) -> Box<dyn Frame> {
-        Box::new(self.configured(cfg))
-    }
-    fn limit(&self, cfg: &PluginConfig) -> Option<String> {
-        let frame = self.configured(cfg).flight_frame;
+    fn limit(&self) -> Option<String> {
+        let frame = self.flight_frame;
         (frame < HEADER + TRAILER + MAX_PACKET - 1).then(|| {
             format!("frames of at most {frame} bytes, frameAccumulatorSize of ComFprime: --framing-fprime-{FLIGHT_FRAME_SIZE}")
         })

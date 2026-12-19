@@ -3,6 +3,26 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+/// The state of the flight link, `state` of `link` in `GET /status` and `link` of a `gds.status` record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LinkState {
+    #[default]
+    Disconnected,
+    Connected,
+    /// Switched off (`POST /link`), or the GDS is read-only: no connection is attempted.
+    Disabled,
+}
+
+impl LinkState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkState::Disconnected => "disconnected",
+            LinkState::Connected => "connected",
+            LinkState::Disabled => "disabled",
+        }
+    }
+}
+
 #[derive(Default)]
 struct PluginStatus {
     state: String,
@@ -12,7 +32,7 @@ struct PluginStatus {
 
 #[derive(Default)]
 struct Data {
-    link: String,
+    link: LinkState,
     peer: Option<String>,
     link_error: Option<String>,
     storage: String,
@@ -34,23 +54,23 @@ impl Status {
         f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    pub fn set_link(&self, state: &str, peer: Option<String>) {
+    pub fn set_link(&self, state: LinkState, peer: Option<String>) {
         self.set_link_state(state, peer, None);
     }
 
     /// The link state with the reason of the last failure. True when anything changed.
-    pub fn set_link_state(&self, state: &str, peer: Option<String>, error: Option<String>) -> bool {
+    pub fn set_link_state(&self, state: LinkState, peer: Option<String>, error: Option<String>) -> bool {
         self.with(|d| {
             let changed = d.link != state || d.peer != peer || d.link_error != error;
-            d.link = state.to_string();
+            d.link = state;
             d.peer = peer;
             d.link_error = error;
             changed
         })
     }
 
-    pub fn link(&self) -> String {
-        self.with(|d| d.link.clone())
+    pub fn link(&self) -> LinkState {
+        self.with(|d| d.link)
     }
 
     pub fn set_storage(&self, state: &str) {
@@ -100,7 +120,7 @@ impl Status {
                 })
                 .collect();
             json!({
-                "link": {"state": d.link, "peer": d.peer, "error": d.link_error},
+                "link": {"state": d.link.as_str(), "peer": d.peer, "error": d.link_error},
                 "storage": {
                     "state": d.storage,
                     "gap": d.gap.map(|(first, last)| json!({"first_seq": first.to_string(), "last_seq": last.to_string()})),
@@ -129,8 +149,8 @@ impl StatusHandle {
         self.status.with(|d| f(d.plugins.entry(self.plugin.clone()).or_default()));
     }
 
-    /// The link state (`connected`, `disconnected`, `disabled`), for a plugin that acts on it (FIL-4).
-    pub fn link(&self) -> String {
+    /// The link state, for a plugin that acts on it (FIL-4).
+    pub fn link(&self) -> LinkState {
         self.status.link()
     }
 

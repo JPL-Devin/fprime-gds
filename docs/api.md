@@ -8,6 +8,13 @@ whoever reaches the address can read the data and send commands.
 curl http://127.0.0.1:5000/api/v1/version
 ```
 
+A request is served when its `Host` is `localhost`, a loopback address, the address of `--bind` (any address
+when that is `0.0.0.0` or `::`) or a name given to `--allow-host`; any other answers 403, as does a request
+whose `Origin` is not that host: a page of another site cannot read or command the GDS through the browser of
+an operator. A program that is no browser sends no `Origin` and needs nothing.
+
+`GET /api` (outside `/api/v1`) answers `{"versions": [1]}`: the API versions this server serves.
+
 ## Records
 
 Everything the GDS receives, sends or reports is a record:
@@ -59,7 +66,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 
 | Route | Answer |
 |---|---|
-| `GET /version` | Versions of the API, the GDS, the dictionary and each plugin |
+| `GET /version` | Versions of the API (`api`, and `revision`, raised with each addition to this version), the GDS, the dictionary and each plugin |
 | `GET /status` | Link (`state`, `peer`, `error`), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
 | `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
 | `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
@@ -79,7 +86,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 | `id` | One or several identifiers |
 | `run` | A run number, or `all`; the live run by default |
 | `after_seq`, `before_seq` | Records after, or before, this sequence number |
-| `from`, `to` | Ground time, in microseconds since 1970 |
+| `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
 | `text` | Records whose text fields contain this |
 | `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge` or `contains`. Repeatable |
 | `limit` | Records in the page: 1,000 by default, at most 10,000 |
@@ -114,9 +121,9 @@ come from the page of the same server.
 | `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer holds the packet |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and arguments of each definition |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `files` |
-| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown` |
+| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown`. 429 `queue_full` when 100 files or 1 GiB wait to be sent |
 | `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue |
-| `GET /files/downlink` | The downlinks of the run and the files received |
+| `GET /files/downlink` | The downlinks of the run and the files received whole (not `<name>.part`, what a transfer that did not finish left) |
 | `GET /files/downlink/<name>` | A downlinked file |
 | `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary |
 | `GET /logs` | The text logs there are |
@@ -138,7 +145,9 @@ A request that fails answers with its HTTP status and
 | Status | `code` | When |
 |---|---|---|
 | 400 | `bad_request` | A parameter or a body that cannot be read |
-| 403 | `forbidden` | A stream asked for by a page of another server |
+| 403 | `forbidden` | A `Host` that is not this server, or a request sent by a page of another site |
+| 429 | `queue_full` | An upload while 100 files or 1 GiB wait to be sent |
+| 507 | `no_directory` | A file route on a GDS without `--logs` and `--files-directory` |
 | 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
 | 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
 | 409 | `run_changed` | The request names, in the header `x-fgds-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |

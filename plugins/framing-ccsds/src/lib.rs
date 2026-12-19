@@ -57,16 +57,16 @@ impl Plugin for CcsdsFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_option_check(Arc::new(|cfg, _| {
-            [SCID, VCID, FRAME_SIZE].iter().try_for_each(|(name, min, max)| checked(cfg, name, *min, *max).map(|_| ()))
-        }));
-        reg.add_framing_layer("ccsds-tm-tc", Arc::new(SpaceDataLinkLayer::default()))?;
-        reg.add_framing_layer(
-            "ccsds-space-packet",
-            Arc::new(SpacePacketLayer { stream: false, apids: Apids::default(), counts: Default::default() }),
-        )?;
-        let stream = SpacePacketLayer { stream: true, apids: Apids::default(), counts: Default::default() };
-        reg.add_framing_layer("ccsds-space-packet-stream", Arc::new(stream))?;
+        // Also when another framing is in use: an option that is wrong is refused, not ignored.
+        reg.add_option_check(Arc::new(|cfg, startup| SpaceDataLinkLayer::new(cfg, startup.dictionary).map(|_| ())));
+        reg.add_framing_layer("ccsds-tm-tc", Arc::new(|cfg, dict| Ok(Arc::new(SpaceDataLinkLayer::new(cfg, dict)?))))?;
+        // One count for the framers and deframers of the run, as the Python GDS.
+        for (name, stream) in [("ccsds-space-packet", false), ("ccsds-space-packet-stream", true)] {
+            let layer = move |_: &PluginConfig, dict: &Dictionary| -> Result<Arc<dyn FramingLayer>> {
+                Ok(Arc::new(SpacePacketLayer { stream, apids: apids(dict), counts: Default::default() }))
+            };
+            reg.add_framing_layer(name, Arc::new(layer))?;
+        }
         // Outermost first.
         reg.add_framing_profile("ccsds", &["ccsds-tm-tc", "ccsds-space-packet"])?;
         reg.add_framing_profile("ccsds-space-packet", &["ccsds-space-packet-stream"])
@@ -80,7 +80,7 @@ fn constant(dict: &Dictionary, name: &str) -> Option<u64> {
 }
 
 /// A numeric option, decimal or `0x` hexadecimal, from `min` to `max`.
-fn checked(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<u64>> {
+fn option(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<u64>> {
     let Some(text) = cfg.get(name) else { return Ok(None) };
     let parsed = match text.strip_prefix("0x").or(text.strip_prefix("0X")) {
         Some(hex) => u64::from_str_radix(hex, 16),
@@ -92,48 +92,39 @@ fn checked(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<
     }
 }
 
-const SCID: (&str, u64, u64) = ("scid", 1, 0x3FF);
-const VCID: (&str, u64, u64) = ("vcid", 0, 0x3F);
-const FRAME_SIZE: (&str, u64, u64) = ("frame-size", (stage::TM_HEADER + stage::TM_TRAILER + 1) as u64, u32::MAX as u64);
-
-/// The option as checked when the GDS started (`add_option_check`); a value out of range is not used.
-fn option(cfg: &PluginConfig, (name, min, max): (&str, u64, u64)) -> Option<u64> {
-    checked(cfg, name, min, max).ok().flatten()
-}
-
 /// TM frames down, TC frames up (`SpaceDataLinkFramerDeframer` of the Python GDS).
-#[derive(Default)]
 pub struct SpaceDataLinkLayer {
-    /// From the dictionary, when it has them.
-    scid: Option<u64>,
-    frame_size: Option<u64>,
+    scid: u16,
+    vcid: u8,
+    frame_size: usize,
 }
 
 impl SpaceDataLinkLayer {
-    fn stage(&self, cfg: &PluginConfig) -> SpaceDataLink {
-        let minimum = (stage::TM_HEADER + stage::TM_TRAILER + 1) as u64;
-        let scid = option(cfg, SCID).or(self.scid).filter(|scid| *scid != 0);
-        let frame_size = option(cfg, FRAME_SIZE).or(self.frame_size).filter(|n| *n >= minimum);
-        SpaceDataLink::new(
-            scid.map_or(stage::FALLBACK_SCID, |scid| scid as u16),
-            option(cfg, VCID).map_or(stage::DEFAULT_VCID, |vcid| vcid as u8),
-            frame_size.map_or(stage::FALLBACK_FRAME_SIZE, |n| n as usize),
-        )
+    /// Each value is the option, else what the dictionary has, else the fallback of the Python GDS.
+    pub fn new(cfg: &PluginConfig, dict: &Dictionary) -> Result<SpaceDataLinkLayer> {
+        let smallest = (stage::TM_HEADER + stage::TM_TRAILER + 1) as u64;
+        let scid = option(cfg, "scid", 1, 0x3FF)?.or(constant(dict, "ComCfg.SpacecraftId").filter(|scid| *scid != 0));
+        let frame_size =
+            option(cfg, "frame-size", smallest, u32::MAX as u64)?
+                .or(constant(dict, "ComCfg.TmFrameFixedSize").filter(|size| *size >= smallest));
+        Ok(SpaceDataLinkLayer {
+            scid: scid.map_or(stage::FALLBACK_SCID, |scid| scid as u16),
+            vcid: option(cfg, "vcid", 0, 0x3F)?.map_or(stage::DEFAULT_VCID, |vcid| vcid as u8),
+            frame_size: frame_size.map_or(stage::FALLBACK_FRAME_SIZE, |size| size as usize),
+        })
+    }
+
+    fn stage(&self) -> Box<SpaceDataLink> {
+        Box::new(SpaceDataLink::new(self.scid, self.vcid, self.frame_size))
     }
 }
 
 impl FramingLayer for SpaceDataLinkLayer {
-    fn with_dictionary(&self, dict: &Dictionary) -> Option<Arc<dyn FramingLayer>> {
-        Some(Arc::new(SpaceDataLinkLayer {
-            scid: constant(dict, "ComCfg.SpacecraftId"),
-            frame_size: constant(dict, "ComCfg.TmFrameFixedSize"),
-        }))
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
+        self.stage()
     }
-    fn deframer(&self, cfg: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
-        Box::new(self.stage(cfg))
-    }
-    fn framer(&self, cfg: &PluginConfig) -> Box<dyn Frame> {
-        Box::new(self.stage(cfg))
+    fn framer(&self) -> Box<dyn Frame> {
+        self.stage()
     }
 }
 
@@ -181,7 +172,6 @@ pub struct SpacePacketLayer {
     /// False when an outer layer delivers whole packets: what is left over is discarded.
     stream: bool,
     apids: Apids,
-    /// One count for the framers and deframers of the run, as the Python GDS.
     counts: stage::SequenceCounts,
 }
 
@@ -194,31 +184,32 @@ impl SpacePacketLayer {
     }
 }
 
+/// The application identifiers of the dictionary. Without `ComCfg.Apid`, the packet type field is the
+/// application identifier.
+fn apids(dict: &Dictionary) -> Apids {
+    match dict.types.get("ComCfg.Apid") {
+        Some(Type::Enum { rep, constants, .. }) => match **rep {
+            Type::Int { bits, .. } => Apids {
+                width: usize::from(bits / 8),
+                values: Some(constants.iter().map(|(_, value)| *value as u64).collect()),
+            },
+            _ => Apids::default(),
+        },
+        _ => match dict.config_type("FwPacketDescriptorType", Type::U16) {
+            Type::Int { bits, .. } => Apids { width: usize::from(bits / 8), values: None },
+            _ => Apids::default(),
+        },
+    }
+}
+
 impl FramingLayer for SpacePacketLayer {
-    fn with_dictionary(&self, dict: &Dictionary) -> Option<Arc<dyn FramingLayer>> {
-        // Without `ComCfg.Apid`, the packet type field is the application identifier.
-        let apids = match dict.types.get("ComCfg.Apid") {
-            Some(Type::Enum { rep, constants, .. }) => match **rep {
-                Type::Int { bits, .. } => Apids {
-                    width: usize::from(bits / 8),
-                    values: Some(constants.iter().map(|(_, value)| *value as u64).collect()),
-                },
-                _ => Apids::default(),
-            },
-            _ => match dict.config_type("FwPacketDescriptorType", Type::U16) {
-                Type::Int { bits, .. } => Apids { width: usize::from(bits / 8), values: None },
-                _ => Apids::default(),
-            },
-        };
-        Some(Arc::new(SpacePacketLayer { stream: self.stream, apids, counts: self.counts.clone() }))
-    }
-    fn deframer(&self, _: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
         self.stage()
     }
-    fn framer(&self, _: &PluginConfig) -> Box<dyn Frame> {
+    fn framer(&self) -> Box<dyn Frame> {
         self.stage()
     }
-    fn trial_framer(&self, _: &PluginConfig) -> Box<dyn Frame> {
+    fn trial_framer(&self) -> Box<dyn Frame> {
         // Counts of its own: a trial takes no count from the packets sent.
         Box::new(SpacePacketFraming {
             stream: self.stream,
@@ -277,10 +268,9 @@ mod tests {
     fn finding_the_largest_packet_takes_no_sequence_count() {
         let counts = stage::SequenceCounts::default();
         let packets = SpacePacketLayer { stream: false, apids: Apids::default(), counts: counts.clone() };
-        let layers: Vec<(Arc<dyn FramingLayer>, PluginConfig)> = vec![
-            (Arc::new(SpaceDataLinkLayer::default()), PluginConfig::default()),
-            (Arc::new(packets), PluginConfig::default()),
-        ];
+        let dictionary = fgds_core::testing::empty_dictionary();
+        let frames = SpaceDataLinkLayer::new(&PluginConfig::default(), &dictionary).unwrap();
+        let layers: Vec<Arc<dyn FramingLayer>> = vec![Arc::new(frames), Arc::new(packets)];
         // The TC frame carries at most 1016 bytes after its header; the space packet header takes 6.
         assert_eq!(fgds_core::max_packet(&layers), Some(1010));
         assert!(counts.lock().unwrap().is_empty(), "a trial frame took a sequence count");

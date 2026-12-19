@@ -32,7 +32,7 @@ impl PluginConfig {
         T::Err: std::fmt::Display,
     {
         let Some(text) = self.get(name) else { return Ok(None) };
-        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: {text:?} is not accepted: {e}")))
+        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: \"{text}\" is not accepted: {e}")))
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
@@ -65,6 +65,9 @@ pub struct Config {
 
     /// Address of the HTTP server; local by default (SEC-1).
     pub bind: String,
+    /// Names by which the server is reached besides `localhost`, a loopback address and the address of
+    /// `bind`: a request whose `Host` is another name is refused.
+    pub allowed_hosts: Vec<String>,
     /// Serve the network API alone: no page, no tab modules. The command-line
     /// tools and clients of the API work as with the page.
     pub no_page: bool,
@@ -89,6 +92,7 @@ impl Default for Config {
             read_only: false,
             commit_timeout_ms: 2_000,
             bind: "127.0.0.1:5000".into(),
+            allowed_hosts: Vec::new(),
             no_page: false,
             disabled_plugins: Vec::new(),
             max_body_bytes: 1024 * 1024,

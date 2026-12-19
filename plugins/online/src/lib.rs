@@ -16,7 +16,6 @@ use items::{Filter, Item};
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 pub struct OnlinePlugin;
 
@@ -158,6 +157,7 @@ impl Subcommand for Records {
         let json = args.get_flag("json");
         // Zero and below mean no limit.
         let timeout = args.get_one::<f64>("timeout").copied().filter(|t| *t > 0.0);
+        let timeout = timeout.map(|seconds| fgds_core::seconds("--timeout", seconds)).transpose()?;
         block_on(async {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;
@@ -190,7 +190,7 @@ impl Subcommand for Records {
             let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &mut on_record);
             let limit = async {
                 match timeout {
-                    Some(seconds) => tokio::time::sleep(Duration::from_secs_f64(seconds)).await,
+                    Some(limit) => tokio::time::sleep(limit).await,
                     None => std::future::pending().await,
                 }
             };

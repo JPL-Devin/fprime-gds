@@ -85,3 +85,15 @@ def test_history_orders_by_time_and_clears_on_the_client_only():
     assert [item.seq for item in history.retrieve(1)] == [3, 1]
     history.clear()
     assert history.size() == 0
+
+
+def test_the_api_version_is_the_one_of_the_server():
+    """`fgds_core::API_VERSION` is the one definition; this client states the version it was written for."""
+    import pathlib
+    import re
+
+    import fgds_client
+
+    source = pathlib.Path(__file__).parents[3] / "crates/fgds-core/src/lib.rs"
+    served = re.search(r"pub const API_VERSION: u32 = (\d+);", source.read_text())
+    assert served and int(served.group(1)) == fgds_client.API_VERSION

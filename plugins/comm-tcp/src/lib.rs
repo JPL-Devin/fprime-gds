@@ -79,6 +79,12 @@ impl Server {
         let listener = std::net::TcpListener::bind(&address).map_err(|e| io(&address, e))?;
         listener.set_nonblocking(true).map_err(|e| io(&address, e))?;
         let listener = TcpListener::from_std(listener).map_err(|e| io(&address, e))?;
+        let risk = "whoever connects first is taken for the spacecraft";
+        if let Some(warning) =
+            listener.local_addr().ok().and_then(|at| fgds_core::exposure_warning("address", at, risk))
+        {
+            tracing::warn!("{warning}");
+        }
         Ok(Server { address, listener: Arc::new(listener), refusing: None })
     }
 }
@@ -109,6 +115,18 @@ impl Adapter for Server {
         }));
         let info = PeerInfo { address: peer.to_string(), message_boundaries: false };
         Ok((Box::new(Reader(reader, Some(connected))), Box::new(Writer(writer)), info))
+    }
+
+    /// `-a <host> -p <port>`, as `fprime-gds` gives them: where this adapter listens, seen from this machine.
+    fn app_arguments(&self) -> Option<Vec<String>> {
+        let listening = self.listener.local_addr().ok()?;
+        let host = match listening.ip() {
+            // Every interface: the application is on this machine.
+            ip if ip.is_unspecified() && ip.is_ipv4() => "127.0.0.1".to_string(),
+            ip if ip.is_unspecified() => "::1".to_string(),
+            ip => ip.to_string(),
+        };
+        Some(vec!["-a".into(), host, "-p".into(), listening.port().to_string()])
     }
 }
 

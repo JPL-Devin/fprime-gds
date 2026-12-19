@@ -23,6 +23,26 @@ pub enum SendError {
     Failed(String),
 }
 
+impl SendError {
+    /// `outcome` of the record of the send: `rejected` when nothing was written, `failed` when the write was tried.
+    fn outcome(&self) -> &'static str {
+        match self {
+            SendError::Failed(_) => "failed",
+            SendError::UnknownKind(_) | SendError::Invalid(_) | SendError::LinkDown => "rejected",
+        }
+    }
+}
+
+impl From<LinkError> for SendError {
+    fn from(e: LinkError) -> Self {
+        match e {
+            LinkError::Down => SendError::LinkDown,
+            LinkError::Invalid(reason) => SendError::Invalid(reason),
+            LinkError::Failed(reason) => SendError::Failed(reason),
+        }
+    }
+}
+
 /// A send that reached the link.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sent {
@@ -81,11 +101,7 @@ impl Uplink {
         let (encoded, result) = match self.dry_run(request_kind, request) {
             Err(e) => (None, Err(e)),
             Ok(encoded) => {
-                let result = self.0.link.write_packet(&encoded.packet, &encoded.meta).await.map_err(|e| match e {
-                    LinkError::Down => SendError::LinkDown,
-                    LinkError::Invalid(reason) => SendError::Invalid(reason),
-                    LinkError::Failed(reason) => SendError::Failed(reason),
-                });
+                let result = self.0.link.write_packet(&encoded.packet, &encoded.meta).await.map_err(SendError::from);
                 (Some(encoded), result)
             }
         };
@@ -106,8 +122,7 @@ impl Uplink {
                 body["link_bytes"] = json!(base64::engine::general_purpose::STANDARD.encode(link_bytes));
             }
             Err(e) => {
-                let rejected = matches!(e, SendError::Invalid(_) | SendError::LinkDown);
-                body["outcome"] = json!(if rejected { "rejected" } else { "failed" });
+                body["outcome"] = json!(e.outcome());
                 body["reason"] = json!(e.to_string());
             }
         }
@@ -142,16 +157,12 @@ impl Uplink {
         client: &str,
         keep_raw: bool,
     ) -> Result<u64, SendError> {
-        let result = self.0.link.write_packet(packet, meta).await.map_err(|e| match e {
-            LinkError::Down => SendError::LinkDown,
-            LinkError::Invalid(reason) => SendError::Invalid(reason),
-            LinkError::Failed(reason) => SendError::Failed(reason),
-        });
+        let result = self.0.link.write_packet(packet, meta).await.map_err(SendError::from);
         let mut body = json!({"length": packet.len(), "client": client});
         match &result {
             Ok(_) => body["outcome"] = json!("sent"),
             Err(e) => {
-                body["outcome"] = json!(if matches!(e, SendError::Failed(_)) { "failed" } else { "rejected" });
+                body["outcome"] = json!(e.outcome());
                 body["reason"] = json!(e.to_string());
             }
         }

@@ -1,12 +1,12 @@
 //! The uplink queue (FIL-1, FIL-4, FIL-5): one file at a time, as file packets.
 
 use crate::packet::{self, Checksum, FilePacket};
-use crate::{publish, Options, Shared, Transfer, KIND_UPLINK};
+use crate::{publish, Options, Shared, Transfer, TransferState, KIND_UPLINK};
 use fgds_core::kinds::{self, EventBody};
 use fgds_core::{async_trait, Context, Filter, Handler, PacketMeta, Record, RecordStream, Result, SendError};
-use std::io::{Read, Seek};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 /// How often the link state is looked at when nothing else happens.
 const POLL: Duration = Duration::from_millis(100);
@@ -101,7 +101,7 @@ impl Handler for UplinkHandler {
         // files wait in the queue.
         let mut was_connected = false;
         loop {
-            let connected = ctx.status.link() == "connected";
+            let connected = ctx.status.link() == fgds_core::LinkState::Connected;
             if was_connected && !connected {
                 self.shared.state().paused = true;
             }
@@ -109,8 +109,8 @@ impl Handler for UplinkHandler {
             let next = {
                 let mut state = self.shared.state();
                 let paused = state.paused || !connected;
-                state.uplinks.iter_mut().find(|t| t.state == "queued" && !paused).map(|t| {
-                    t.state = "transferring";
+                state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused).map(|t| {
+                    t.state = TransferState::Transferring;
                     t.started = Transfer::now();
                     t.clone()
                 })
@@ -137,19 +137,23 @@ impl Handler for UplinkHandler {
             if matches!(outcome, Err(Stop::LinkLost)) {
                 self.shared.state().paused = true;
             }
-            was_connected = ctx.status.link() == "connected";
+            was_connected = ctx.status.link() == fgds_core::LinkState::Connected;
             let ended = self.update(&transfer.id, |t| {
                 // The end time is when the end packet is sent.
                 t.ended = Transfer::now();
                 match outcome {
                     Ok(()) => {}
-                    Err(Stop::Canceled) => t.state = "canceled",
-                    Err(Stop::Failed(reason)) => (t.state, t.reason) = ("failed", Some(reason)),
-                    Err(Stop::LinkLost) => (t.state, t.reason) = ("failed", Some("the link is not connected".into())),
+                    Err(Stop::Canceled) => t.state = TransferState::Canceled,
+                    Err(Stop::Failed(reason)) => (t.state, t.reason) = (TransferState::Failed, Some(reason)),
+                    Err(Stop::LinkLost) => {
+                        (t.state, t.reason) = (TransferState::Failed, Some("the link is not connected".into()))
+                    }
                 }
             });
             // The staged copy is of no use once the transfer has ended.
-            let _ = std::fs::remove_file(self.options.uplink_dir().join(&ended.id));
+            if let Ok(directory) = self.options.uplink_dir() {
+                let _ = tokio::fs::remove_file(directory.join(&ended.id)).await;
+            }
             publish(&ctx, ended.record(KIND_UPLINK)).await;
             if !ended.ended() {
                 let until = tokio::time::Instant::now() + CONFIRM;
@@ -185,7 +189,7 @@ impl UplinkHandler {
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
     /// software refuses the file; `sent` when `CONFIRM` has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
-        let connected = ctx.status.link() == "connected";
+        let connected = ctx.status.link() == fgds_core::LinkState::Connected;
         let now = tokio::time::Instant::now();
         let mut waiting = Vec::new();
         for item in std::mem::take(&mut self.unconfirmed) {
@@ -201,10 +205,10 @@ impl UplinkHandler {
                 continue;
             };
             let ended = self.update(&item.id, |t| match outcome {
-                Ok(()) => t.state = "finished",
-                Err(Some(reason)) => (t.state, t.reason) = ("failed", Some(reason)),
+                Ok(()) => t.state = TransferState::Finished,
+                Err(Some(reason)) => (t.state, t.reason) = (TransferState::Failed, Some(reason)),
                 Err(None) => {
-                    t.state = "sent";
+                    t.state = TransferState::Sent;
                     t.reason = Some("every packet is sent; the flight software did not confirm the file".into());
                 }
             });
@@ -215,8 +219,9 @@ impl UplinkHandler {
 
     /// Start packet, data packets, end packet.
     async fn transfer(&mut self, ctx: &Context, transfer: &Transfer, records: &mut RecordStream) -> Result<(), Stop> {
-        let path = self.options.uplink_dir().join(&transfer.id);
-        let mut file = std::fs::File::open(&path).map_err(|e| Stop::Failed(format!("{}: {e}", transfer.name)))?;
+        let failed = |e: std::io::Error| Stop::Failed(format!("{}: {e}", transfer.name));
+        let path = self.options.uplink_dir().map_err(Stop::Failed)?.join(&transfer.id);
+        let mut file = tokio::fs::File::open(&path).await.map_err(failed)?;
         let mut seq = 0;
         let start = FilePacket::Start {
             size: transfer.size as u32,
@@ -239,7 +244,7 @@ impl UplinkHandler {
                 let state = self.shared.state();
                 (state.uplinks.iter().any(|t| t.id == transfer.id && t.cancel), state.paused)
             };
-            if ctx.status.link() != "connected" {
+            if ctx.status.link() != fgds_core::LinkState::Connected {
                 return Err(Stop::LinkLost);
             }
             while let Ok(Some(record)) = tokio::time::timeout(Duration::ZERO, records.next()).await {
@@ -257,10 +262,10 @@ impl UplinkHandler {
                 Some(None) => 0,
                 Some(Some(number)) => {
                     offset = (number - 1).saturating_mul(size as u64);
-                    file.seek(std::io::SeekFrom::Start(offset)).map_err(|e| Stop::Failed(e.to_string()))?;
-                    read_chunk(&mut file, &mut chunk).map_err(|e| Stop::Failed(e.to_string()))?
+                    file.seek(std::io::SeekFrom::Start(offset)).await.map_err(failed)?;
+                    read_chunk(&mut file, &mut chunk).await.map_err(failed)?
                 }
-                None => read_chunk(&mut file, &mut chunk).map_err(|e| Stop::Failed(e.to_string()))?,
+                None => read_chunk(&mut file, &mut chunk).await.map_err(failed)?,
             };
             // The size is in the start packet: never send more, even if the file grew.
             let length = length.min(transfer.size.saturating_sub(offset) as usize);
@@ -290,10 +295,10 @@ impl UplinkHandler {
 }
 
 /// Fill `chunk` unless the file ends first: every data packet but the last is full.
-fn read_chunk(file: &mut std::fs::File, chunk: &mut [u8]) -> std::io::Result<usize> {
+async fn read_chunk(file: &mut tokio::fs::File, chunk: &mut [u8]) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < chunk.len() {
-        match file.read(&mut chunk[filled..])? {
+        match file.read(&mut chunk[filled..]).await? {
             0 => break,
             n => filled += n,
         }

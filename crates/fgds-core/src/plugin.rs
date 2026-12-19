@@ -65,6 +65,19 @@ pub fn check_directory(option: &str, text: &str) -> Result<()> {
     }
 }
 
+/// The warning for a listener that other machines reach: there is no sign-in, so the operator is told
+/// where the choice is made. `None` for a loopback address.
+pub fn exposure_warning(option: &str, address: std::net::SocketAddr, risk: &str) -> Option<String> {
+    (!address.ip().is_loopback())
+        .then(|| format!("{option} {address} is not a loopback address and there is no sign-in: {risk}"))
+}
+
+/// A number of seconds as a duration; one that is negative, not finite or too large for one is refused.
+pub fn seconds(option: &str, seconds: f64) -> Result<std::time::Duration> {
+    std::time::Duration::try_from_secs_f64(seconds)
+        .map_err(|_| crate::Error::Config(format!("{option}: {seconds} is not a number of seconds that can be waited")))
+}
+
 /// Refuse an address that is not `host:port`.
 pub fn check_address(option: &str, text: &str) -> Result<()> {
     match text.rsplit_once(':') {
@@ -86,6 +99,11 @@ pub struct PeerInfo {
 pub trait Adapter: Send {
     /// Returns two independent halves: the core reads and writes from two tasks.
     async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)>;
+    /// The arguments with which a flight application started on this machine reaches this adapter
+    /// (`fgds run --app`); `None` when the adapter cannot say.
+    fn app_arguments(&self) -> Option<Vec<String>> {
+        None
+    }
 }
 
 #[async_trait]
@@ -99,22 +117,24 @@ pub trait LinkWriter: Send {
     async fn write(&mut self, data: &[u8]) -> Result<()>;
 }
 
+/// Builds a framing layer at startup from the options of its plugin and the dictionary. An option the
+/// layer cannot use is an error here, which `fgds run` and `fgds check` report before anything is opened.
+pub type FramingFactory = Arc<dyn Fn(&PluginConfig, &Dictionary) -> Result<Arc<dyn FramingLayer>> + Send + Sync>;
+
+/// One framing layer as configured for the run: it gives the deframer of each connection and the framers.
 pub trait FramingLayer: Send + Sync {
-    /// Called once at startup: a layer that needs the dictionary returns the layer to
-    /// use in its place.
-    fn with_dictionary(&self, _dict: &Dictionary) -> Option<Arc<dyn FramingLayer>> {
-        None
-    }
-    fn deframer(&self, cfg: &PluginConfig, peer: &PeerInfo) -> Box<dyn Deframe>;
-    fn framer(&self, cfg: &PluginConfig) -> Box<dyn Frame>;
+    /// The receive direction, built for each connection and again after it failed.
+    fn deframer(&self, peer: &PeerInfo) -> Box<dyn Deframe>;
+    /// The send direction, built once for the run.
+    fn framer(&self) -> Box<dyn Frame>;
     /// A framer whose frames are never sent, used to find the largest packet the layer carries. A layer whose
     /// framers share state (a count of the frames sent) gives one here that does not share it.
-    /// What limits the packets this layer frames, when an operator can change it: named in a refusal.
-    fn limit(&self, _cfg: &PluginConfig) -> Option<String> {
-        None
+    fn trial_framer(&self) -> Box<dyn Frame> {
+        self.framer()
     }
-    fn trial_framer(&self, cfg: &PluginConfig) -> Box<dyn Frame> {
-        self.framer(cfg)
+    /// What limits the packets this layer frames, when an operator can change it: named in a refusal.
+    fn limit(&self) -> Option<String> {
+        None
     }
 }
 
@@ -213,8 +233,9 @@ pub trait Storage: Send + Sync {
     /// Open the store and begin a new run. With `cfg.read_only`, begin none and return
     /// the last run of the store.
     async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo>;
-    /// Store records in `seq` order. A record whose `seq` is already stored is left as
-    /// it is: the pipeline writes a batch again when it cannot tell whether it was stored.
+    /// Store records in `seq` order; a record whose `seq` is already stored is left as it is.
+    /// The pipeline gives each batch once and awaits the answer, also past the commit time-out:
+    /// the batch is lost (a gap) when this returns an error or panics, stored when it returns `Ok`.
     async fn append(&self, batch: &[Record]) -> Result<()>;
     /// Make `through` the highest sequence number that may have been handed out: the next
     /// run starts after it (STO-14). A storage that does not outlive the process ignores it.

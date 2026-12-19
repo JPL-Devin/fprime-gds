@@ -162,7 +162,7 @@ async fn a_request_that_names_another_run_as_the_live_one_is_refused() {
     assert_eq!(refused.json::<Value>().await.unwrap()["error"]["code"], "run_changed");
     assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
     assert_eq!(post("1").await.unwrap().status().as_u16(), 200);
-    server.gds.wait_for_link("disabled").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Disabled).await;
 }
 
 #[tokio::test]
@@ -171,7 +171,7 @@ async fn the_link_is_switched_and_raw_bytes_are_sent() {
     assert_eq!(server.post("/api/v1/raw", json!({"data": "AQI="})).await, (200, json!({"sent": 2, "seq": "2"})));
     assert_eq!(server.gds.link.sent(), [vec![0, 2, 1, 2]]);
     assert_eq!(server.post("/api/v1/link", json!({"enabled": false})).await.0, 200);
-    server.gds.wait_for_link("disabled").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Disabled).await;
     let (status, body) = server.post("/api/v1/raw", json!({"data": "AQI="})).await;
     assert_eq!((status, body["error"]["code"].as_str()), (503, Some("link_down")));
     // Both sends are recorded, the accepted one with the packet (SEC-5).
@@ -186,7 +186,7 @@ async fn the_link_is_switched_and_raw_bytes_are_sent() {
     let (_, page) = server.get("/api/v1/records?kind=raw.sent&filter=outcome:prefix:se").await;
     assert_eq!(page["records"].as_array().unwrap().len(), 1);
     server.post("/api/v1/link", json!({"enabled": true})).await;
-    server.gds.wait_for_link("connected").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Connected).await;
 }
 
 #[tokio::test]
@@ -323,7 +323,7 @@ async fn a_failed_write_is_502_and_a_packet_too_large_for_the_frame_is_422() {
 
     // Refused by the framing layer: nothing is written, the link stays up.
     server.gds.link.set_writes(fgds_core::testing::Writes::Accept);
-    server.gds.wait_for_link("connected").await;
+    server.gds.wait_for_link(fgds_core::LinkState::Connected).await;
     let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, vec![0u8; 70_000]);
     let (status, body) = server.post("/api/v1/raw", json!({"data": data})).await;
     assert_eq!((status, &body["error"]["code"]), (422, &json!("invalid")));
@@ -436,4 +436,92 @@ async fn a_slow_stream_client_is_told_it_lagged_and_one_that_does_not_read_is_dr
     let (received, last) = flood(&server, total, std::time::Duration::from_millis(1500)).await;
     assert!(received < total, "{received} records");
     assert_eq!(last["type"], "record", "{last}");
+}
+
+impl Server {
+    /// The status of `GET path` asked of this server under the name `host`.
+    async fn get_as(&self, path: &str, host: &str) -> u16 {
+        let request = self.http.get(format!("http://{}{path}", self.address)).header("host", host);
+        request.send().await.unwrap().status().as_u16()
+    }
+
+    /// The status of `POST path` sent by the page at `origin`, or by a client that is no browser.
+    async fn post_from(&self, path: &str, origin: Option<&str>, body: Value) -> u16 {
+        let request = self.http.post(format!("http://{}{path}", self.address)).json(&body);
+        let request = origin.into_iter().fold(request, |request, origin| request.header("origin", origin));
+        request.send().await.unwrap().status().as_u16()
+    }
+}
+
+#[tokio::test]
+async fn a_request_for_a_host_that_is_not_this_server_is_refused() {
+    let server = Server::start().await;
+    let port = server.address.rsplit_once(':').unwrap().1;
+    // A name that resolves to this machine without being its name: DNS rebinding.
+    for path in ["/api/v1/status", "/", "/api/v1/test/hello"] {
+        assert_eq!(server.get_as(path, &format!("rebound.example:{port}")).await, 403, "{path}");
+        assert_eq!(server.get_as(path, "192.0.2.7").await, 403, "{path}");
+    }
+    for host in [format!("localhost:{port}"), "LOCALHOST".into(), format!("127.0.0.1:{port}"), format!("[::1]:{port}")]
+    {
+        assert_eq!(server.get_as("/api/v1/status", &host).await, 200, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn the_bind_address_and_the_configured_names_are_this_server() {
+    let config = Config { bind: "0.0.0.0:5000".into(), allowed_hosts: vec!["gds.example".into()], ..FakeGds::config() };
+    let gds = FakeGds::start_with(&[&TestPlugin], empty_dictionary(), config).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, std::future::pending()));
+    let server = Server { gds, address, http: reqwest::Client::new() };
+    // Bound to every interface: any address of the machine, never a name that was not given.
+    for host in ["192.0.2.7:5000", "gds.example", "GDS.example:5000"] {
+        assert_eq!(server.get_as("/api/v1/status", host).await, 200, "{host}");
+    }
+    for host in ["other.example", "gds.example.evil.example"] {
+        assert_eq!(server.get_as("/api/v1/status", host).await, 403, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn a_request_sent_by_a_page_of_another_site_is_refused() {
+    let server = Server::start().await;
+    let own = format!("http://{}", server.address);
+    let off = json!({"enabled": false});
+    // Another site, another port of this machine, a page without an origin of its own.
+    let port = server.address.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
+    let neighbour = format!("http://127.0.0.1:{}", port.wrapping_add(1));
+    for origin in ["http://evil.example", &neighbour, "null"] {
+        assert_eq!(server.post_from("/api/v1/link", Some(origin), off.clone()).await, 403, "{origin}");
+        assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected", "{origin}");
+    }
+    // The route of a plugin is behind the same check.
+    assert_eq!(server.post_from("/api/v1/test/panic", Some("http://evil.example"), json!("x")).await, 403);
+    assert_eq!(server.post_from("/api/v1/test/panic", Some(&own), json!("x")).await, 200);
+    // The page of this server, and a client that is no browser.
+    assert_eq!(server.post_from("/api/v1/link", Some(&own), json!({"enabled": true})).await, 200);
+    assert_eq!(server.post_from("/api/v1/link", None, off).await, 200);
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "disabled");
+}
+
+#[tokio::test]
+async fn the_versions_served_are_listed_and_a_ground_time_read_can_be_given_back() {
+    let server = Server::start().await;
+    assert_eq!(server.get("/api").await, (200, json!({"versions": [1]})));
+    assert_eq!(server.get("/api/v1/version").await.1["revision"], fgds_core::API_REVISION);
+    server.gds.receive(&[1]).await;
+    let (_, page) = server.get("/api/v1/records?kind=t.sample").await;
+    let time = page["records"][0]["ground_time"].as_str().unwrap().to_string();
+    let count = |query: String| {
+        let server = &server;
+        async move {
+            server.get(&format!("/api/v1/records?kind=t.sample&{query}")).await.1["records"].as_array().map(Vec::len)
+        }
+    };
+    // From inclusive, to exclusive.
+    assert_eq!((count(format!("from={time}")).await, count(format!("to={time}")).await), (Some(1), Some(0)));
+    let (status, refused) = server.get("/api/v1/records?from=yesterday").await;
+    assert_eq!((status, refused["error"]["code"].as_str()), (400, Some("bad_request")));
 }

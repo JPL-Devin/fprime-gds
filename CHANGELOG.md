@@ -39,6 +39,16 @@ First version.
 ### Interfaces
 
 - HTTP and WebSocket API version 1 under `/api/v1`.
+- A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
+  `--allow-host`, or whose `Origin` is another site, answers 403.
+- `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
+- A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
+  and `raw.` are the core's.
+- `FramingLayer` is built by a `FramingFactory` (`Fn(&PluginConfig, &Dictionary) -> Result<Arc<dyn FramingLayer>>`);
+  `deframer` takes the peer, `framer` and `trial_framer` take nothing. `Adapter::app_arguments` tells
+  `--app` how a local flight application reaches the adapter. `StatusHandle::link` gives a `LinkState`.
+- Files: a downlink left unfinished (`<name>.part`) is neither listed nor served; an upload answers 429
+  `queue_full` beyond 100 files or 1 GiB waiting; without `--logs` and `--files-directory` transfers are refused.
 - Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

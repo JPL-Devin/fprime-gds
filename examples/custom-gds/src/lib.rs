@@ -54,24 +54,32 @@ impl Plugin for StationFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_framing_layer("station", Arc::new(StationFraming))?;
+        // Built at start from the options: a station that is not a number stops `run` and `check`.
+        reg.add_framing_layer(
+            "station",
+            Arc::new(|cfg, _| Ok(Arc::new(StationFraming { station: cfg.parse("station")? }))),
+        )?;
         // Outermost first: station frames carry F Prime frames.
         reg.add_framing_profile("station-fprime", &["station", "fprime"])
     }
 }
 
-struct StationFraming;
+struct StationFraming {
+    station: u8,
+}
 
 impl FramingLayer for StationFraming {
-    fn deframer(&self, _: &PluginConfig, _: &PeerInfo) -> Box<dyn Deframe> {
-        Box::new(StationFraming)
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
+        Box::new(StationDeframer)
     }
-    fn framer(&self, cfg: &PluginConfig) -> Box<dyn Frame> {
-        Box::new(StationFramer { station: cfg.get("station").and_then(|s| s.parse().ok()).unwrap_or(1) })
+    fn framer(&self) -> Box<dyn Frame> {
+        Box::new(StationFramer { station: self.station })
     }
 }
 
-impl Deframe for StationFraming {
+struct StationDeframer;
+
+impl Deframe for StationDeframer {
     fn deframe(&mut self, input: &mut BytesMut, out: &mut Vec<Deframed>) -> Result<()> {
         loop {
             // Drop whatever precedes the next marker.
@@ -138,11 +146,7 @@ impl Plugin for CameraPlugin {
     fn register(&self, reg: &mut Registry) -> Result<()> {
         reg.add_kind(KindSpec::new(CAMERA, "A camera status packet; id is the exposure number; raw is the packet"))?;
         // A factory: what the decoder matches depends on the configuration.
-        reg.add_decoder(Arc::new(|cfg| {
-            let apid = cfg.get("apid").and_then(|s| s.parse().ok());
-            let apid = apid.ok_or_else(|| Error::Config("camera: apid is not a number".into()))?;
-            Ok(Box::new(CameraDecoder { apid }))
-        }))
+        reg.add_decoder(Arc::new(|cfg| Ok(Box::new(CameraDecoder { apid: cfg.parse("apid")? }))))
     }
 }
 

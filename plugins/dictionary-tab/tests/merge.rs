@@ -1,7 +1,7 @@
 //! What `fgds merge-dictionary` merges: one case for each rule and each option.
 
-use fgds_dictionary_tab::merge::{merge, Input, Options, Report};
 use fgds_core::serde_json::{json, Value};
+use fgds_dictionary_tab::merge::{merge, Input, Options, Report};
 
 /// A dictionary of the deployment `name` with these commands (name, opcode) and channels (name, id).
 fn dictionary(name: &str, commands: &[(&str, u32)], channels: &[(&str, u32)]) -> Value {

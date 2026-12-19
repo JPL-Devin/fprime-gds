@@ -78,7 +78,7 @@ fn duplicate_registrations_fail_naming_both_plugins() {
             r.add_tab(UiBundle { tab_id: "things", title: None, order: 0, module: "m.js", files: FILES })
         }),
         ("subcommand \"thing\"", |r| r.add_subcommand(Arc::new(Sub("thing")))),
-        ("framing layer \"l\"", |r| r.add_framing_layer("l", Arc::new(testing::LengthFraming))),
+        ("framing layer \"l\"", |r| r.add_framing_layer("l", Arc::new(|_, _| Ok(Arc::new(testing::LengthFraming))))),
         ("framing profile \"p\"", |r| r.add_framing_profile("p", &[])),
         ("storage \"s\"", |r| r.add_storage("s", Arc::new(fgds_core::MemoryStorage::default()))),
         ("request kind \"t.request\"", |r| {
@@ -202,4 +202,39 @@ fn a_plugin_that_requires_routes_nobody_registers_fails_the_check() {
     // Registered after the plugin that needs them: the order of registration does not matter.
     reg.register(&Provider).unwrap();
     reg.check().unwrap();
+}
+
+/// A plugin that asks for one route prefix and one record kind.
+struct Asks(&'static str, &'static str);
+
+impl Plugin for Asks {
+    fn manifest(&self) -> Manifest {
+        Manifest { name: "p", version: "1", ..Default::default() }
+    }
+    fn register(&self, reg: &mut Registry) -> Result<()> {
+        reg.add_kind(KindSpec::new(self.1, ""))?;
+        reg.add_routes(Routes { prefix: self.0, router: axum::Router::new() })
+    }
+}
+
+#[test]
+fn a_plugin_takes_neither_a_route_of_the_core_nor_a_prefix_that_is_not_one_segment() {
+    let routes = |prefix| Registry::new().register(&Asks(prefix, "t.kind")).map_err(|e| e.to_string());
+    for prefix in fgds_core::CORE_ROUTES {
+        let refused = routes(prefix).unwrap_err();
+        assert!(refused.contains("plugin \"core\" and plugin \"p\""), "{refused}");
+    }
+    for prefix in ["", "a/b", "/a", "A", "a b", "{id}"] {
+        let refused = routes(prefix).unwrap_err();
+        assert!(refused.contains("not one path segment"), "{prefix}: {refused}");
+    }
+    assert_eq!(routes("data-products2"), Ok(()));
+}
+
+#[test]
+fn a_plugin_declares_no_kind_in_the_namespaces_of_the_core() {
+    for kind in ["gds.mine", "raw.mine"] {
+        let refused = Registry::new().register(&Asks("things", kind)).unwrap_err().to_string();
+        assert!(refused.contains("namespace") && refused.contains("\"p\""), "{refused}");
+    }
 }

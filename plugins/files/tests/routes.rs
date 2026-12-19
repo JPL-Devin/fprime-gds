@@ -48,7 +48,7 @@ impl Server {
         config.plugins.insert("files".into(), files);
         let plugin = fgds_files::FilesPlugin { directory: Some(store.clone()) };
         let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
-        gds.wait_for_link("connected").await;
+        gds.wait_for_link(fgds_core::LinkState::Connected).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}/api/v1/files", listener.local_addr().unwrap());
         let app = fgds_shell::router(gds.core.clone());
@@ -569,5 +569,74 @@ async fn cancel_pause_and_a_list_of_packets_put_the_expected_packets_on_the_link
     assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
     let progress = server.gds.records(&["fprime.file.uplink"]).await;
     assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
+    server.healthy();
+}
+
+/// A transfer the flight side forges: a start packet that announces the largest file and a few bytes
+/// near its end. The ground neither reads the hole back to check it nor holds it to serve it, what is
+/// left of a transfer is never served, and a link where the file goes is not written through.
+#[tokio::test]
+async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_followed_nor_served() {
+    let server = Server::start("huge", &[]).await;
+    let downlink = server.store.join("downlink");
+    std::fs::create_dir_all(&downlink).unwrap();
+    // Another user of the machine put a link where the file is written.
+    let victim = server.store.join("victim.txt");
+    std::fs::write(&victim, "untouched").unwrap();
+    std::os::unix::fs::symlink(&victim, downlink.join("huge.bin.part")).unwrap();
+
+    let (size, tail) = (u32::MAX, b"tail");
+    let at = size - 7; // a multiple of 4: the checksum of the file is that of these bytes
+    let mut last = end(2, &[tail]);
+    for packet in [start(0, size, b"s", b"huge.bin"), data(1, at, tail)] {
+        server.gds.receive(&packet).await;
+    }
+    wait_for!("the data", server.downlinks().await.into_iter().find(|t| t["done"] == u64::from(at) + 4));
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    assert!(!std::fs::symlink_metadata(downlink.join("huge.bin.part")).unwrap().is_symlink());
+    // In progress: `huge.bin.part` is there, and is neither listed nor served.
+    let (_, listing) = server.get("/downlink").await;
+    assert_eq!(listing["files"], json!([]));
+    assert_eq!(server.get("/downlink/huge.bin.part").await.0, 404);
+
+    server.gds.receive(&last).await;
+    let ended = wait_for!("the end", server.downlinks().await.into_iter().find(|t| t["state"] != "transferring"));
+    assert_eq!((&ended["state"], &ended["reason"]), (&json!("finished"), &Value::Null));
+    // Served as it is read: the length is known and nothing of it is held.
+    let response = server.http.get(format!("{}/downlink/huge.bin", server.api)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.content_length(), Some(u64::from(at) + 4));
+    drop(response);
+
+    // A byte written twice: the file is read back, and a wrong checksum is still found.
+    last.truncate(last.len() - 4);
+    last.extend(1u32.to_be_bytes());
+    for packet in [start(0, 8, b"s", b"twice.bin"), data(1, 0, tail), data(2, 0, tail), last] {
+        server.gds.receive(&packet).await;
+    }
+    let twice = wait_for!("the second", {
+        server.downlinks().await.into_iter().find(|t| t["destination"] == "twice.bin" && t["state"] == "failed")
+    });
+    assert!(twice["reason"].as_str().unwrap().contains("checksum"), "{twice}");
+    server.healthy();
+}
+
+/// The files that wait to be sent are copies on the disk of the GDS: their number is bounded.
+#[tokio::test]
+async fn an_upload_is_refused_when_the_queue_is_full() {
+    let server = Server::start("full", &[]).await;
+    server.post("/uplink/pause").await;
+    let upload = || server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], b"content");
+    for _ in 0..100 {
+        assert_eq!(upload().await.0, 200);
+    }
+    let (status, message) = upload().await;
+    assert_eq!(status, 429);
+    assert!(message.as_str().unwrap().contains("100 files wait"), "{message}");
+    assert_eq!(names(&server.store.join("uplink")).len(), 100);
+    // One that is removed makes room.
+    let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    assert_eq!(upload().await.0, 200);
     server.healthy();
 }

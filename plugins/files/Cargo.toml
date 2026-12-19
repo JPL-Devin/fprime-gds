@@ -14,7 +14,8 @@ workspace = true
 fgds-core = { workspace = true }
 fgds-client = { workspace = true }
 serde = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
+futures-util = { workspace = true }
 
 [dev-dependencies]
 fgds-shell = { workspace = true }

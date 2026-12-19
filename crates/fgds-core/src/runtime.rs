@@ -70,7 +70,7 @@ impl Core {
     /// With `config.read_only` no run begins, nothing is written and the link and the
     /// handlers are never started: the core only serves what the storage holds (STO-12).
     pub async fn start(registry: Registry, config: Config, dictionary: Dictionary) -> Result<Core> {
-        let Preflight { layers, decoders, encoders, .. } = preflight(&registry, &config, &dictionary)?;
+        let Preflight { layers, decoders, encoders, handlers, .. } = preflight(&registry, &config, &dictionary)?;
         let status = Status::default();
         let dictionary = Arc::new(dictionary);
         let plugins: Vec<String> = registry.manifests.iter().map(|m| m.name.to_string()).collect();
@@ -79,8 +79,14 @@ impl Core {
             _ => None,
         };
 
+        // Before storage begins a run: nothing after that can refuse the start.
+        let raw_log = match &run_dir {
+            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(Error::Io)?),
+            None => None,
+        };
+
         let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
-        let run = storage.open(&storage_config(&registry, &config, &dictionary, run_dir.clone())).await?;
+        let run = storage.open(&storage_config(&registry, &config, Some(&dictionary), run_dir.clone())).await?;
         if !config.read_only {
             warn_if_dictionary_changed(storage.as_ref(), &run, &status).await;
         }
@@ -90,10 +96,6 @@ impl Core {
         };
         let records = Records::start_with(storage, &run, &registry.kinds, status.clone(), options);
         records.report_storage_info().await;
-        let raw_log = match &run_dir {
-            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(Error::Io)?),
-            None => None,
-        };
 
         let link = Link::with_raw_log(layers, status.clone(), raw_log);
         let uplink = Uplink::new(encoders, dictionary.clone(), link.clone(), records.clone(), run.run);
@@ -114,17 +116,16 @@ impl Core {
         };
         if core.config.read_only {
             core.link.set_enabled(false);
-            core.status.set_link("disabled", None);
+            core.status.set_link(crate::LinkState::Disabled, None);
             return Ok(core);
         }
         for name in &plugins {
             core.status.handle(name).set_state("registered");
         }
-        for (plugin, factory) in &core.registry.handlers {
-            let ctx = core.context(plugin);
-            let handler = factory(&ctx.config)?;
+        for (plugin, handler) in handlers {
+            let ctx = core.context(&plugin);
             let stream = core.records.subscribe(handler.subscription(), None);
-            let task = spawn_supervised(plugin, core.records.clone(), core.status.clone(), handler.run(ctx, stream));
+            let task = spawn_supervised(&plugin, core.records.clone(), core.status.clone(), handler.run(ctx, stream));
             core.keep(task);
         }
         Ok(core)
@@ -146,13 +147,17 @@ impl Core {
 
     /// Start the adapter: the last step of startup. An adapter that cannot be built (a
     /// port in use, a bad address) is an error here; later failures are retried.
-    pub fn start_link(&self) -> Result<()> {
+    /// Returns what the adapter says of how a flight application on this machine reaches it
+    /// (`Adapter::app_arguments`).
+    pub fn start_link(&self) -> Result<Option<Vec<String>>> {
         if self.config.read_only {
-            return Ok(());
+            return Ok(None);
         }
         let (plugin, factory) = self.registry.adapters[&self.config.comm].clone();
         let options = self.config.plugin_config(&self.registry, &plugin).unwrap_or_default();
-        let mut first = Some(factory(&options)?);
+        let adapter = factory(&options)?;
+        let app_arguments = adapter.app_arguments();
+        let mut first = Some(adapter);
         let task = self.link.start(
             &plugin,
             move || first.take().map_or_else(|| factory(&options), Ok),
@@ -162,7 +167,7 @@ impl Core {
             ShutdownToken(self.stop.subscribe()),
         );
         self.keep(task);
-        Ok(())
+        Ok(app_arguments)
     }
 
     fn keep(&self, task: JoinHandle<()>) {
@@ -218,23 +223,24 @@ pub async fn stored_dictionary(registry: &Registry, config: &Config) -> Result<D
 pub async fn open_read_only(registry: &Registry, config: &Config) -> Result<(Arc<dyn Storage>, RunInfo)> {
     let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
     let config = Config { read_only: true, ..config.clone() };
-    let run = storage.open(&storage_config(registry, &config, &crate::testing::empty_dictionary(), None)).await?;
+    let run = storage.open(&storage_config(registry, &config, None, None)).await?;
     Ok((storage, run))
 }
 
 fn storage_config(
     registry: &Registry,
     config: &Config,
-    dictionary: &Dictionary,
+    dictionary: Option<&Dictionary>,
     run_dir: Option<PathBuf>,
 ) -> StorageConfig {
     let plugin = registry.storages.get(&config.storage).map(|(plugin, _)| plugin.as_str()).unwrap_or_default();
-    let dictionary_json = serde_json::to_vec(&dictionary.json).unwrap_or_default();
+    // Without a dictionary no run begins (read-only): the storage is told of none.
+    let dictionary_json = dictionary.map(|d| serde_json::to_vec(&d.json).unwrap_or_default()).unwrap_or_default();
     StorageConfig {
         options: config.plugin_config(registry, plugin).unwrap_or_default(),
         kinds: registry.kinds.clone(),
         gds_version: VERSION.to_string(),
-        dictionary_version: dictionary.version().to_string(),
+        dictionary_version: dictionary.map(|d| d.version().to_string()).unwrap_or_default(),
         dictionary_hash: Sha256::digest(&dictionary_json).iter().map(|b| format!("{b:02x}")).collect(),
         dictionary_json,
         plugins: registry.manifests.iter().map(|m| m.name.to_string()).collect(),
@@ -275,7 +281,6 @@ async fn warn_if_dictionary_changed(storage: &dyn Storage, run: &RunInfo, status
     }
 }
 
-/// The names of the framing layers in use, outermost first.
 /// What `fgds run` builds before it opens storage, the server or the link.
 pub struct Preflight {
     /// The framing layers, outermost first, by name and built.
@@ -283,6 +288,8 @@ pub struct Preflight {
     pub layers: Vec<crate::link::Layer>,
     pub decoders: Vec<(String, Arc<dyn crate::Decoder>)>,
     pub encoders: Vec<Arc<dyn crate::Encoder>>,
+    /// (owning plugin, handler); none for a read-only GDS, which runs none.
+    pub handlers: Vec<(String, Box<dyn crate::Handler>)>,
 }
 
 /// Everything that can be refused before anything is opened: `Core::start` and `fgds check` both call it,
@@ -296,9 +303,9 @@ pub fn preflight(registry: &Registry, config: &Config, dictionary: &Dictionary) 
     let layer_names = framing_layers(registry, config)?;
     let mut layers = Vec::new();
     for name in &layer_names {
-        let (plugin, layer) = named(&registry.framing_layers, "framing layer", name)?;
-        let layer = layer.with_dictionary(dictionary).unwrap_or_else(|| layer.clone());
-        layers.push((layer, config.plugin_config(registry, plugin)?));
+        let (plugin, factory) = named(&registry.framing_layers, "framing layer", name)?;
+        let layer = factory(&config.plugin_config(registry, plugin)?, dictionary);
+        layers.push(layer.map_err(|e| in_plugin(plugin, e))?);
     }
     named(&registry.adapters, "adapter", &config.comm)?;
     let startup = crate::Startup {
@@ -307,15 +314,25 @@ pub fn preflight(registry: &Registry, config: &Config, dictionary: &Dictionary) 
         packet_limit: crate::link::packet_limit(&layers),
     };
     for (plugin, check) in &registry.option_checks {
-        // The plugin is named here, so a plugin's own message starts at the option.
-        check(&config.plugin_config(registry, plugin)?, &startup).map_err(|e| match e {
-            Error::Config(why) => Error::Config(format!("[plugins.{plugin}] {why}")),
-            other => other,
-        })?;
+        check(&config.plugin_config(registry, plugin)?, &startup).map_err(|e| in_plugin(plugin, e))?;
     }
-    Ok(Preflight { layer_names, layers, decoders, encoders })
+    let mut handlers = Vec::new();
+    for (plugin, factory) in registry.handlers.iter().filter(|_| !config.read_only) {
+        let handler = factory(&config.plugin_config(registry, plugin)?).map_err(|e| in_plugin(plugin, e))?;
+        handlers.push((plugin.clone(), handler));
+    }
+    Ok(Preflight { layer_names, layers, decoders, encoders, handlers })
 }
 
+/// The plugin is named here, so a plugin's own message starts at the option.
+fn in_plugin(plugin: &str, e: Error) -> Error {
+    match e {
+        Error::Config(why) => Error::Config(format!("[plugins.{plugin}] {why}")),
+        other => other,
+    }
+}
+
+/// The names of the framing layers in use, outermost first.
 pub fn framing_layers(registry: &Registry, config: &Config) -> Result<Vec<String>> {
     let names = match config.framing_layers.is_empty() {
         true => named(&registry.framing_profiles, "framing profile", &config.framing)?.clone(),

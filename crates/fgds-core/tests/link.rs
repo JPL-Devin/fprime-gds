@@ -112,7 +112,7 @@ async fn a_write_that_never_finishes_fails_the_send_and_drops_the_connection() {
     let status = status_records(&gds).await;
     assert_eq!(status[1], json!({"link": "disconnected", "peer": null, "error": "write timed out"}));
     gds.link.set_writes(Writes::Accept);
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     gds.core.uplink.send_packet(&[3], &PacketMeta::default(), "tester", true).await.unwrap();
     assert_eq!(gds.link.sent(), [LengthFraming::frame(&[3])]);
 
@@ -131,7 +131,7 @@ async fn a_write_error_is_a_failed_send_and_a_status_record() {
     let sent = gds.core.uplink.send_packet(&[1], &PacketMeta::default(), "tester", false).await;
     assert_eq!(sent, Err(SendError::Failed("write failed: broken pipe".into())));
     gds.link.set_writes(Writes::Accept);
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     let status = status_records(&gds).await;
     assert_eq!(status[0], json!({"link": "connected", "peer": "scripted", "error": null}));
     assert_eq!(status[1]["error"], "write failed: broken pipe");
@@ -159,7 +159,7 @@ async fn a_connection_error_is_in_the_status_and_recorded_once() {
     let errors: Vec<_> = status_records(&gds).await.into_iter().filter(|s| s["error"] == "address in use").collect();
     assert_eq!(errors.len(), 1);
     gds.link.fail_connect(None);
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     assert_eq!(gds.core.status.snapshot()["link"]["error"], json!(null));
 }
 
@@ -242,7 +242,7 @@ async fn lengths(gds: &FakeGds, count: usize) -> Vec<serde_json::Value> {
 #[tokio::test]
 async fn without_a_framing_layer_each_read_is_a_packet_and_each_packet_a_write() {
     let gds = gds_with(Config { framing: "none".into(), ..FakeGds::config() }).await;
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     gds.link.push(&[1, 2, 3]);
     assert_eq!(lengths(&gds, 1).await, [json!(3)]);
     gds.core.uplink.send_packet(&[9, 8], &PacketMeta::default(), "tester", false).await.unwrap();
@@ -253,7 +253,7 @@ async fn without_a_framing_layer_each_read_is_a_packet_and_each_packet_a_write()
 async fn two_framing_layers_are_applied_outermost_first_in_both_directions() {
     let layers = vec!["length".to_string(), "length".to_string()];
     let gds = gds_with(Config { framing: "length".into(), framing_layers: layers, ..FakeGds::config() }).await;
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     // One outer frame holding two inner frames, delivered in two reads.
     let inner = [LengthFraming::frame(&[1, 2, 3]), LengthFraming::frame(&[4])].concat();
     let outer = LengthFraming::frame(&inner);
@@ -269,8 +269,8 @@ async fn records_received_before_the_link_closes_are_kept_across_the_reconnectio
     let gds = gds().await;
     gds.receive(&[0, 1]).await;
     gds.link.close();
-    gds.wait_for_link("disconnected").await;
-    gds.wait_for_link("connected").await;
+    gds.wait_for_link(fgds_core::LinkState::Disconnected).await;
+    gds.wait_for_link(fgds_core::LinkState::Connected).await;
     gds.receive(&[0, 1, 2]).await;
     assert_eq!(lengths(&gds, 2).await, [json!(2), json!(3)]);
     let states: Vec<_> = status_records(&gds).await.iter().map(|s| s["link"].clone()).collect();

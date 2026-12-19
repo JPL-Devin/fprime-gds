@@ -1,8 +1,9 @@
 //! Routes under `/api/v1/files`: upload and queue control, downlink list and download.
 
-use crate::{base_name, path_inside, publish, Shared, State, Transfer, KIND_UPLINK};
+use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK, PART};
 use fgds_core::axum::body::Body;
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use fgds_core::axum::extract::{Path, Query, State as Ctx};
 use fgds_core::axum::http::{header, StatusCode};
@@ -33,12 +34,16 @@ fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> 
     ApiError::new(status, code, message)
 }
 
+fn no_directory(message: String) -> ApiError {
+    error(StatusCode::INSUFFICIENT_STORAGE, "no_directory", message)
+}
+
 fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
     json!({
         "paused": state.paused,
-        "link": ctx.status.link(),
+        "link": ctx.status.link().as_str(),
         // Where uploads are staged: the source path of each transfer starts with it.
-        "directory": shared.options(ctx).ok().map(|options| options.uplink_dir()),
+        "directory": shared.options(ctx).ok().and_then(|options| options.uplink_dir().ok()),
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
     })
 }
@@ -67,6 +72,73 @@ struct Upload {
     cooldown: Option<f64>,
 }
 
+impl Upload {
+    /// The transfer this request asks for, without its identifier and its size, or what is wrong with the
+    /// request. `directory` is where uploads are staged; `fits` refuses a chunk size whose data packet
+    /// the framing does not carry.
+    fn validated(
+        &self,
+        options: &Options,
+        directory: &std::path::Path,
+        fits: impl Fn(usize) -> Result<(), String>,
+    ) -> Result<Transfer, String> {
+        // The operator's name is the name on the spacecraft only: the copy on this machine is named by the
+        // identifier of the transfer, so that no text of the request reaches the file system of the GDS host.
+        let name = crate::upload_name(&self.name)?.to_string();
+        let destination = crate::uplink_destination(self.destination.as_deref(), self.directory.as_deref(), &name)?;
+        crate::flight_path("destination", &destination)?;
+        // The source path of the start packet: the name in the uplink directory
+        // of the GDS (or of `store`), whatever directory of the operator's machine the file was read from.
+        let source = match &self.store {
+            Some(store) => crate::source_path(&format!("{store}/fprime-uplink/{name}")),
+            None => crate::source_path(&format!("{}/{name}", directory.display())),
+        };
+        if source.len() > 255 {
+            return Err(format!(
+                "the source path \"{}\" is {} bytes long in UTF-8; the file packet carries at most 255",
+                fgds_core::visible(&source),
+                source.len()
+            ));
+        }
+        // Sorted, each number once; an empty list is the whole file.
+        let mut packets = Vec::new();
+        for token in self.packets.iter().flat_map(|list| list.split(',')).map(str::trim).filter(|t| !t.is_empty()) {
+            match token.parse::<u64>() {
+                Ok(number) if number > 0 => packets.push(number),
+                _ => return Err("Specify packet numbers as comma-separated list".into()),
+            }
+        }
+        packets.sort_unstable();
+        packets.dedup();
+        if self.chunk.is_some_and(|chunk| chunk == 0 || chunk > usize::from(u16::MAX)) {
+            return Err("chunk: between 1 and 65535".into());
+        }
+        // Before the file is staged or anything is sent: a data packet the framing does not carry.
+        fits(self.chunk.unwrap_or(options.chunk))?;
+        let cooldown = match self.cooldown.map(Duration::try_from_secs_f64) {
+            Some(Err(_)) => return Err("cooldown: a number of seconds, not negative".into()),
+            Some(Ok(cooldown)) => Some(cooldown),
+            None => None,
+        };
+        Ok(Transfer {
+            name,
+            source,
+            destination,
+            packets: (!packets.is_empty()).then_some(packets),
+            chunk: self.chunk,
+            cooldown,
+            ..Transfer::new(String::new(), TransferState::Queued)
+        })
+    }
+}
+
+/// Write the copy of an upload that the uplink reads.
+async fn stage(path: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
+    let mut file = crate::create_new(path).await?;
+    file.write_all(content).await?;
+    file.flush().await
+}
+
 /// The request body is the content of the file.
 async fn upload(
     Ctx(ctx): Ctx<Context>,
@@ -76,26 +148,13 @@ async fn upload(
 ) -> Result<Json<Value>, ApiError> {
     let options = shared.options(&ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
-    // The operator's name is the name on the spacecraft only: the copy on this machine is named by the
-    // identifier of the transfer, so that no text of the request reaches the file system of the GDS host.
-    let name = crate::upload_name(&upload.name).map_err(invalid)?.to_string();
-    let directory = options.uplink_dir();
-    let destination = crate::uplink_destination(upload.destination.as_deref(), upload.directory.as_deref(), &name)
-        .map_err(invalid)?;
-    crate::flight_path("destination", &destination).map_err(invalid)?;
-    // The source path of the start packet: the name in the uplink directory
-    // of the GDS (or of `store`), whatever directory of the operator's machine the file was read from.
-    let source = match &upload.store {
-        Some(store) => crate::source_path(&format!("{store}/fprime-uplink/{name}")),
-        None => crate::source_path(&format!("{}/{name}", directory.display())),
-    };
-    if source.len() > 255 {
-        let message = format!(
-            "the source path \"{}\" is {} bytes long in UTF-8; the file packet carries at most 255",
-            fgds_core::visible(&source),
-            source.len()
-        );
-        return Err(invalid(message));
+    let full = |message: String| error(StatusCode::TOO_MANY_REQUESTS, "queue_full", message);
+    let directory = options.uplink_dir().map_err(no_directory)?;
+    let fits = |chunk| crate::chunk_fits(chunk, ctx.uplink.max_packet(), ctx.uplink.packet_limit(), &ctx.dictionary);
+    let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
+    // Before the content is read, and again with its size when the transfer joins the queue.
+    if let Some(message) = shared.state().full(0, options.max_upload) {
+        return Err(full(message));
     }
     let too_large = || {
         let message = format!("the file is larger than {} bytes", options.max_upload);
@@ -105,60 +164,22 @@ async fn upload(
     if u32::try_from(content.len()).is_err() {
         return Err(too_large());
     }
-    // Sorted, each number once; an empty list is the whole file.
-    let mut packets = Vec::new();
-    for token in upload.packets.iter().flat_map(|list| list.split(',')).map(str::trim).filter(|t| !t.is_empty()) {
-        match token.parse::<u64>() {
-            Ok(number) if number > 0 => packets.push(number),
-            _ => return Err(invalid("Specify packet numbers as comma-separated list".into())),
-        }
-    }
-    if upload.chunk.is_some_and(|chunk| chunk == 0 || chunk > usize::from(u16::MAX)) {
-        return Err(invalid("chunk: between 1 and 65535".into()));
-    }
-    // Before the file is staged or anything is sent: a data packet the framing does not carry.
-    crate::chunk_fits(
-        upload.chunk.unwrap_or(options.chunk),
-        ctx.uplink.max_packet(),
-        ctx.uplink.packet_limit(),
-        &ctx.dictionary,
-    )
-    .map_err(invalid)?;
-    let cooldown = match upload.cooldown.map(Duration::try_from_secs_f64) {
-        Some(Err(_)) => return Err(invalid("cooldown: a number of seconds, not negative".into())),
-        Some(Ok(cooldown)) => Some(cooldown),
-        None => None,
-    };
-    packets.sort_unstable();
-    packets.dedup();
-    let mut transfer = Transfer {
-        id: shared.new_id("up"),
-        name,
-        source,
-        destination,
-        size: content.len() as u64,
-        done: 0,
-        state: "queued",
-        reason: None,
-        problems: 0,
-        cancel: false,
-        started: None,
-        ended: None,
-        packets: (!packets.is_empty()).then_some(packets),
-        chunk: upload.chunk,
-        cooldown,
-    };
+    transfer.size = content.len() as u64;
     // Two uploads of one name are two transfers to one path of the spacecraft: each has its own copy.
+    transfer.id = shared.new_id("up");
     let path = path_inside(&directory, &transfer.id).map_err(invalid)?;
     {
         let mut state = shared.state();
+        if let Some(message) = state.full(transfer.size, options.max_upload) {
+            return Err(full(message));
+        }
         state.uplinks.push(transfer.clone());
         State::trim(&mut state.uplinks);
     }
-    if let Err(e) = std::fs::create_dir_all(&directory).and_then(|_| std::fs::write(&path, &content)) {
+    if let Err(e) = stage(&path, &content).await {
         let mut state = shared.state();
         if let Some(listed) = state.uplinks.iter_mut().find(|t| t.id == transfer.id) {
-            (listed.state, listed.reason) = ("failed", Some(e.to_string()));
+            (listed.state, listed.reason) = (TransferState::Failed, Some(e.to_string()));
             transfer = listed.clone();
         }
     }
@@ -179,7 +200,7 @@ async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> 
 
 /// Resume the queue; refused while the link is not connected (FIL-4).
 async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    if ctx.status.link() != "connected" {
+    if ctx.status.link() != fgds_core::LinkState::Connected {
         let message = "the link is not connected: the uplink queue stays paused";
         return Err(error(StatusCode::SERVICE_UNAVAILABLE, "link_down", message));
     }
@@ -193,7 +214,7 @@ async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json
 /// no file is being sent, and the index starts again at zero at the end of each file. While a file is being sent
 /// it is refused: the flight side would drop the rest of the file, and the page disables its button then.
 async fn cancel_packet(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    if shared.state().uplinks.iter().any(|t| t.state == "transferring") {
+    if shared.state().uplinks.iter().any(|t| t.state == TransferState::Transferring) {
         let message = "a file is being sent: cancel that uplink instead";
         return Err(error(StatusCode::CONFLICT, "conflict", message));
     }
@@ -217,37 +238,40 @@ async fn cancel(
             return Err(error(StatusCode::NOT_FOUND, "not_found", "no uplink has this identifier"));
         };
         match transfer.state {
-            "queued" => {
-                transfer.state = "removed";
+            TransferState::Queued => {
+                transfer.state = TransferState::Removed;
                 Some(transfer.clone())
             }
-            "transferring" => {
+            TransferState::Transferring => {
                 transfer.cancel = true;
                 None
             }
             state => {
-                let message = format!("the uplink has ended ({state})");
+                let message = format!("the uplink has ended ({})", state.as_str());
                 return Err(error(StatusCode::CONFLICT, "conflict", message));
             }
         }
     };
     if let Some(transfer) = &removed {
-        if let Ok(options) = shared.options(&ctx) {
-            let _ = std::fs::remove_file(options.uplink_dir().join(&transfer.id));
+        if let Some(directory) = shared.options(&ctx).ok().and_then(|options| options.uplink_dir().ok()) {
+            let _ = tokio::fs::remove_file(directory.join(&transfer.id)).await;
         }
         publish(&ctx, transfer.record(KIND_UPLINK)).await;
     }
     Ok(Json(queue_json(&ctx, &shared, &shared.state())))
 }
 
-/// The downlinks of this run, and the files of the downlink directory.
+/// The downlinks of this run, and the files of the downlink directory that are whole: what a transfer
+/// that did not finish left is `<name>.part`, which is neither listed nor served.
 async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    let directory = shared.options(&ctx)?.downlink_dir();
+    let directory = shared.options(&ctx)?.downlink_dir().map_err(no_directory)?;
     let mut files = Vec::new();
-    for entry in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
-        if let (Ok(meta), Some(name)) = (entry.metadata(), entry.file_name().to_str()) {
-            if meta.is_file() {
-                files.push((name.to_string(), meta.len()));
+    if let Ok(mut entries) = tokio::fs::read_dir(&directory).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if let (Ok(meta), Some(name)) = (entry.metadata().await, entry.file_name().to_str()) {
+                if meta.is_file() && !name.ends_with(PART) {
+                    files.push((name.to_string(), meta.len()));
+                }
             }
         }
     }
@@ -257,22 +281,32 @@ async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<J
     Ok(Json(json!({"directory": directory.display().to_string(), "transfers": transfers, "files": files})))
 }
 
-/// A downlinked file, as an attachment the browser does not interpret (UI-6).
+/// A downlinked file, as an attachment the browser does not interpret (UI-6). The file is read as it is
+/// sent: its size is never held in memory.
 async fn download(
     Ctx(ctx): Ctx<Context>,
     Extension(shared): Files,
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
     let not_found = || error(StatusCode::NOT_FOUND, "not_found", "no downlinked file has this name");
-    let directory = shared.options(&ctx)?.downlink_dir();
+    let directory = shared.options(&ctx)?.downlink_dir().map_err(no_directory)?;
     // The name must be a base name already: nothing is stripped from a request (FIL-3).
-    if base_name(&name) != Ok(name.as_str()) {
+    if base_name(&name) != Ok(name.as_str()) || name.ends_with(PART) {
         return Err(not_found());
     }
     let path = path_inside(&directory, &name).map_err(|_| not_found())?;
     // A link out of the directory is not followed.
-    let inside = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
-    let content = if inside { std::fs::read(&path).map_err(|_| not_found())? } else { return Err(not_found()) };
+    if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_file()) {
+        return Err(not_found());
+    }
+    let file = tokio::fs::File::open(&path).await.map_err(|_| not_found())?;
+    let length = file.metadata().await.map_err(|_| not_found())?.len();
+    let content = futures_util::stream::try_unfold(file, |mut file| async move {
+        let mut chunk = vec![0; 64 * 1024];
+        let read = file.read(&mut chunk).await?;
+        chunk.truncate(read);
+        Ok::<_, std::io::Error>((read > 0).then_some((chunk, file)))
+    });
     // Only characters that need no quoting; the full name is in the UTF-8 form.
     let plain: String =
         name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
@@ -288,8 +322,66 @@ async fn download(
         .collect();
     let headers = [
         (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+        (header::CONTENT_LENGTH, length.to_string()),
         (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}")),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
-    Ok((headers, content).into_response())
+    Ok((headers, Body::from_stream(content)).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Upload;
+    use std::time::Duration;
+
+    #[test]
+    fn an_upload_request_is_a_transfer_or_says_what_is_wrong() {
+        let mut config = fgds_core::PluginConfig::default();
+        config.set("directory", "/store");
+        let options = crate::Options::read(&config, &None).unwrap();
+        let directory = options.uplink_dir().unwrap();
+        let fits = |chunk: usize| if chunk > 1000 { Err(format!("chunk size {chunk}")) } else { Ok(()) };
+        let request = |change: fn(&mut Upload)| {
+            let mut upload = Upload {
+                name: "dir/a.bin".into(),
+                destination: Some("/flight/a.bin".into()),
+                directory: None,
+                store: None,
+                packets: None,
+                chunk: None,
+                cooldown: None,
+            };
+            change(&mut upload);
+            upload.validated(&options, &directory, fits)
+        };
+        let whole = request(|_| {}).unwrap();
+        assert_eq!((whole.name.as_str(), whole.source.as_str()), ("a.bin", "/store/uplink/a.bin"));
+        assert_eq!((whole.destination.as_str(), whole.state.as_str()), ("/flight/a.bin", "queued"));
+        assert_eq!((whole.packets, whole.chunk, whole.cooldown), (None, None, None));
+        let chosen = request(|upload| {
+            upload.packets = Some(" 3, 1,3,,".into());
+            upload.store = Some("/op".into());
+            upload.chunk = Some(1000);
+            upload.cooldown = Some(0.5);
+        })
+        .unwrap();
+        assert_eq!((chosen.packets, chosen.source.as_str()), (Some(vec![1, 3]), "/op/fprime-uplink/a.bin"));
+        assert_eq!((chosen.chunk, chosen.cooldown), (Some(1000), Some(Duration::from_millis(500))));
+        type Change = fn(&mut Upload);
+        let refused: [(Change, &str); 9] = [
+            (|upload| upload.name = "dir/".into(), "not a usable file name"),
+            (|upload| upload.destination = None, "no destination"),
+            (|upload| upload.destination = Some("a\0".into()), "control character"),
+            (|upload| upload.store = Some("s".repeat(250)), "at most 255"),
+            (|upload| upload.packets = Some("1,x".into()), "packet numbers"),
+            (|upload| upload.packets = Some("0".into()), "packet numbers"),
+            (|upload| upload.chunk = Some(0), "between 1 and 65535"),
+            (|upload| upload.chunk = Some(1001), "chunk size 1001"),
+            (|upload| upload.cooldown = Some(-1.0), "cooldown"),
+        ];
+        for (change, message) in refused {
+            let found = request(change).unwrap_err();
+            assert!(found.contains(message), "{found}: {message}");
+        }
+    }
 }

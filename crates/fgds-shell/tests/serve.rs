@@ -1,0 +1,54 @@
+//! What `serve` does with the connections themselves: a client that sends no request is not kept,
+//! and no more than a set number are served at once.
+
+use fgds_core::testing::{empty_dictionary, FakeGds};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+/// A server of two connections that gives a client 300 ms to send a request header.
+async fn start() -> (FakeGds, String) {
+    fgds_shell::HEADER_READ_TIMEOUT_MS.store(300, Ordering::Relaxed);
+    fgds_shell::MAX_CONNECTIONS.store(2, Ordering::Relaxed);
+    let gds = FakeGds::start(&[], empty_dictionary()).await.unwrap();
+    let listener = fgds_shell::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, std::future::pending()));
+    (gds, address)
+}
+
+/// Everything the server sends until it closes the connection.
+async fn until_closed(mut connection: TcpStream) -> String {
+    let mut answer = String::new();
+    let closed = tokio::time::timeout(Duration::from_secs(20), connection.read_to_string(&mut answer)).await;
+    closed.expect("the server keeps the connection open").unwrap();
+    answer
+}
+
+#[tokio::test]
+async fn a_connection_that_sends_no_whole_request_header_is_closed() {
+    let (_gds, address) = start().await;
+    let mut slow = TcpStream::connect(&address).await.unwrap();
+    slow.write_all(b"GET /api/v1/version HTTP/1.1\r\nHost: localhost\r\nX-Slow: ").await.unwrap();
+    assert!(!until_closed(slow).await.contains("200 OK"));
+    // Also one that has been answered and sends no next request.
+    let mut idle = TcpStream::connect(&address).await.unwrap();
+    idle.write_all(b"GET /api/v1/version HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    assert!(until_closed(idle).await.starts_with("HTTP/1.1 200 OK"));
+}
+
+#[tokio::test]
+async fn a_connection_over_the_limit_waits_for_one_to_end() {
+    let (_gds, address) = start().await;
+    // Two streams: connections that stay open for as long as the client wants.
+    let stream =
+        || async { tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream")).await.unwrap().0 };
+    let (first, _second) = (stream().await, stream().await);
+    let request = reqwest::get(format!("http://{address}/api/v1/version"));
+    let mut third = tokio::spawn(request);
+    let waiting = tokio::time::timeout(Duration::from_millis(500), &mut third).await;
+    assert!(waiting.is_err(), "a third connection was served beside two");
+    drop(first);
+    assert_eq!(third.await.unwrap().unwrap().status(), 200);
+}

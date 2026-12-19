@@ -35,6 +35,9 @@ pub const KIND_PROBLEM: &str = "fprime.file.problem";
 
 const NAME: &str = "files";
 
+/// The end of the name of a downlinked file until it is whole and its checksum agrees.
+pub(crate) const PART: &str = ".part";
+
 /// `directory`: where the files are kept when the option `directory` is not given;
 /// `None` is `files` in the log directory of the run.
 #[derive(Debug, Clone, Default)]
@@ -54,37 +57,28 @@ pub(crate) struct Options {
 
 impl Options {
     fn read(config: &PluginConfig, default_directory: &Option<PathBuf>) -> Result<Options> {
-        let number = |name: &str, default: f64| match config.get(name) {
-            None => Ok(default),
-            Some(text) => match text.parse::<f64>() {
-                Ok(n) if n.is_finite() && n >= 0.0 => Ok(n),
-                _ => Err(Error::Config(format!("{name}: \"{text}\" is not a positive number"))),
-            },
-        };
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
-        let chunk = number("chunk-size", 256.0)?;
-        if chunk.fract() != 0.0 || chunk < 1.0 || chunk > f64::from(u16::MAX) {
-            return Err(Error::Config("chunk-size: a whole number between 1 and 65535".into()));
-        }
-        let chunk = chunk as usize;
         if let Some(text) = config.get("directory") {
             fgds_core::check_directory("directory", &text)?;
         }
-        let max_upload = number("max-upload-bytes", 64.0 * 1024.0 * 1024.0)?;
-        if max_upload.fract() != 0.0 || max_upload > f64::from(u32::MAX) {
-            let message =
-                "max-upload-bytes: a whole number of at most 4294967295 (the file packet carries the size in 32 bits)";
-            return Err(Error::Config(message.into()));
+        let chunk = config.parse_optional::<u16>("chunk-size")?.unwrap_or(256);
+        if chunk == 0 {
+            return Err(Error::Config("chunk-size: a whole number between 1 and 65535".into()));
+        }
+        // The file packet carries the size in 32 bits.
+        let max_upload = config.parse_optional::<u32>("max-upload-bytes")?.unwrap_or(64 * 1024 * 1024);
+        let seconds =
+            |name: &str, default: f64| fgds_core::seconds(name, config.parse_optional(name)?.unwrap_or(default));
+        let timeout = seconds("timeout", 20.0)?;
+        if timeout.is_zero() {
+            // Every transfer would fail at once.
+            return Err(Error::Config("timeout: more than 0 seconds".into()));
         }
         Ok(Options {
             directory,
-            chunk,
-            cooldown: Duration::from_secs_f64(number("cooldown", 0.01)?),
-            timeout: match number("timeout", 20.0)? {
-                // Every transfer would fail at once.
-                0.0 => return Err(Error::Config("timeout: more than 0 seconds".into())),
-                seconds => Duration::from_secs_f64(seconds),
-            },
+            chunk: usize::from(chunk),
+            cooldown: seconds("cooldown", 0.01)?,
+            timeout,
             max_upload: max_upload as usize,
         })
     }
@@ -96,23 +90,55 @@ impl Options {
         }
     }
 
-    pub fn uplink_dir(&self) -> PathBuf {
+    pub fn uplink_dir(&self) -> Result<PathBuf, String> {
         self.place("uplink")
     }
 
-    pub fn downlink_dir(&self) -> PathBuf {
+    pub fn downlink_dir(&self) -> Result<PathBuf, String> {
         self.place("downlink")
     }
 
-    /// A GDS without a log directory and without the option `directory` keeps the files in
-    /// `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
-    fn place(&self, kind: &str) -> PathBuf {
-        match &self.directory {
-            Some(directory) => directory.join(kind),
-            None => {
-                let user = std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).unwrap_or_default();
-                std::env::temp_dir().join(user).join(format!("fprime-{kind}"))
-            }
+    /// A GDS without a log directory and without the option `directory` has no place for files: a
+    /// directory any user of the machine can prepare, like one in the temporary directory, is not used.
+    fn place(&self, kind: &str) -> Result<PathBuf, String> {
+        let directory = self.directory.as_ref().ok_or("no directory for files: give --logs or --files-directory")?;
+        Ok(directory.join(kind))
+    }
+}
+
+/// Create `path` for writing. A file or a link that is there is never written through.
+pub(crate) async fn create_new(path: &Path) -> std::io::Result<tokio::fs::File> {
+    if let Some(directory) = path.parent() {
+        tokio::fs::create_dir_all(directory).await?;
+    }
+    tokio::fs::File::options().read(true).write(true).create_new(true).open(path).await
+}
+
+/// The state of a transfer, as the routes and the records write it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransferState {
+    Queued,
+    Transferring,
+    /// The flight software confirmed the file (uplink), or the checksum agrees (downlink).
+    Finished,
+    /// Uplink only: every packet is sent and nothing says the file arrived.
+    Sent,
+    Failed,
+    Canceled,
+    /// Uplink only: taken out of the queue before it was sent.
+    Removed,
+}
+
+impl TransferState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TransferState::Queued => "queued",
+            TransferState::Transferring => "transferring",
+            TransferState::Finished => "finished",
+            TransferState::Sent => "sent",
+            TransferState::Failed => "failed",
+            TransferState::Canceled => "canceled",
+            TransferState::Removed => "removed",
         }
     }
 }
@@ -217,8 +243,7 @@ pub(crate) struct Transfer {
     pub size: u64,
     /// Bytes sent (uplink) or received (downlink).
     pub done: u64,
-    /// `queued`, `transferring`, `finished`, `canceled`, `failed` or `removed`.
-    pub state: &'static str,
+    pub state: TransferState,
     pub reason: Option<String>,
     pub problems: u64,
     /// Uplink only: the operator asked to cancel it.
@@ -236,10 +261,31 @@ pub(crate) struct Transfer {
 }
 
 impl Transfer {
+    /// A transfer that has moved no byte yet.
+    pub fn new(id: String, state: TransferState) -> Transfer {
+        Transfer {
+            id,
+            name: String::new(),
+            source: String::new(),
+            destination: String::new(),
+            size: 0,
+            done: 0,
+            state,
+            reason: None,
+            problems: 0,
+            cancel: false,
+            started: None,
+            ended: None,
+            packets: None,
+            chunk: None,
+            cooldown: None,
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id, "name": self.name, "source": self.source, "destination": self.destination,
-            "size": self.size, "done": self.done, "state": self.state, "reason": self.reason,
+            "size": self.size, "done": self.done, "state": self.state.as_str(), "reason": self.reason,
             "problems": self.problems, "started": self.started, "ended": self.ended,
             "packets": self.packets.clone().unwrap_or_default(),
             "notice": flight_path_notice(&self.destination),
@@ -256,12 +302,18 @@ impl Transfer {
     }
 
     pub fn ended(&self) -> bool {
-        !matches!(self.state, "queued" | "transferring")
+        !matches!(self.state, TransferState::Queued | TransferState::Transferring)
     }
 }
 
 /// Transfers kept for the lists of the routes; the oldest ended ones are dropped.
 const KEPT: usize = 500;
+
+/// The uplinks that have not ended, at most: a queue is paused for as long as the link is down, and
+/// each of its files is a copy in the directory that may hold the records as well.
+pub(crate) const MAX_QUEUED_FILES: usize = 100;
+/// The bytes of those uplinks, at most; one file of `max-upload-bytes` is always accepted.
+pub(crate) const MAX_QUEUED_BYTES: u64 = 1 << 30;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -273,6 +325,19 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Why an upload of `size` bytes does not join the queue, when it is full.
+    pub fn full(&self, size: u64, max_upload: usize) -> Option<String> {
+        let waiting = || self.uplinks.iter().filter(|t| !t.ended());
+        let limit = MAX_QUEUED_BYTES.max(max_upload as u64);
+        if waiting().count() >= MAX_QUEUED_FILES {
+            Some(format!("{MAX_QUEUED_FILES} files wait to be sent: cancel one or wait for one to end"))
+        } else if waiting().map(|t| t.size).sum::<u64>() + size > limit {
+            Some(format!("the files that wait to be sent would hold more than {limit} bytes"))
+        } else {
+            None
+        }
+    }
+
     pub fn trim(list: &mut Vec<Transfer>) {
         while list.len() > KEPT {
             match list.iter().position(Transfer::ended) {
@@ -468,14 +533,64 @@ mod tests {
 
         let mut options = super::Options::read(&ctx.config, &None).unwrap();
         options.in_run(&ctx);
-        assert_eq!(options.downlink_dir(), run.join("files/downlink"));
-        assert_eq!(options.uplink_dir(), run.join("files/uplink"));
+        assert_eq!(options.downlink_dir(), Ok(run.join("files/downlink")));
+        assert_eq!(options.uplink_dir(), Ok(run.join("files/uplink")));
         // A directory that was given is kept.
         let mut given = super::Options::read(&ctx.config, &Some("/given".into())).unwrap();
         given.in_run(&ctx);
-        assert_eq!(given.downlink_dir(), std::path::Path::new("/given/downlink"));
+        assert_eq!(given.downlink_dir(), Ok("/given/downlink".into()));
+        // Neither a directory nor a run: no place that another user of the machine could prepare.
+        let nowhere = super::Options::read(&ctx.config, &None).unwrap();
+        assert!(nowhere.downlink_dir().unwrap_err().contains("--files-directory"));
+        assert!(nowhere.uplink_dir().is_err());
         gds.core.stop().await.unwrap();
         std::fs::remove_dir_all(logs).unwrap();
+    }
+
+    #[test]
+    fn options_that_are_no_usable_number_are_refused() {
+        let read = |name: &str, value: &str| {
+            let mut config = fgds_core::PluginConfig::default();
+            config.set(name, value);
+            super::Options::read(&config, &None).map(|options| (options.chunk, options.cooldown, options.timeout))
+        };
+        // A number of seconds no duration holds was a panic.
+        for (name, value) in [
+            ("cooldown", "1e300"),
+            ("timeout", "1e300"),
+            ("timeout", "0"),
+            ("timeout", "-1"),
+            ("cooldown", "nan"),
+            ("chunk-size", "0"),
+            ("chunk-size", "65536"),
+            ("chunk-size", "1.5"),
+            ("max-upload-bytes", "4294967296"),
+        ] {
+            let refused = read(name, value).unwrap_err().to_string();
+            assert!(refused.contains(name), "{name}={value}: {refused}");
+        }
+        let half = std::time::Duration::from_millis(500);
+        assert_eq!(read("cooldown", "0.5").unwrap(), (256, half, std::time::Duration::from_secs(20)));
+        assert_eq!(read("chunk-size", "65535").unwrap().0, 65535);
+    }
+
+    #[test]
+    fn the_queue_is_full_by_its_files_or_by_their_bytes() {
+        use super::{State, Transfer, TransferState, MAX_QUEUED_BYTES, MAX_QUEUED_FILES};
+        let transfer = |state, size| Transfer { state, size, ..Transfer::new(String::new(), TransferState::Queued) };
+        let mut state =
+            State { uplinks: vec![transfer(TransferState::Queued, 1); MAX_QUEUED_FILES - 1], ..State::default() };
+        // Ended transfers do not count.
+        state.uplinks.extend(vec![transfer(TransferState::Finished, MAX_QUEUED_BYTES); 3]);
+        assert_eq!(state.full(1, 0), None);
+        state.uplinks.push(transfer(TransferState::Transferring, 1));
+        assert!(state.full(1, 0).unwrap().contains("100 files"));
+        state.uplinks = vec![transfer(TransferState::Queued, MAX_QUEUED_BYTES - 10)];
+        assert_eq!(state.full(10, 0), None);
+        assert!(state.full(11, 0).unwrap().contains("bytes"));
+        // One file of the largest size accepted always fits an empty queue.
+        state.uplinks.clear();
+        assert_eq!(state.full(u64::from(u32::MAX), u32::MAX as usize), None);
     }
 
     #[test]

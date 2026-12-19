@@ -144,6 +144,9 @@ pub async fn storage_conformance_with(make: impl Fn() -> Arc<dyn Storage>, base:
     assert_eq!((seqs(&latest), latest.next), (vec![5], Some(5)));
     let q = Query { before_seq: Some(6), kinds: vec!["t.state".into()], ..all.clone() };
     assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [3, 5]);
+    // With a field filter: the latest among the records that match, not the latest if it matches.
+    let q = Query { filters: filter("name", Op::Contains, json!("a")).filters, ..all.clone() };
+    assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [2, 4]);
 
     storage.close().await.expect("close");
 }
@@ -178,7 +181,7 @@ pub async fn persistence_conformance(make: impl Fn() -> Arc<dyn Storage>, base: 
     assert_eq!(second.run, first.run + 1);
     assert_eq!(second.first_seq, start + 2, "the next run continues at the next number");
     storage.append(&[in_run(second.first_seq, second.run)]).await.expect("append");
-    // The same batch again (the pipeline could not tell whether it was stored): no duplicate.
+    // The same batch again: no duplicate.
     storage.append(&[in_run(second.first_seq, second.run)]).await.expect("append again");
     storage.reserve(second.first_seq + 500).await.expect("reserve");
     let runs = storage.runs().await.expect("runs");
