@@ -66,6 +66,7 @@ def results(args, out, proxy, down_dir, product, skip=0):
         "uplink_packets": [p.hex() for p in file_packets(proxy.uplink, args.framing, scenario.spacecraft_id(args.dictionary))][skip:],
         "ref_files": {name: digest(read(f"{out}/{name}")) for name, _ in UPLINKS},
         "downlinked": {name: [len(data), digest(data)] for name in sorted(os.listdir(down_dir))
+                       if os.path.isfile(f"{down_dir}/{name}")  # not the directory of files in progress
                        for data in [read(f"{down_dir}/{name}")]},
         "product": product,
         "product_on_ref": digest(read(f"{out}/DpCat/{product}")),
