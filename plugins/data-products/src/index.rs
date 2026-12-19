@@ -85,7 +85,7 @@ impl Options {
     pub fn from_config(config: &PluginConfig) -> Result<Options> {
         let dir = config.get(OPTION_DIR);
         if let Some(dir) = &dir {
-            fgds_core::check_directory(OPTION_DIR, dir)?;
+            fgds_core::options::check_directory(OPTION_DIR, dir)?;
         }
         Ok(Options {
             dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),
@@ -378,10 +378,12 @@ fn missing(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "missing", message)
 }
 
-/// The index entry of `hash`.
+/// The index entry of `hash`, as last written in any run: the hash names the content whatever run
+/// indexed it, so a product of a stored run is found before the index of this run has read its file.
 async fn entry(ctx: &Context, hash: &str) -> ApiResult<Value> {
     let by_hash = FieldFilter { field: "hash".into(), op: Op::Eq, value: json!(hash) };
-    let query = Query { kinds: vec![KIND.into()], filters: vec![by_hash], limit: 1, ..Default::default() };
+    let kinds = vec![KIND.into()];
+    let query = Query { kinds, filters: vec![by_hash], all_runs: true, limit: 1, ..Default::default() };
     let page = ctx.records.latest(query).await?;
     let record = page.records.into_iter().next();
     record

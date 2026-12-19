@@ -78,25 +78,27 @@ fn sorted(mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
-/// The definitions of `key` as the dictionary file has them, in the order of the typed ones: what `--json` prints.
-fn written<'a>(dictionary: &'a Dictionary, key: &str) -> impl Iterator<Item = &'a Value> {
-    dictionary.json[key].as_array().into_iter().flatten()
+/// The definition called `name` under `key` as the dictionary file has it: what `--json` prints.
+fn written<'a>(dictionary: &'a Dictionary, key: &str, name: &str) -> &'a Value {
+    let definitions = dictionary.json[key].as_array().into_iter().flatten();
+    definitions.into_iter().find(|definition| definition["name"] == name).unwrap_or(&Value::Null)
 }
 
 /// The event definitions of a dictionary, sorted by identifier: name, identifier, severity and description;
 /// in JSON, the definition as the dictionary has it.
 pub fn events(dictionary: &Dictionary) -> Vec<Item> {
-    let events = dictionary.events.iter().zip(written(dictionary, "events")).map(|(e, json)| {
+    let events = dictionary.events.iter().map(|e| {
         let line = format!("{} ({}) {} : {}", e.name, e.id, e.severity, e.description);
-        Item::new(e.id.into(), e.name.clone(), line, dumps(json))
+        Item::new(e.id.into(), e.name.clone(), line, dumps(written(dictionary, "events", &e.name)))
     });
     sorted(events.collect())
 }
 
 /// The channel definitions of a dictionary, sorted by identifier.
 pub fn channels(dictionary: &Dictionary) -> Vec<Item> {
-    let channels = dictionary.channels.iter().zip(written(dictionary, "telemetryChannels")).map(|(c, json)| {
-        Item::new(c.id.into(), c.name.clone(), format!("{} ({}) : {}", c.name, c.id, c.description), dumps(json))
+    let channels = dictionary.channels.iter().map(|c| {
+        let json = dumps(written(dictionary, "telemetryChannels", &c.name));
+        Item::new(c.id.into(), c.name.clone(), format!("{} ({}) : {}", c.name, c.id, c.description), json)
     });
     sorted(channels.collect())
 }
@@ -104,7 +106,8 @@ pub fn channels(dictionary: &Dictionary) -> Vec<Item> {
 /// The command definitions of a dictionary, sorted by opcode: name, opcode, description and arguments;
 /// in JSON, the definition as the dictionary has it.
 pub fn commands(dictionary: &Dictionary) -> Vec<Item> {
-    let commands = dictionary.commands.iter().zip(written(dictionary, "commands")).map(|(c, json)| {
+    let commands = dictionary.commands.iter().map(|c| {
+        let json = written(dictionary, "commands", &c.name);
         let (name, opcode) = (c.name.clone(), c.opcode);
         let mut lines = format!("{name} ({opcode}) | Takes {} arguments.\n", c.params.len());
         // The same lines with the texts of the dictionary made visible, each on its line.

@@ -325,6 +325,33 @@ def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(brows
         # The streams of the kinds this GDS has are open: those of the others would be by now.
         wait_for("the stream of the problems", lambda: any("kind=gds.decode_error" in url for url in asked))
         assert not [url for url in asked if "fprime.event" in url] and not problems, (asked, problems)
+        # No count of events is shown where there are none; the errors of the page are still counted.
+        assert page.locator("#counters span").all_text_contents() == ["GDS Errors: 0"]
+        page.close()
+    finally:
+        gds.stop()
+
+
+def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(browser, fgds_bin, dictionary, tmp_path):
+    """The light of the header follows events and channels: the kind that is there is followed without the other."""
+    (tmp_path / "off.toml").write_text('disabled_plugins = ["channels", "charts"]\n')
+    gds = Gds(fgds_bin, tmp_path, "--config", tmp_path / "off.toml", "--framing", "fprime", dictionary=dictionary)
+    try:
+        problems, asked = [], []
+        with open(dictionary) as file:
+            no_op = next(e for e in json.load(file)["events"] if e["name"] == "CdhCore.cmdDisp.NoOpReceived")
+        page = browser.new_page()
+        page.on("console", lambda message: problems.append(message.text) if message.type == "error" else None)
+        page.on("websocket", lambda socket: asked.append(socket.url))
+        page.goto(gds.url)
+        page.wait_for_selector("body[data-ready=true]")
+        expect(page.locator("#data-flow")).to_have_attribute("data-flow", "off")
+        assert page.locator("#counters span").all_text_contents() == ["WARNING HI: 0", "FATAL: 0", "GDS Errors: 0"]
+        wait_for("the stream of the light", lambda: any(url.endswith("stream?kind=fprime.event") for url in asked))
+        with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+            link.sendall(event(no_op["id"], 1))
+            expect(page.locator("#data-flow")).to_have_attribute("data-flow", "on", timeout=10000)
+        assert not [url for url in asked if "fprime.channel" in url] and not problems, (asked, problems)
         page.close()
     finally:
         gds.stop()

@@ -353,7 +353,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let address = listener.local_addr().map_err(Error::Io)?;
         fgds_core::err!("listening on http://{address}{what}");
         if let Some(warning) =
-            fgds_core::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
+            fgds_core::options::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
         {
             fgds_core::err!("warning: {warning}");
             core.status.warn(&warning);
@@ -382,7 +382,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         if open {
             crate::launch::open_browser(&url);
         }
-        let served = fgds_shell::serve(core.clone(), listener, interrupted()).await;
+        let served = fgds_shell::serve(core.clone(), listener, fgds_shell::Limits::default(), interrupted()).await;
         // The link first, so the records of the last packets are kept; then the application.
         let stopped = core.stop().await;
         if let Some(app) = app {

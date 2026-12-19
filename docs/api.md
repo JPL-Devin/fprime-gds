@@ -49,7 +49,7 @@ Everything the GDS receives, sends or reports is a record:
 | `flight_time` | The time tag of the flight software, or `null` |
 | `id` | Identifier within the kind (event, channel, opcode), or `null` |
 | `entity` | What several records of one kind are about (one command send, one file transfer), or `null` |
-| `stored` | `false` when storage had failed and the record was delivered live only |
+| `stored` | `false` on a record delivered before storage had answered for it: storage had failed, or its commit took more than 2 s. Such a record is in storage only if that commit ended well later; the `gds.storage_gap` record that follows names what is not |
 | `raw` | The bytes it was decoded from, base64 |
 | `meta` | What the framing layers reported about its packet |
 | `body` | The content, defined by the kind |
@@ -112,7 +112,11 @@ none:
 
 Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
 `after_seq=<the last seq received>`: nothing is lost and nothing comes twice. A request from a browser must
-come from the page of the same server.
+come from the page of the same server. At most 128 streams are open at once: one more answers 503
+`too_many_streams`, so that streams never take the connections of the other requests.
+
+A request whose header, or a further part of whose body, takes more than 30 s to arrive is ended with an
+error.
 
 ## Routes of the stock plugins
 
@@ -121,9 +125,9 @@ come from the page of the same server.
 | `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and arguments of each definition |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `files` |
-| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown`. 429 `queue_full` when 100 files or 1 GiB wait to be sent |
+| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown`. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
 | `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue |
-| `GET /files/downlink` | The downlinks of the run and the files received whole (not `<name>.part`, what a transfer that did not finish left) |
+| `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name. A file that is being received is not among them, and one that failed or was canceled is removed |
 | `GET /files/downlink/<name>` | A downlinked file |
 | `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary |
 | `GET /logs` | The text logs there are |

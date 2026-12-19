@@ -538,7 +538,9 @@ impl RecordStream {
         }
     }
 
-    /// The next record; a subscriber that lagged resumes from storage at its last record.
+    /// The next record; a subscriber that lagged resumes from storage at its last record. What is not
+    /// in storage (a transient kind, a record delivered while storage was failed) cannot be read again:
+    /// the lag is logged, counted (`subscriber_lagged`) and a warning of the status.
     pub async fn next(&mut self) -> Option<Record> {
         loop {
             match self.next_strict().await {
@@ -546,7 +548,18 @@ impl RecordStream {
                 Ok(record) if !self.filter.matches(&record) => {}
                 Ok(record) => return Some(record),
                 Err(StreamEnd::Closed) => return None,
-                Err(StreamEnd::Lagged { .. }) => {
+                Err(StreamEnd::Lagged { last_seq }) => {
+                    let kinds = self.filter.kinds.join(", ");
+                    tracing::warn!(
+                        last_seq,
+                        kinds,
+                        "a handler fell behind: records that are not stored are lost to it"
+                    );
+                    let status = &self.records.0.status;
+                    status.count("subscriber_lagged", 1);
+                    status.warn(&format!(
+                        "a handler of {kinds} fell behind the records: those that are not stored were lost to it"
+                    ));
                     self.live = self.live.resubscribe();
                     self.replaying = true;
                 }

@@ -238,12 +238,23 @@ impl UplinkHandler {
         // lies beyond the end of the file.
         let mut listed = transfer.packets.as_ref().map(|list| list.iter());
         let mut sent = 0u64;
+        let shared = self.shared.clone();
+        let stopped = || {
+            let state = shared.state();
+            state.paused || state.uplinks.iter().any(|t| t.id == transfer.id && t.cancel) || ctx.shutdown.is_cancelled()
+        };
+        let mut shutdown = ctx.shutdown.clone();
         loop {
-            tokio::time::sleep(cooldown).await;
-            let (cancel, paused) = {
-                let state = self.shared.state();
-                (state.uplinks.iter().any(|t| t.id == transfer.id && t.cancel), state.paused)
-            };
+            // The time between two packets ends early when the operator cancels or pauses, or the GDS stops.
+            let next = tokio::time::Instant::now() + cooldown;
+            while !stopped() {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(next) => break,
+                    _ = shared.wake.notified() => {}
+                    _ = shutdown.cancelled() => {}
+                }
+            }
+            let stopped = stopped();
             if ctx.status.link() != fgds_core::LinkState::Connected {
                 return Err(Stop::LinkLost);
             }
@@ -254,7 +265,7 @@ impl UplinkHandler {
                 }
             }
             // Pausing the queue cancels the file being sent.
-            if cancel || paused || ctx.shutdown.is_cancelled() {
+            if stopped {
                 self.send(ctx, &mut seq, FilePacket::Cancel).await?;
                 return Err(Stop::Canceled);
             }

@@ -1,8 +1,8 @@
 //! Routes under `/api/v1/files`: upload and queue control, downlink list and download.
 
-use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK, PART};
-use fgds_core::axum::body::Body;
-use std::time::Duration;
+use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK};
+use fgds_core::axum::body::{Body, HttpBody};
+use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use fgds_core::axum::extract::{Path, Query, State as Ctx};
@@ -115,11 +115,8 @@ impl Upload {
         }
         // Before the file is staged or anything is sent: a data packet the framing does not carry.
         fits(self.chunk.unwrap_or(options.chunk))?;
-        let cooldown = match self.cooldown.map(Duration::try_from_secs_f64) {
-            Some(Err(_)) => return Err("cooldown: a number of seconds, not negative".into()),
-            Some(Ok(cooldown)) => Some(cooldown),
-            None => None,
-        };
+        let cooldown = self.cooldown.map(|cooldown| fgds_core::options::seconds("cooldown", cooldown));
+        let cooldown = cooldown.transpose().map_err(|_| "cooldown: a number of seconds, not negative, at most 1e9")?;
         Ok(Transfer {
             name,
             source,
@@ -132,11 +129,54 @@ impl Upload {
     }
 }
 
-/// Write the copy of an upload that the uplink reads.
-async fn stage(path: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
-    let mut file = crate::create_new(path).await?;
-    file.write_all(content).await?;
-    file.flush().await
+/// The copy of an upload while its content arrives: its bytes count as bytes of the queue, so that
+/// uploads together never hold more than the queue may, and the copy is removed unless the transfer
+/// joins the queue (the upload is refused, fails, or its client goes away).
+struct Staging<'a> {
+    shared: &'a Shared,
+    path: std::path::PathBuf,
+    bytes: u64,
+    queued: bool,
+}
+
+impl Staging<'_> {
+    /// Count `more` bytes; the refusal when the file or the queue would be too large.
+    fn add(&mut self, more: usize, max_upload: usize) -> Result<(), ApiError> {
+        let mut state = self.shared.state();
+        state.staging += more as u64;
+        self.bytes += more as u64;
+        if self.bytes > max_upload as u64 || u32::try_from(self.bytes).is_err() {
+            let message = format!("the file is larger than {max_upload} bytes");
+            return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", message));
+        }
+        state.full(0, max_upload).map_or(Ok(()), |message| Err(queue_full(message)))
+    }
+
+    /// The staged copy is whole: the transfer joins the queue, unless the queue filled meanwhile.
+    fn queue(&mut self, transfer: &Transfer, max_upload: usize) -> Result<(), ApiError> {
+        let mut state = self.shared.state();
+        if let Some(message) = state.full(0, max_upload) {
+            return Err(queue_full(message));
+        }
+        state.staging -= std::mem::take(&mut self.bytes);
+        state.uplinks.push(transfer.clone());
+        State::trim(&mut state.uplinks);
+        self.queued = true;
+        Ok(())
+    }
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        self.shared.state().staging -= self.bytes;
+        if !self.queued {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn queue_full(message: String) -> ApiError {
+    error(StatusCode::TOO_MANY_REQUESTS, "queue_full", message)
 }
 
 /// The request body is the content of the file.
@@ -148,53 +188,47 @@ async fn upload(
 ) -> Result<Json<Value>, ApiError> {
     let options = shared.options(&ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
-    let full = |message: String| error(StatusCode::TOO_MANY_REQUESTS, "queue_full", message);
     let directory = options.uplink_dir().map_err(no_directory)?;
     let fits = |chunk| crate::chunk_fits(chunk, ctx.uplink.max_packet(), ctx.uplink.packet_limit(), &ctx.dictionary);
     let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
-    // Before the content is read, and again with its size when the transfer joins the queue.
-    if let Some(message) = shared.state().full(0, options.max_upload) {
-        return Err(full(message));
-    }
-    let too_large = || {
+    // Before the content is read, with the size the request announces if it does, and again with its
+    // size as it arrives.
+    let announced = body.size_hint().lower();
+    if announced > options.max_upload as u64 {
         let message = format!("the file is larger than {} bytes", options.max_upload);
-        error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", message)
-    };
-    let content = fgds_core::axum::body::to_bytes(body, options.max_upload).await.map_err(|_| too_large())?;
-    if u32::try_from(content.len()).is_err() {
-        return Err(too_large());
+        return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", message));
     }
-    transfer.size = content.len() as u64;
+    if let Some(message) = shared.state().full(announced, options.max_upload) {
+        return Err(queue_full(message));
+    }
     // Two uploads of one name are two transfers to one path of the spacecraft: each has its own copy.
     transfer.id = shared.new_id("up");
     let path = path_inside(&directory, &transfer.id).map_err(invalid)?;
-    {
-        let mut state = shared.state();
-        if let Some(message) = state.full(transfer.size, options.max_upload) {
-            return Err(full(message));
-        }
-        state.uplinks.push(transfer.clone());
-        State::trim(&mut state.uplinks);
+    let failed = |e: std::io::Error| error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string());
+    let mut file = crate::create_new(&path).await.map_err(failed)?;
+    let mut staging = Staging { shared: &shared, path, bytes: 0, queued: false };
+    // The content goes to the file as it arrives: it is never held whole, and the uplink handler
+    // sees the transfer only once its copy is whole.
+    let mut content = body.into_data_stream();
+    while let Some(part) = content.next().await {
+        let part =
+            part.map_err(|e| error(StatusCode::BAD_REQUEST, "invalid", format!("the file did not arrive: {e}")))?;
+        staging.add(part.len(), options.max_upload)?;
+        file.write_all(&part).await.map_err(failed)?;
     }
-    if let Err(e) = stage(&path, &content).await {
-        let mut state = shared.state();
-        if let Some(listed) = state.uplinks.iter_mut().find(|t| t.id == transfer.id) {
-            (listed.state, listed.reason) = (TransferState::Failed, Some(e.to_string()));
-            transfer = listed.clone();
-        }
-    }
+    file.flush().await.map_err(failed)?;
+    transfer.size = staging.bytes;
+    staging.queue(&transfer, options.max_upload)?;
     publish(&ctx, transfer.record(KIND_UPLINK)).await;
     shared.wake.notify_one();
-    match transfer.reason {
-        Some(reason) => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal", reason)),
-        None => Ok(Json(transfer.to_json())),
-    }
+    Ok(Json(transfer.to_json()))
 }
 
 /// Pause the queue. The file being sent is canceled.
 async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> {
     let mut state = shared.state();
     state.paused = true;
+    shared.wake.notify_one();
     Json(queue_json(&ctx, &shared, &state))
 }
 
@@ -244,6 +278,7 @@ async fn cancel(
             }
             TransferState::Transferring => {
                 transfer.cancel = true;
+                shared.wake.notify_one();
                 None
             }
             state => {
@@ -261,15 +296,15 @@ async fn cancel(
     Ok(Json(queue_json(&ctx, &shared, &shared.state())))
 }
 
-/// The downlinks of this run, and the files of the downlink directory that are whole: what a transfer
-/// that did not finish left is `<name>.part`, which is neither listed nor served.
+/// The downlinks of this run, and the files of the downlink directory: those received whole. A file
+/// that is being received is in a directory of its own (`PARTIAL`), neither listed nor served.
 async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
     let directory = shared.options(&ctx)?.downlink_dir().map_err(no_directory)?;
     let mut files = Vec::new();
     if let Ok(mut entries) = tokio::fs::read_dir(&directory).await {
         while let Ok(Some(entry)) = entries.next_entry().await {
             if let (Ok(meta), Some(name)) = (entry.metadata().await, entry.file_name().to_str()) {
-                if meta.is_file() && !name.ends_with(PART) {
+                if meta.is_file() {
                     files.push((name.to_string(), meta.len()));
                 }
             }
@@ -291,7 +326,7 @@ async fn download(
     let not_found = || error(StatusCode::NOT_FOUND, "not_found", "no downlinked file has this name");
     let directory = shared.options(&ctx)?.downlink_dir().map_err(no_directory)?;
     // The name must be a base name already: nothing is stripped from a request (FIL-3).
-    if base_name(&name) != Ok(name.as_str()) || name.ends_with(PART) {
+    if base_name(&name) != Ok(name.as_str()) {
         return Err(not_found());
     }
     let path = path_inside(&directory, &name).map_err(|_| not_found())?;
@@ -368,7 +403,7 @@ mod tests {
         assert_eq!((chosen.packets, chosen.source.as_str()), (Some(vec![1, 3]), "/op/fprime-uplink/a.bin"));
         assert_eq!((chosen.chunk, chosen.cooldown), (Some(1000), Some(Duration::from_millis(500))));
         type Change = fn(&mut Upload);
-        let refused: [(Change, &str); 9] = [
+        let refused: [(Change, &str); 10] = [
             (|upload| upload.name = "dir/".into(), "not a usable file name"),
             (|upload| upload.destination = None, "no destination"),
             (|upload| upload.destination = Some("a\0".into()), "control character"),
@@ -378,6 +413,8 @@ mod tests {
             (|upload| upload.chunk = Some(0), "between 1 and 65535"),
             (|upload| upload.chunk = Some(1001), "chunk size 1001"),
             (|upload| upload.cooldown = Some(-1.0), "cooldown"),
+            // A time no clock can add to now.
+            (|upload| upload.cooldown = Some(1e19), "cooldown"),
         ];
         for (change, message) in refused {
             let found = request(change).unwrap_err();

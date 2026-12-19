@@ -139,3 +139,11 @@ async fn only_the_server_says_how_an_application_on_this_machine_reaches_it() {
     assert_eq!(adapter("tcp-server", "0.0.0.0:0").app_arguments().unwrap()[..2], ["-a", "127.0.0.1"]);
     assert_eq!(adapter("tcp-client", "127.0.0.1:50000").app_arguments(), None);
 }
+
+#[tokio::test]
+async fn a_server_other_machines_reach_warns_of_it() {
+    assert_eq!(adapter("tcp-server", "127.0.0.1:0").warning(), None);
+    assert_eq!(adapter("tcp-client", "192.0.2.7:50000").warning(), None);
+    let warning = adapter("tcp-server", "0.0.0.0:0").warning().unwrap();
+    assert!(warning.contains("--comm-tcp-address 0.0.0.0:") && warning.contains("no sign-in"), "{warning}");
+}

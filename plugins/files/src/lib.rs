@@ -35,8 +35,9 @@ pub const KIND_PROBLEM: &str = "fprime.file.problem";
 
 const NAME: &str = "files";
 
-/// The end of the name of a downlinked file until it is whole and its checksum agrees.
-pub(crate) const PART: &str = ".part";
+/// The directory, inside the downlink directory, of a downlinked file until it is whole and its
+/// checksum agrees. A file of a transfer that failed or was canceled is removed.
+pub(crate) const PARTIAL: &str = ".partial";
 
 /// `directory`: where the files are kept when the option `directory` is not given;
 /// `None` is `files` in the log directory of the run.
@@ -59,7 +60,7 @@ impl Options {
     fn read(config: &PluginConfig, default_directory: &Option<PathBuf>) -> Result<Options> {
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
         if let Some(text) = config.get("directory") {
-            fgds_core::check_directory("directory", &text)?;
+            fgds_core::options::check_directory("directory", &text)?;
         }
         let chunk = config.parse_optional::<u16>("chunk-size")?.unwrap_or(256);
         if chunk == 0 {
@@ -67,8 +68,9 @@ impl Options {
         }
         // The file packet carries the size in 32 bits.
         let max_upload = config.parse_optional::<u32>("max-upload-bytes")?.unwrap_or(64 * 1024 * 1024);
-        let seconds =
-            |name: &str, default: f64| fgds_core::seconds(name, config.parse_optional(name)?.unwrap_or(default));
+        let seconds = |name: &str, default: f64| {
+            fgds_core::options::seconds(name, config.parse_optional(name)?.unwrap_or(default))
+        };
         let timeout = seconds("timeout", 20.0)?;
         if timeout.is_zero() {
             // Every transfer would fail at once.
@@ -140,6 +142,18 @@ impl TransferState {
             TransferState::Canceled => "canceled",
             TransferState::Removed => "removed",
         }
+    }
+}
+
+impl std::str::FromStr for TransferState {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<TransferState, ()> {
+        use TransferState::*;
+        [Queued, Transferring, Finished, Sent, Failed, Canceled, Removed]
+            .into_iter()
+            .find(|state| state.as_str() == text)
+            .ok_or(())
     }
 }
 
@@ -321,17 +335,19 @@ pub(crate) struct State {
     /// FIL-4: true until an operator resumes with the link connected.
     pub paused: bool,
     pub uplinks: Vec<Transfer>,
+    /// The bytes of the uploads whose content is arriving: they count as bytes of the queue.
+    pub staging: u64,
     pub downlinks: Vec<Transfer>,
 }
 
 impl State {
-    /// Why an upload of `size` bytes does not join the queue, when it is full.
+    /// Why `size` more bytes do not join the queue and the uploads that are arriving, when it is full.
     pub fn full(&self, size: u64, max_upload: usize) -> Option<String> {
         let waiting = || self.uplinks.iter().filter(|t| !t.ended());
         let limit = MAX_QUEUED_BYTES.max(max_upload as u64);
         if waiting().count() >= MAX_QUEUED_FILES {
             Some(format!("{MAX_QUEUED_FILES} files wait to be sent: cancel one or wait for one to end"))
-        } else if waiting().map(|t| t.size).sum::<u64>() + size > limit {
+        } else if waiting().map(|t| t.size).sum::<u64>() + self.staging + size > limit {
             Some(format!("the files that wait to be sent would hold more than {limit} bytes"))
         } else {
             None
@@ -558,6 +574,9 @@ mod tests {
         for (name, value) in [
             ("cooldown", "1e300"),
             ("timeout", "1e300"),
+            // A duration, and one no clock can add to now: the downlink handler panicked on it.
+            ("timeout", "1e19"),
+            ("cooldown", "1e19"),
             ("timeout", "0"),
             ("timeout", "-1"),
             ("cooldown", "nan"),

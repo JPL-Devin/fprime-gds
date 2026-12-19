@@ -24,8 +24,8 @@ INVALID = {
     "files-directory": ["", "/etc/passwd", "/etc/passwd/under"],
     # 998: one more than the CCSDS framing carries (tests/files/test_chunk.py has both framings against Ref).
     "files-chunk-size": ["x", "0", "70000", "-1", "1.5", "998", ""],
-    "files-cooldown": ["x", "-1", "nan", "inf", ""],
-    "files-timeout": ["x", "0", "-1", "nan", ""],
+    "files-cooldown": ["x", "-1", "nan", "inf", "1e19", ""],
+    "files-timeout": ["x", "0", "-1", "nan", "1e19", ""],
     "files-max-upload-bytes": ["x", "-1", "1.5", "4294967296", ""],
     "data-products-dir": ["", "/etc/passwd", "/etc/passwd/under"],
     "data-products-settle-ms": ["x", "-1", "1.5", ""],

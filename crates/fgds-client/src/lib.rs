@@ -148,17 +148,25 @@ impl Client {
         self.json(self.http.post(self.url(path)).query(query).body(body)).await
     }
 
-    /// What `/version` answers. Refuses a GDS that speaks another API version, naming both (API-9).
+    /// What `/version` answers. Refuses a GDS that speaks another API version, naming both (API-9):
+    /// one that has no `/api/v1` says which versions it serves at `/api`.
     pub async fn check_version(&self) -> Result<Value> {
-        let version = self.get("/version", &[]).await?;
-        match version["api"].as_u64() {
-            Some(API_VERSION) => Ok(version),
-            other => Err(ClientError::Protocol(format!(
-                "this command line speaks API version {API_VERSION}, the GDS at {} speaks version {}",
-                self.base,
-                other.map_or("unknown".to_string(), |v| v.to_string())
-            ))),
-        }
+        let served = match self.get("/version", &[]).await {
+            Ok(version) if version["api"].as_u64() == Some(API_VERSION) => return Ok(version),
+            Ok(version) => version["api"].to_string(),
+            Err(ClientError::Status { status: StatusCode::NOT_FOUND, .. }) => {
+                let versions = self.base.trim_end_matches(fgds_core::API_PATH).to_string() + "/api";
+                match self.json(self.http.get(versions)).await {
+                    Ok(answer) if answer["versions"].is_array() => answer["versions"].to_string(),
+                    _ => "unknown".to_string(),
+                }
+            }
+            Err(other) => return Err(other),
+        };
+        Err(ClientError::Protocol(format!(
+            "this command line speaks API version {API_VERSION}, the GDS at {} speaks version {served}",
+            self.base
+        )))
     }
 
     /// The dictionary the GDS runs on, read as the GDS reads it: one it would refuse is an error here too.
@@ -311,6 +319,13 @@ mod tests {
         let router = Router::new().route("/api/v1/version", get(|| async { Json(json!({"api": 2})) }));
         let other = client(served(router).await).check_version().await.unwrap_err().to_string();
         assert!(other.contains("speaks API version 1") && other.contains("speaks version 2"), "{other}");
+
+        // A GDS without `/api/v1` says what it serves at `/api`; a server that is no GDS does not.
+        let router = Router::new().route("/api", get(|| async { Json(json!({"versions": [2, 3]})) }));
+        let later = client(served(router).await).check_version().await.unwrap_err().to_string();
+        assert!(later.contains("speaks API version 1") && later.ends_with("speaks version [2,3]"), "{later}");
+        let no_gds = client(served(Router::new()).await).check_version().await.unwrap_err().to_string();
+        assert!(no_gds.ends_with("speaks version unknown"), "{no_gds}");
 
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let none = client(format!("http://{free}/api/v1")).get("/version", &[]).await.unwrap_err();

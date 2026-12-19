@@ -60,6 +60,36 @@ def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run
     expect(page.locator("#products-table tbody tr")).to_contain_text(product)
 
 
+def test_a_page_that_shows_a_stored_run_across_a_restart_stays_on_it_and_read_only(page, gds):
+    """Never writable without the operator choosing the live run."""
+    live = gds.client.status()["run"]
+    for tab in ("events", "data-products"):
+        page.select_option("#run-select", "1")
+        expect(page.locator("#stored-run")).to_be_visible()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, tab)
+        gds.stop()
+        gds.start()
+        live += 1
+        expect(page.locator("#notice")).to_contain_text("still shows stored run 1", timeout=30000)
+        page.wait_for_selector("body[data-ready=true]")
+        expect(page.locator("#stored-run")).to_be_visible()
+        expect(page.locator("#run-select option:checked")).to_contain_text("Run 1 ")
+        expect(page.locator("#run-select option").first).to_have_text(f"Run {live} (live)")
+        assert "run=1" in page.url
+        show(page, "commands")
+        choose(page, NO_OP)
+        expect(page.locator("#command-send")).to_be_disabled()
+        page.click("#notice button")
+        expect(page.locator("#notice")).to_be_hidden()
+    # The operator chooses the live run: the page is writable again.
+    page.select_option("#run-select", str(live))
+    expect(page.locator("#stored-run")).to_be_hidden()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "commands")
+    expect(page.locator("#command-send")).to_be_enabled()
+
+
 def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds):
     """The page has not yet learned of the restart: the GDS refuses what it sends and the page moves on."""
     live = gds.client.status()["run"]
@@ -70,3 +100,18 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
     page.click("#command-send")
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
     assert len(flown(gds)) == sent
+
+
+def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_queued(page, gds):
+    """The file goes through `gds.api` as a command does: with the run the page takes for the live one."""
+    seen = []
+    page.on("request", lambda request: seen.append(request.headers.get("x-fgds-run")) if "/files/uplink?" in request.url else None)
+    live = gds.client.status()["run"]
+    queued = len(gds.client.get("/files/uplink")["files"])
+    page.route("**/api/v1/files/uplink?*", lambda route: route.continue_(headers={**route.request.headers, "x-fgds-run": str(live - 1)}))
+    show(page, "uplink")
+    uplink = page.locator("fgds-uplink")
+    uplink.locator("#files").set_input_files({"name": "late.bin", "mimeType": "application/octet-stream", "buffer": b"late"})
+    uplink.get_by_role("button", name="Begin Uplink").click()
+    expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
+    assert seen == [str(live)] and len(gds.client.get("/files/uplink")["files"]) == queued

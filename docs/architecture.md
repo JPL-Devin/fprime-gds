@@ -116,7 +116,7 @@ The record is the only data model shared by plugins, storage, the API, the page 
 | `flight_time` | Display only, never used for ordering |
 | `id` | Event, channel or opcode identifier, when there is one |
 | `entity` | Set for records that update one thing (a sent command, a transfer, a product): the latest record of an entity is its state |
-| `stored` | False only for a record delivered while storage was failed |
+| `stored` | False only for a record delivered before storage answered for it (storage failed, or a commit past its time-out) |
 | `raw` | The source bytes of this item |
 | `meta` | Facts from the framing layers (application identifier, virtual channel) |
 | `body` | The decoded content as JSON, including the text shown (`display_text`), so an old run shows what was shown |
@@ -140,7 +140,9 @@ subscriber that names a starting `seq` gets the stored records after it, then th
 repeat. A stream client that falls too far behind is told its last `seq` and disconnected.
 
 A commit that fails or takes more than 2 s puts storage in state `failed`. Records are then broadcast at once
-with `stored: false` and are not kept for a later write. One batch at a time is offered to the storage again;
+with `stored: false` and are not kept for a later write. The batch whose commit was slow is still awaited:
+if storage takes it in the end its records are stored although they were delivered with `stored: false`, and
+only what storage did not take is in the gap. One batch at a time is offered to the storage again;
 when one is accepted, a `gds.storage_gap` record gives the range that was not stored and a
 `gds.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
 
@@ -206,7 +208,7 @@ The shell (`crates/fgds-shell/ui/shell.js`) sets the property `gds` of every tab
 
 | Member | Purpose |
 |---|---|
-| `gds.api.get(path)`, `gds.api.post(path, body)` | Calls of `/api/v1`; a refusal is thrown with the message of the API |
+| `gds.api.get(path)`, `gds.api.post(path, body, query)` | Calls of `/api/v1`, each naming the live run the page knows; a refusal is thrown with the message of the API (`code` and `status` on the error). `body` is sent as JSON, or as it is when it is bytes (`Blob`, `File`, `ArrayBuffer`, typed array); `query` is an optional object of address parameters |
 | `gds.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
 | `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
 | `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |

@@ -115,6 +115,13 @@ impl Checksum {
             self.0 = self.0.wrapping_add(u32::from(*byte) << shift);
         }
     }
+
+    /// Take out bytes that `update` added at `offset`.
+    pub fn remove(&mut self, data: &[u8], offset: u64) {
+        let mut removed = Checksum::default();
+        removed.update(data, offset);
+        self.0 = self.0.wrapping_sub(removed.0);
+    }
 }
 
 #[cfg(test)]

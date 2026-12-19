@@ -1,6 +1,7 @@
 //! Core behaviour through the test doubles: pipeline order, replay then live, routing,
 //! uplink outcomes, link control and fault containment.
 
+use fgds_core::options::{exposure_warning, seconds};
 use fgds_core::testing::{empty_dictionary, FakeGds, LengthFraming};
 use fgds_core::*;
 use serde_json::json;
@@ -127,6 +128,30 @@ async fn transient_records_are_live_only() {
     // `stored` is false only for a record that storage lost, not for a transient one.
     assert!(live.next().await.unwrap().stored);
     assert!(gds.records(&["t.transient"]).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_handler_that_falls_behind_transient_records_is_reported() {
+    let gds = gds().await;
+    let records = gds.core.records.clone();
+    let mut live = records.subscribe(Filter::kinds(&["t.transient"]), None);
+    // More than the queue of a subscription holds (10,000, rounded up to a power of two), before the handler reads one.
+    for n in 0..20_000 {
+        records.publish(NewRecord::new("t.transient", json!({"n": n}))).await.unwrap();
+    }
+    assert_eq!(gds.core.status.snapshot()["counters"]["subscriber_lagged"], json!(null));
+    records.publish(NewRecord::new("t.transient", json!({"n": "last"}))).await.unwrap();
+    records.flush().await;
+    // They are not in storage to be read again: the handler continues with what comes next, and the status says so.
+    let next = tokio::spawn(async move { live.next().await.unwrap() });
+    let status = &gds.core.status;
+    while status.snapshot()["counters"]["subscriber_lagged"] != json!(1) {
+        tokio::task::yield_now().await;
+    }
+    let warnings = status.snapshot()["warnings"].to_string();
+    assert!(warnings.contains("t.transient") && warnings.contains("fell behind"), "{warnings}");
+    records.publish(NewRecord::new("t.transient", json!({"n": "after"}))).await.unwrap();
+    assert_eq!(next.await.unwrap().body["n"], "after");
 }
 
 #[tokio::test]
@@ -440,7 +465,8 @@ async fn a_handler_that_cannot_be_built_refuses_the_start_before_a_run_begins() 
 #[test]
 fn a_number_of_seconds_too_large_to_wait_is_refused() {
     assert_eq!(seconds("timeout", 1.5).unwrap(), std::time::Duration::from_millis(1500));
-    for bad in [1e300, -1.0, f64::NAN, f64::INFINITY] {
+    // 1e19 s is a duration, and one no clock can add to now.
+    for bad in [1e300, 1e19, -1.0, f64::NAN, f64::INFINITY] {
         let refused = seconds("timeout", bad).unwrap_err().to_string();
         assert!(refused.contains("timeout"), "{refused}");
     }

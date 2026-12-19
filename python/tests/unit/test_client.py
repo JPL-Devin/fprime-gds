@@ -45,6 +45,16 @@ def test_a_server_of_another_version_is_refused_naming_both_versions():
         server.shutdown()
 
 
+@pytest.mark.parametrize("answers, served", [({"/api": (200, {"versions": [2, 3]})}, r"\[2, 3\]"), ({}, "unknown")])
+def test_a_server_without_this_version_is_refused_naming_those_it_serves(answers, served):
+    server, url = serve(answers)
+    try:
+        with pytest.raises(VersionMismatch, match=f"API version 1,.*speaks version {served}"):
+            Client(url)
+    finally:
+        server.shutdown()
+
+
 def test_generic_routes_and_error_answers():
     server, url = serve({"/api/v1/version": (200, {"api": 1}), "/api/v1/anything?x=1": (200, {"got": True})})
     try:

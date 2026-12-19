@@ -1,20 +1,18 @@
 //! What `serve` does with the connections themselves: a client that sends no request is not kept,
-//! and no more than a set number are served at once.
+//! no more than a set number are served at once, and streams leave some of them to requests.
 
 use fgds_core::testing::{empty_dictionary, FakeGds};
-use std::sync::atomic::Ordering;
+use fgds_shell::Limits;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-/// A server of two connections that gives a client 300 ms to send a request header.
-async fn start() -> (FakeGds, String) {
-    fgds_shell::HEADER_READ_TIMEOUT_MS.store(300, Ordering::Relaxed);
-    fgds_shell::MAX_CONNECTIONS.store(2, Ordering::Relaxed);
+/// A server with these limits.
+async fn start(limits: Limits) -> (FakeGds, String) {
     let gds = FakeGds::start(&[], empty_dictionary()).await.unwrap();
     let listener = fgds_shell::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, std::future::pending()));
+    tokio::spawn(fgds_shell::serve(gds.core.clone(), listener, limits, std::future::pending()));
     (gds, address)
 }
 
@@ -27,8 +25,8 @@ async fn until_closed(mut connection: TcpStream) -> String {
 }
 
 #[tokio::test]
-async fn a_connection_that_sends_no_whole_request_header_is_closed() {
-    let (_gds, address) = start().await;
+async fn a_connection_that_sends_no_whole_request_is_closed() {
+    let (_gds, address) = start(Limits { read: Duration::from_millis(300), ..Limits::default() }).await;
     let mut slow = TcpStream::connect(&address).await.unwrap();
     slow.write_all(b"GET /api/v1/version HTTP/1.1\r\nHost: localhost\r\nX-Slow: ").await.unwrap();
     assert!(!until_closed(slow).await.contains("200 OK"));
@@ -36,11 +34,46 @@ async fn a_connection_that_sends_no_whole_request_header_is_closed() {
     let mut idle = TcpStream::connect(&address).await.unwrap();
     idle.write_all(b"GET /api/v1/version HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
     assert!(until_closed(idle).await.starts_with("HTTP/1.1 200 OK"));
+    // Also one whose body stops arriving: the request ends as an error.
+    let mut stalled = TcpStream::connect(&address).await.unwrap();
+    let header = "POST /api/v1/link HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n";
+    stalled.write_all(format!("{header}Content-Length: 17\r\n\r\n{{\"enabled\"").as_bytes()).await.unwrap();
+    let answer = until_closed(stalled).await;
+    assert!(answer.starts_with("HTTP/1.1 400") && answer.contains("stopped arriving"), "{answer}");
+}
+
+#[tokio::test]
+async fn only_http_1_is_spoken() {
+    let (_gds, address) = start(Limits::default()).await;
+    let mut other = TcpStream::connect(&address).await.unwrap();
+    other.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").await.unwrap();
+    assert!(!until_closed(other).await.contains("200"));
+}
+
+#[tokio::test]
+async fn streams_over_their_limit_are_refused_and_leave_connections_to_requests() {
+    let (_gds, address) = start(Limits { connections: 3, streams: 2, ..Limits::default() }).await;
+    let stream = || tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream"));
+    let (first, _second) = (stream().await.unwrap().0, stream().await.unwrap().0);
+    let refused = stream().await.unwrap_err();
+    assert!(
+        matches!(&refused, tokio_tungstenite::tungstenite::Error::Http(answer) if answer.status() == 503),
+        "{refused}"
+    );
+    assert_eq!(reqwest::get(format!("http://{address}/api/v1/version")).await.unwrap().status(), 200);
+    // A stream that ended gives its place to the next.
+    drop(first);
+    let again = async {
+        while stream().await.is_err() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), again).await.expect("no stream after one ended");
 }
 
 #[tokio::test]
 async fn a_connection_over_the_limit_waits_for_one_to_end() {
-    let (_gds, address) = start().await;
+    let (_gds, address) = start(Limits { connections: 2, streams: 2, ..Limits::default() }).await;
     // Two streams: connections that stay open for as long as the client wants.
     let stream =
         || async { tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream")).await.unwrap().0 };

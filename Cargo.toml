@@ -24,7 +24,9 @@ bytes = "1"
 clap = { version = "4", features = ["string"] }
 crc = "3"
 futures-util = { version = "0.3", default-features = false }
-hyper-util = { version = "0.1", features = ["http1", "server-auto", "server-graceful", "service", "tokio"] }
+# HTTP/1 only: nothing asks the server for HTTP/2.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 miniz_oxide = "0.8"
 open = "5"
 proptest = { version = "1", default-features = false, features = ["std"] }

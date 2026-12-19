@@ -101,6 +101,7 @@ pub struct Record {
     pub flight_time: Option<FlightTime>,
     pub id: Option<u32>,
     pub entity: Option<String>,
+    /// False on a record broadcast before storage answered for it; the gap record says what was lost.
     pub stored: bool,
     pub raw: Bytes,
     pub meta: PacketMeta,
@@ -173,7 +174,8 @@ pub struct KindSpec {
     pub id: KindId,
     /// JSON Schema of the body.
     pub schema: &'static str,
-    /// Delivered to live subscribers only; never stored or replayed.
+    /// Delivered to live subscribers only; never stored or replayed. A handler that falls behind by
+    /// more than the queue of a subscription loses the records it had not read (the status says so).
     pub transient: bool,
     pub description: &'static str,
     pub fields: &'static [FieldSpec],

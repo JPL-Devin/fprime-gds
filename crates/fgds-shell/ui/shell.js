@@ -7,14 +7,22 @@ addEventListener("pagehide", () => { leaving = true; });
 
 const api = {
   async get(path) { return request(path); },
-  async post(path, body) {
-    return request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  // `body` is sent as JSON, or as it is when it is bytes (a `Blob`, a `File`, an `ArrayBuffer`, a typed
+  // array); `query` is an object of the parameters of the address.
+  async post(path, body, query) {
+    const bytes = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
+    const address = query ? `${path}?${new URLSearchParams(query)}` : path;
+    return request(address, bytes
+      ? { method: "POST", body }
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   },
 };
 
 // The run the GDS wrote when the page was loaded. Every request names it, and a GDS that writes another
-// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again on the new live
-// run and says so, so that nothing is sent while a run that is over is shown as the live one.
+// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again and says so: on the
+// new live run when it showed the live one, so that nothing is sent while a run that is over is shown as
+// the live one; on the same stored run when it showed one, which stays read only until the operator
+// chooses another.
 let liveRun = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
 const NOTICE = "gds.notice";
@@ -26,12 +34,17 @@ async function request(path, options = {}) {
   try { body = await response.json(); } catch { /* an answer without JSON */ }
   if (!response.ok) {
     const error = new Error(body && body.error ? body.error.message : response.statusText);
+    error.status = response.status;
     error.code = body && body.error ? body.error.code : String(response.status);
     if (error.code === "run_changed" && !leaving) {
       leaving = true;
-      sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
       const address = new URL(location.href);
-      address.searchParams.delete("run");
+      if (gds.run.live) {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+        address.searchParams.delete("run");
+      } else {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
+      }
       history.replaceState(null, "", address);
       location.reload();
     }
@@ -70,6 +83,9 @@ const records = {
     let stopped = false;
     let socket = null;
     let timer = null;
+    // A kind no plugin of this GDS registers (its plugin is disabled) has no record to read or to wait
+    // for: the others are followed, and nothing is asked when none is left.
+    const wanted = query.kinds.filter((kind) => kinds.has(kind));
     const deliver = (list) => {
       // The stream replays what is after a record whatever its run: only the run shown is delivered.
       const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number);
@@ -80,7 +96,7 @@ const records = {
     const open = () => {
       if (stopped || !gds.run.live) return;
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      const q = params({ kinds: query.kinds, afterSeq: last === null ? undefined : last.toString() });
+      const q = params({ kinds: wanted, afterSeq: last === null ? undefined : last.toString() });
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${q}`);
       socket.onmessage = (message) => {
         const data = JSON.parse(message.data);
@@ -92,7 +108,7 @@ const records = {
     };
     const history = async () => {
       while (last !== null && !stopped) {
-        const page = await records.query({ kinds: query.kinds, afterSeq: last.toString(), limit: PAGE });
+        const page = await records.query({ kinds: wanted, afterSeq: last.toString(), limit: PAGE });
         deliver(page.records);
         if (page.next === null || page.next === undefined) break;
         // A page may end on records this query does not deliver; never move backwards.
@@ -100,10 +116,8 @@ const records = {
       }
       open();
     };
-    // A kind no plugin of this GDS registers (its plugin is disabled) has no record to read or to wait for.
-    const known = query.kinds.every((kind) => kinds.has(kind));
     // A page that is being left has its requests cut: that is not an error.
-    const done = !known ? Promise.resolve() : history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
+    const done = !wanted.length ? Promise.resolve() : history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
     const stop = () => {
       stopped = true;
       clearTimeout(timer);
@@ -399,10 +413,12 @@ function blame(error) {
   const tab = tabs.find((t) => stack.includes(`/ui/plugins/${t.id}/`));
   if (tab && !tab.error) fail(tab, error);
 }
-// The events of these two severities the page received, and the errors of the page itself.
+// The events of these two severities the page received, and the errors of the page itself. A GDS
+// without events (their plugin is disabled) has no count of them to show.
 const counts = { WARNING_HI: 0, FATAL: 0, GDS_Errors: 0 };
 function showCounts() {
-  document.querySelector("#counters").replaceChildren(...Object.entries(counts).map(([name, count]) => {
+  const shown = Object.entries(counts).filter(([name]) => name === "GDS_Errors" || kinds.has("fprime.event"));
+  document.querySelector("#counters").replaceChildren(...shown.map(([name, count]) => {
     const counter = document.createElement("span");
     counter.dataset.counter = name;
     counter.className = count ? "raised" : ""; // the colour of an alarm, for a count that is one

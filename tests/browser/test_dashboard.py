@@ -73,6 +73,20 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     gds.send(NO_OP)
     wait_for("a point in the chart of the dashboard", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
     page.screenshot(path=f"{gds.out}/dashboard-charts.png")
+    # A flight clock that is not the one of this computer (here far ahead of it), 200 s of it at 1 Hz and then more samples than a chart holds
+    # in the second after: the window is the minute before the newest sample, the count is bounded.
+    kept = page.evaluate("""(name) => {
+        const widget = document.querySelectorAll("gds-widget-chart")[1];
+        const sample = (n, seconds) => ({ flight_time: { seconds: 4000000000 + seconds, microseconds: n % 1000000 }, body: { name, value: n } });
+        const counts = [];
+        widget.accept(Array.from({ length: 200 }, (_, n) => sample(n, n)));
+        widget.draw();
+        counts.push(Number(widget.querySelector("canvas").dataset.points));
+        for (let n = 0; n < 200100; n += 1) widget.data.push({ x: 4000000200000 + n / 1000, y: n });
+        widget.draw();
+        counts.push(Number(widget.querySelector("canvas").dataset.points));
+        return counts; }""", COUNTER)
+    assert kept == [60, 200000], kept
 
 
 def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(page, tab):

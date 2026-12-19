@@ -136,13 +136,20 @@ class Client:
         return self.get("version")
 
     def check_version(self) -> None:
-        """Refuse a server of another API version, naming both versions (SCR-2)."""
+        """Refuse a server of another API version, naming both versions (SCR-2).
+
+        A server without `/api/v1` says which versions it serves at `/api`.
+        """
         try:
             server = self.version().get("api")
         except ApiError as error:
             if error.status != 404:
                 raise
-            server = "unknown"
+            try:
+                with urllib.request.urlopen(self.api.rsplit("/", 1)[0], timeout=self.timeout) as answer:
+                    server = json.loads(answer.read())["versions"]
+            except (OSError, ValueError, KeyError, TypeError):
+                server = "unknown"
         if server != API_VERSION:
             raise VersionMismatch(
                 f"fgds_client speaks API version {API_VERSION}, the server at {self.api} speaks version {server}"

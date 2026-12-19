@@ -468,7 +468,8 @@ customElements.define("charts-tab", ChartsTab);
 
 // The widget type `chart` of the Dashboard tab (docs/dashboard.md): {"type": "chart", "channel": "name",
 // "title": "...", "window": 60}. One entry of the Charts tab, plotted from the moment the widget is shown
-// over the last `window` seconds.
+// over the last `window` seconds of flight time before its newest sample (the clock of the flight software
+// need not be the one of this computer), and never more than `KEEP` samples.
 class ChartWidget extends HTMLElement {
   connectedCallback() {
     const { channel, title, window } = this.options;
@@ -490,24 +491,26 @@ class ChartWidget extends HTMLElement {
     this.replaceChildren(heading, area);
     const span = (typeof window === "number" && window > 0 ? window : SHOWN / 1000) * 1000;
     const data = [];
+    this.data = data;
     this.chart = lineChart(canvas, channel, data);
-    const draw = () => {
-      const now = Date.now();
-      const kept = data.findIndex((point) => point.x >= now - span);
-      data.splice(0, kept < 0 ? data.length : kept);
-      Object.assign(this.chart.options.scales.x, { min: now - span, max: now });
+    this.draw = () => {
+      const newest = data.length ? data[data.length - 1].x : Date.now();
+      const kept = data.findIndex((point) => point.x >= newest - span);
+      data.splice(0, Math.max(kept, data.length - KEEP));
+      Object.assign(this.chart.options.scales.x, { min: newest - span, max: newest });
       paint(this.chart);
       this.chart.update("none");
       canvas.dataset.points = String(data.length);
     };
-    this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => {
+    this.accept = (records) => {
       for (const record of records) {
         const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
         if (y !== null) data.push({ x: flightMillis(record), y });
       }
-    });
-    this.timer = setInterval(draw, 1000);
-    draw();
+    };
+    this.stop = this.gds.records.follow({ kinds: [KIND] }, this.accept);
+    this.timer = setInterval(this.draw, 1000);
+    this.draw();
   }
 
   disconnectedCallback() {

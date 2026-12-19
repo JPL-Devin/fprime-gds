@@ -12,30 +12,45 @@ use axum::response::Response;
 use axum::Router;
 use fgds_core::{ApiError, Core, Error, Result};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
 
 pub use fgds_core::API_VERSION;
 
-/// How long a client may take to send the header of a request, also of the next request of a
-/// connection it keeps open, in milliseconds; then the connection is closed. Changed by tests only.
-pub static HEADER_READ_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(30_000);
+/// The limits of the server.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// How long a client may take to send the header of a request, also of the next request of a connection
+    /// it keeps open, and each further part of a request body; then the request ends and the connection is closed.
+    pub read: Duration,
+    /// Connections served at once; one more waits to be accepted.
+    pub connections: usize,
+    /// Record streams open at once; one more is refused. Fewer than `connections`, so that streams,
+    /// which stay open for as long as their clients want, always leave connections to requests.
+    pub streams: usize,
+    /// How long one message of the stream may take to be accepted by the client; then the stream is dropped.
+    pub stream_send: Duration,
+}
 
-/// Connections served at once; one more waits to be accepted. Changed by tests only.
-pub static MAX_CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(256);
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { read: Duration::from_secs(30), connections: 256, streams: 128, stream_send: Duration::from_secs(10) }
+    }
+}
 
 /// How long the connections open at shutdown have to end.
-const STOP_CONNECTIONS: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// How long one message of the stream may take to be accepted by the client, in
-/// milliseconds; then the connection is dropped. Changed by tests only.
-pub static STREAM_SEND_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(10_000);
+const STOP_CONNECTIONS: Duration = Duration::from_secs(2);
 
 /// Only same-origin scripts and connections: nothing inline, nothing evaluated (UI-5).
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 
 /// The whole application: core routes, each plugin's routes under its prefix, the UI.
 pub fn router(core: Arc<Core>) -> Router {
-    let mut api = api::routes(core.clone());
+    application(core, Limits::default())
+}
+
+fn application(core: Arc<Core>, limits: Limits) -> Router {
+    let mut api = api::routes(core.clone(), &limits);
     for (plugin, routes) in &core.registry.routes {
         let supervised = middleware::from_fn_with_state((core.clone(), plugin.clone()), contain);
         let plugin_routes = routes.router.clone().with_state(core.context(plugin)).layer(supervised);
@@ -49,6 +64,7 @@ pub fn router(core: Arc<Core>) -> Router {
     let served = if core.config.no_page { served } else { served.merge(ui::routes(core.clone())) };
     served
         .layer(DefaultBodyLimit::max(core.config.max_body_bytes))
+        .layer(middleware::from_fn_with_state(limits.read, body_in_time))
         .layer(middleware::from_fn_with_state(core, this_server))
         .layer(middleware::from_fn(security_headers))
 }
@@ -58,21 +74,20 @@ pub async fn bind(address: &str) -> Result<TcpListener> {
     TcpListener::bind(address).await.map_err(|e| Error::Config(format!("cannot listen on {address}: {e}")))
 }
 
-/// Serve until `shutdown` completes. A connection that does not send a request header in
-/// `HEADER_READ_TIMEOUT_MS` is closed, and at most `MAX_CONNECTIONS` are served at once.
+/// Serve HTTP/1.1 until `shutdown` completes, within `limits`.
 pub async fn serve(
     core: Arc<Core>,
     listener: TcpListener,
+    limits: Limits,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
-    use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-    use std::sync::atomic::Ordering;
-    let app = router(core);
-    let header_read = std::time::Duration::from_millis(HEADER_READ_TIMEOUT_MS.load(Ordering::Relaxed));
-    let mut server = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-    server.http1().timer(TokioTimer::new()).header_read_timeout(header_read);
-    let connections = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS.load(Ordering::Relaxed)));
-    let open = hyper_util::server::graceful::GracefulShutdown::new();
+    use hyper_util::rt::{TokioIo, TokioTimer};
+    let app = application(core, limits);
+    let mut server = hyper::server::conn::http1::Builder::new();
+    server.timer(TokioTimer::new()).header_read_timeout(limits.read);
+    let connections = Arc::new(tokio::sync::Semaphore::new(limits.connections));
+    // Told to end at shutdown; closed when the last connection has ended.
+    let (stop, _) = tokio::sync::watch::channel(());
     let mut shutdown = std::pin::pin!(shutdown);
     loop {
         let accepted = async {
@@ -87,7 +102,7 @@ pub async fn serve(
                 Err(e) => {
                     // Out of descriptors, or the peer is gone already: the next one may be accepted.
                     tracing::warn!(error = %e, "a connection was not accepted");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }
             },
@@ -95,15 +110,25 @@ pub async fn serve(
         let service = hyper_util::service::TowerToHyperService::new(app.clone());
         // The permit goes with the stream: a WebSocket outlives the HTTP connection it began as.
         let stream = TokioIo::new(Counted(stream, permit));
-        tokio::spawn(open.watch(server.serve_connection_with_upgrades(stream, service).into_owned()));
+        let connection = server.serve_connection(stream, service).with_upgrades();
+        let mut stopping = stop.subscribe();
+        tokio::spawn(async move {
+            let mut connection = std::pin::pin!(connection);
+            tokio::select! {
+                _ = &mut connection => return,
+                _ = stopping.changed() => connection.as_mut().graceful_shutdown(),
+            }
+            let _ = connection.await;
+        });
     }
-    if tokio::time::timeout(STOP_CONNECTIONS, open.shutdown()).await.is_err() {
+    stop.send_replace(());
+    if tokio::time::timeout(STOP_CONNECTIONS, stop.closed()).await.is_err() {
         tracing::warn!("connections still open after {} s are closed", STOP_CONNECTIONS.as_secs());
     }
     Ok(())
 }
 
-/// A connection that counts toward `MAX_CONNECTIONS` until it is closed.
+/// A connection that counts toward `Limits::connections` until it is closed.
 struct Counted<P>(tokio::net::TcpStream, P);
 
 impl<P: Unpin> tokio::io::AsyncRead for Counted<P> {
@@ -138,12 +163,15 @@ impl<P: Unpin> tokio::io::AsyncWrite for Counted<P> {
     }
 }
 
-/// The name or address of a `Host` header or of the host of an origin, without the port.
-fn host_name(host: &str) -> &str {
-    match host.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
-        Some((address, _)) => address,
-        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+/// The name or address of a `Host` header or of the host of an origin, without the port and the brackets
+/// of an IPv6 address. `None` for anything that is not `name` or `name:port`.
+fn host_name(host: &str) -> Option<&str> {
+    let authority: axum::http::uri::Authority = host.parse().ok()?;
+    let name = authority.host();
+    if host.contains('@') || (name.len() != host.len() && authority.port_u16().is_none()) {
+        return None;
     }
+    Some(host[..name.len()].trim_start_matches('[').trim_end_matches(']'))
 }
 
 /// Whether `host`, the `Host` of a request, is this server: `localhost`, a loopback address, the
@@ -151,8 +179,8 @@ fn host_name(host: &str) -> &str {
 /// A name that only resolves to this machine is not: that is how a page of another site reaches
 /// a server of the local network through the browser of an operator (DNS rebinding).
 fn is_this_server(host: &str, config: &fgds_core::Config) -> bool {
-    let name = host_name(host);
-    let bound = host_name(&config.bind);
+    let Some(name) = host_name(host) else { return false };
+    let bound = host_name(&config.bind).unwrap_or_default();
     if name.eq_ignore_ascii_case("localhost")
         || name.eq_ignore_ascii_case(bound)
         || config.allowed_hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
@@ -171,12 +199,28 @@ fn refusal(request: &Request, config: &fgds_core::Config) -> Option<String> {
         return Some("the request names no host".into());
     };
     if !is_this_server(host, config) {
-        let (host, name) = (fgds_core::visible(host), fgds_core::visible(host_name(host)));
+        let (host, name) = (fgds_core::visible(host), fgds_core::visible(host_name(host).unwrap_or(host)));
         return Some(format!("\"{host}\" is not a name of this server: start it with --allow-host {name}"));
     }
     let origin = header(header::ORIGIN)?;
-    let page = origin.split_once("://").map_or(origin, |(_, page)| page);
-    (!page.eq_ignore_ascii_case(host)).then(|| format!("the page at {} is not this server", fgds_core::visible(origin)))
+    // The scheme is not compared: behind a proxy that adds TLS the page is `https` and this server is not.
+    let page = ["http://", "https://"].iter().find_map(|scheme| origin.strip_prefix(scheme));
+    let same = page.is_some_and(|page| host_name(page).is_some() && page.eq_ignore_ascii_case(host));
+    (!same).then(|| format!("the page at {} is not this server", fgds_core::visible(origin)))
+}
+
+/// A request body that stops arriving for `limit` ends as an error of the request, for every route.
+async fn body_in_time(State(limit): State<Duration>, request: Request, next: Next) -> Response {
+    use futures_util::StreamExt;
+    let in_time = |body: axum::body::Body| {
+        let parts = futures_util::stream::unfold(body.into_data_stream(), move |mut body| async move {
+            let part = tokio::time::timeout(limit, body.next()).await;
+            let part = part.unwrap_or_else(|_| Some(Err(axum::Error::new("the body of the request stopped arriving"))));
+            Some((part?, body))
+        });
+        axum::body::Body::from_stream(parts)
+    };
+    next.run(request.map(in_time)).await
 }
 
 async fn this_server(State(core): State<Arc<Core>>, request: Request, next: Next) -> Response {

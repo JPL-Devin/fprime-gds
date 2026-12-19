@@ -58,7 +58,7 @@ struct Options {
 impl Options {
     fn read(cfg: &PluginConfig) -> Result<Options> {
         let address: String = cfg.parse("address")?;
-        fgds_core::check_address("address", &address)?;
+        fgds_core::options::check_address("address", &address)?;
         if address.ends_with(":0") {
             return Err(Error::Config(format!("address: {address:?} names no port to send to")));
         }
@@ -71,6 +71,7 @@ struct Udp {
     /// Bound when the adapter is built, so a port in use stops startup.
     receive: Arc<UdpSocket>,
     send: Arc<UdpSocket>,
+    warning: Option<String>,
 }
 
 impl Udp {
@@ -84,7 +85,9 @@ impl Udp {
         };
         let receive = socket((&at.to_string(), port)).map_err(|e| Error::link(format!("udp {at}:{port}: {e}")))?;
         let send = socket(("0.0.0.0", 0)).map_err(|e| Error::link(format!("udp: {e}")))?;
-        Ok(Udp { address: options.address, receive, send })
+        let risk = "what anyone sends there is taken for data of the spacecraft";
+        let warning = fgds_core::options::exposure_warning("--comm-udp-recv-address", (at, port).into(), risk);
+        Ok(Udp { address: options.address, receive, send, warning })
     }
 }
 
@@ -100,6 +103,10 @@ impl Adapter for Udp {
         // The datagrams are read as one stream of bytes: a frame may span two.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
         Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
+    }
+
+    fn warning(&self) -> Option<String> {
+        self.warning.clone()
     }
 }
 
@@ -133,12 +140,24 @@ impl LinkWriter for Writer {
 mod tests {
     use super::*;
 
-    fn adapter(address: &str, port: &str) -> Result<Udp> {
+    fn adapter_at(recv_address: &str, address: &str, port: &str) -> Result<Udp> {
         let mut cfg = PluginConfig::default();
         cfg.set("address", address);
         cfg.set("recv-port", port);
-        cfg.set("recv-address", "127.0.0.1");
+        cfg.set("recv-address", recv_address);
         Udp::bind(Options::read(&cfg)?)
+    }
+
+    fn adapter(address: &str, port: &str) -> Result<Udp> {
+        adapter_at("127.0.0.1", address, port)
+    }
+
+    #[tokio::test]
+    async fn a_port_other_machines_reach_has_a_warning() {
+        let free = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port().to_string();
+        assert_eq!(adapter("127.0.0.1:1", &free).unwrap().warning(), None);
+        let warning = adapter_at("0.0.0.0", "127.0.0.1:1", &free).unwrap().warning().unwrap();
+        assert!(warning.contains(&format!("--comm-udp-recv-address 0.0.0.0:{free}")), "{warning}");
     }
 
     #[tokio::test]

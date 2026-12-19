@@ -45,24 +45,23 @@ class FgdsUplink extends FilesTab {
     this.notices = [];
     while (this.staged.length) {
       const file = this.staged[0].file;
-      const query = new URLSearchParams({ name: file.name });
       // The destination is the name joined to the directory as typed (`uplink_destination`).
-      query.set("directory", directory);
-      if (this.staged[0].packets.length) query.set("packets", this.staged[0].packets.join(","));
-      // The body is the file itself: the shared `api.post` sends JSON only.
-      const response = await fetch("/api/v1/files/uplink?" + query, { method: "POST", body: file });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        const reason = body.error ? body.error.message : response.statusText;
+      const query = { name: file.name, directory };
+      if (this.staged[0].packets.length) query.packets = this.staged[0].packets.join(",");
+      let answer;
+      try {
+        // The body is the file itself.
+        answer = await this.gds.api.post("/files/uplink", file, query);
+      } catch (error) {
         // A file the GDS refuses for what it is (its name, its destination, its size, its packets) leaves
         // the staged rows and is named with the reason; the files after it are still sent. Anything else
         // (no GDS, a queue that takes no file now) stops here with the file still staged.
-        if (response.status !== 422 && response.status !== 413) throw new Error(file.name + ": " + reason);
-        this.refused = [...this.refused, { name: file.name, reason }];
+        if (error.status !== 422 && error.status !== 413) throw new Error(file.name + ": " + error.message);
+        this.refused = [...this.refused, { name: file.name, reason: error.message }];
         this.staged = this.staged.slice(1);
         continue;
       }
-      const notice = (await response.json().catch(() => ({}))).notice;
+      const notice = answer && answer.notice;
       if (notice) this.notices = [...(this.notices || []), notice];
       this.staged = this.staged.slice(1);
     }
