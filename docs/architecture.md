@@ -223,8 +223,8 @@ not used anywhere.
 
 ## Dependencies
 
-Direct dependencies are those of `[workspace.dependencies]` in `Cargo.toml` and of the plugin that alone needs
-one. `cargo deny check` (`deny.toml`) checks licences and advisories.
+The rule is MNT-5 of [requirements.md](requirements.md); `scripts/check.sh fast` enforces it. What the main
+dependencies are for:
 
 | Need | Crate |
 |---|---|

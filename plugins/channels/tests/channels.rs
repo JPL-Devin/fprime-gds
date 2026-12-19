@@ -7,7 +7,7 @@ const TIME: [u8; 11] = [0, 2, 0, 0, 0, 0, 100, 0, 0, 0, 7];
 
 async fn gds() -> FakeGds {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    FakeGds::start(&[&channels::ChannelsPlugin], dictionary).await.unwrap()
+    FakeGds::start(&[&fgds_channels::ChannelsPlugin], dictionary).await.unwrap()
 }
 
 fn channel(id: u16, value: &[u8]) -> Vec<u8> {

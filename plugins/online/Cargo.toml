@@ -1,10 +1,11 @@
 [package]
-name = "online"
+name = "fgds-online"
 description = "Subcommands that talk to a running GDS: events, channels, commands, command-send"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

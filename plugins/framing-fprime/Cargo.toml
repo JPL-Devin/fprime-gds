@@ -1,10 +1,11 @@
 [package]
-name = "framing-fprime"
+name = "fgds-framing-fprime"
 description = "The F Prime framing layer: start word, length, packet, CRC-32"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
@@ -12,7 +13,4 @@ workspace = true
 [dependencies]
 fgds-core = { workspace = true }
 bytes = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true }
 

@@ -1,8 +1,8 @@
 //! The index of the watched directory (DP-5..8): what is listed, when, and as what.
 
-use data_products::{DpDictionary, Index, Options, KIND};
 use fgds_core::serde_json::{json, Value};
 use fgds_core::NewRecord;
+use fgds_data_products::{DpDictionary, Index, Options, KIND};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

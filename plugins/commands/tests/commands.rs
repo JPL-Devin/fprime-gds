@@ -6,7 +6,7 @@ const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 
 async fn gds() -> FakeGds {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    FakeGds::start(&[&commands::CommandsPlugin], dictionary).await.unwrap()
+    FakeGds::start(&[&fgds_commands::CommandsPlugin], dictionary).await.unwrap()
 }
 
 #[tokio::test]

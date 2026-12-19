@@ -1,10 +1,11 @@
 [package]
-name = "framing-ccsds"
+name = "fgds-framing-ccsds"
 description = "CCSDS framing layers: Space Packets, TM frames down, TC frames up"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

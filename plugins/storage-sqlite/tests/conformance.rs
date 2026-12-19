@@ -1,7 +1,7 @@
 use fgds_core::testing::conformance::{persistence_conformance, storage_conformance_with};
 use fgds_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
+use fgds_storage_sqlite::SqliteStorage;
 use std::sync::Arc;
-use storage_sqlite::SqliteStorage;
 
 fn make() -> Arc<dyn Storage> {
     Arc::new(SqliteStorage::default())

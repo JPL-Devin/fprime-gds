@@ -1,6 +1,6 @@
 use bytes::BytesMut;
 use fgds_core::{Deframed, FramingLayer, PeerInfo, PluginConfig, Registry};
-use framing_fprime::FprimeFraming;
+use fgds_framing_fprime::FprimeFraming;
 
 fn frame(packet: &[u8]) -> Vec<u8> {
     let mut out = BytesMut::new();
@@ -94,7 +94,7 @@ fn an_impossible_length_is_not_waited_for() {
 #[test]
 fn plugin_registers_layer_and_profile() {
     let mut registry = Registry::new();
-    registry.register(&framing_fprime::FprimeFramingPlugin).unwrap();
+    registry.register(&fgds_framing_fprime::FprimeFramingPlugin).unwrap();
     assert_eq!(registry.framing_profiles["fprime"], ["fprime"]);
     registry.check().unwrap();
 }

@@ -11,7 +11,7 @@ async fn memory_storage_conforms() {
 #[test]
 fn plugin_registers_the_memory_storage() {
     let mut registry = Registry::new();
-    registry.register(&storage_memory::MemoryStoragePlugin).unwrap();
+    registry.register(&fgds_storage_memory::MemoryStoragePlugin).unwrap();
     assert!(registry.storages.contains_key("memory"));
 }
 

@@ -12,10 +12,10 @@ fn fixtures() -> PathBuf {
 
 fn compile(case: &Value) -> Result<Vec<u8>, String> {
     let input = fixtures().join(case["input"].as_str().unwrap());
-    let dict = sequences::load_dictionary(&fixtures().join(case["dictionary"].as_str().unwrap())).unwrap();
+    let dict = fgds_sequences::load_dictionary(&fixtures().join(case["dictionary"].as_str().unwrap())).unwrap();
     let text = std::fs::read_to_string(&input).unwrap();
     let file = format!("{PYTHON_INPUT_DIR}/{}", input.file_name().unwrap().to_str().unwrap());
-    sequences::compile(&text, &file, &dict, 0xFFFF, case["continue_on_error"].as_bool().unwrap())
+    fgds_sequences::compile(&text, &file, &dict, 0xFFFF, case["continue_on_error"].as_bool().unwrap())
 }
 
 #[test]
@@ -52,11 +52,11 @@ fn manifest() {
 /// is rejected with a message naming the file; nothing panics (MNT-6).
 #[test]
 fn damaged_sequences_never_panic() {
-    let dict = sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let dict = fgds_sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
     let mut inputs: Vec<_> = std::fs::read_dir(fixtures().join("input")).unwrap().map(|e| e.unwrap().path()).collect();
     inputs.sort();
     let (mut compiled, mut rejected) = (0, 0);
-    let mut check = |text: &str, all: bool| match sequences::compile(text, "damaged.seq", &dict, 0xFFFF, all) {
+    let mut check = |text: &str, all: bool| match fgds_sequences::compile(text, "damaged.seq", &dict, 0xFFFF, all) {
         Ok(binary) => {
             assert!(binary.len() >= 15);
             compiled += 1;
@@ -85,8 +85,8 @@ fn damaged_sequences_never_panic() {
 /// command, as a command that is sent (the Python compiler writes such a sequence).
 #[test]
 fn argument_count() {
-    let dict = sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
-    let compile = |text: &str, all: bool| sequences::compile(text, "s.seq", &dict, 0xFFFF, all);
+    let dict = fgds_sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let compile = |text: &str, all: bool| fgds_sequences::compile(text, "s.seq", &dict, 0xFFFF, all);
     let text = "R00:00:00 cmdDisp.CMD_NO_OP\nR00:00:01 cmdDisp.CMD_NO_OP 1, 2\nR00:00:02 cmdDisp.CMD_STRING\n";
     assert_eq!(compile(text, false).unwrap_err(), "s.seq:2: cmdDisp.CMD_NO_OP takes 0 arguments, 2 given");
     assert_eq!(
@@ -100,9 +100,9 @@ fn argument_count() {
 /// where the text stops being a sequence.
 #[test]
 fn diagnostics_carry_line_and_column() {
-    let dict = sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let dict = fgds_sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
     let check = |text: &str| -> Vec<(usize, usize, String)> {
-        let errors = sequences::check(text, &dict, 0xFFFF, true).err().unwrap_or_default();
+        let errors = fgds_sequences::check(text, &dict, 0xFFFF, true).err().unwrap_or_default();
         errors.into_iter().map(|e| (e.line, e.column, e.message)).collect()
     };
     assert_eq!(
@@ -137,8 +137,8 @@ R00:00:01 ?
 /// A float literal beyond a double is refused, quoted or not: it is not sent as infinity.
 #[test]
 fn a_float_literal_beyond_a_double_is_refused() {
-    let dict = sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
-    let compile = |text: &str| sequences::compile(text, "s.seq", &dict, 0xFFFF, false);
+    let dict = fgds_sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let compile = |text: &str| fgds_sequences::compile(text, "s.seq", &dict, 0xFFFF, false);
     for literal in ["1e999", "-1e999", "\"1e400\""] {
         let error = compile(&format!("R00:00:00 cmdDisp.CMD_FLOAT {literal}\n")).unwrap_err();
         assert!(error.starts_with("s.seq:1: cmdDisp.CMD_FLOAT"), "{error}");
@@ -150,7 +150,7 @@ fn a_float_literal_beyond_a_double_is_refused() {
 #[test]
 fn line_format() {
     use fgds_core::serde_json::json;
-    let parse = |text: &str| sequences::parser::parse(text);
+    let parse = |text: &str| fgds_sequences::parser::parse(text);
     let statements = parse(
         "; a comment\n\nR00:00:01.5 a.B 1, -0x10 2.5e1 \"t;x\" 'q' NAME true [1, [2, 3],] \\\n  {x: 1, y: \"[4]\", x: 5} ; end\r\nA2025-015T12:00:00 c.D",
     )

@@ -92,7 +92,7 @@ A decoder says which packets it takes and turns one packet into records (`Camera
 ```rust
 impl Decoder for CameraDecoder {
     fn matches(&self) -> PacketMatch {
-        PacketMatch { packet_type: None, meta: vec![(framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
+        PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
     fn decode(&self, packet: &[u8], _: &PacketMeta, _: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {

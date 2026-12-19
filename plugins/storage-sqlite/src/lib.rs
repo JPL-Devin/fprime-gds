@@ -439,8 +439,8 @@ impl Open {
         let size = |file: PathBuf| file.metadata().map_or(0, |m| m.len());
         let size_bytes = size(self.path.clone()) + size(PathBuf::from(format!("{}-wal", self.path.display())));
         let directory = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let room = nix::sys::statvfs::statvfs(directory).map_err(|e| Error::Io(e.into()))?;
-        let free_bytes = (room.blocks_available() as u64).saturating_mul(room.fragment_size() as u64);
+        let room = rustix::fs::statvfs(directory).map_err(|e| Error::Io(e.into()))?;
+        let free_bytes = room.f_bavail.saturating_mul(room.f_frsize);
         Ok(StorageInfo { size_bytes, free_bytes, low_space: free_bytes < self.min_free_bytes })
     }
 

@@ -28,7 +28,7 @@ fn dictionary() -> Dictionary {
 
 /// A core with the sequences plugin, served on a free port: the address of its routes.
 async fn serve() -> (FakeGds, String) {
-    let gds = FakeGds::start(&[&OtherRoutes, &sequences::SequencesPlugin], dictionary()).await.unwrap();
+    let gds = FakeGds::start(&[&OtherRoutes, &fgds_sequences::SequencesPlugin], dictionary()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = format!("http://{}/api/v1/sequences", listener.local_addr().unwrap());
     let app = fgds_shell::router(gds.core.clone());
@@ -46,7 +46,8 @@ async fn compile_gives_the_binary_of_seqgen_or_its_message() {
     let (_gds, api) = serve().await;
     let (status, answer) = post(format!("{api}/compile"), json!({"name": "page.seq", "text": SEQUENCE})).await;
     assert_eq!(status, 200, "{answer}");
-    let binary = sequences::compile(SEQUENCE, "page.seq", &dictionary(), sequences::TIMEBASE_ANY, true).unwrap();
+    let binary =
+        fgds_sequences::compile(SEQUENCE, "page.seq", &dictionary(), fgds_sequences::TIMEBASE_ANY, true).unwrap();
     let hex: String = binary.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!((&answer["hex"], &answer["size"]), (&json!(hex), &json!(binary.len())));
     let output = answer["output"].as_str().unwrap();

@@ -1,10 +1,11 @@
 [package]
-name = "data-products"
+name = "fgds-data-products"
 description = "F Prime data products: decoder and validator, `dp` subcommand, index of a watched directory, routes and tab"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
@@ -12,10 +13,9 @@ workspace = true
 [dependencies]
 fgds-core = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
-# Not in the workspace list yet: content hash and zlib inflation of data products.
-sha2 = "0.10"
-miniz_oxide = "0.8"
+# Content hash and zlib inflation of data products.
+sha2 = { workspace = true }
+miniz_oxide = { workspace = true }
 
 [[test]]
 name = "fixtures"

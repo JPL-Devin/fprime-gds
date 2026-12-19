@@ -1,7 +1,7 @@
 //! Every case of `fixtures/vectors/ccsds.json`: the calls the Python tests make on the
 //! Python framers, replayed on the stages of this crate.
 
-use framing_ccsds::stage::{
+use fgds_framing_ccsds::stage::{
     deframe_all, Apids, SpaceDataLink, SpacePacket, SpacePacketSplitter, Stage, TmFrameAggregator,
 };
 use serde_json::Value;

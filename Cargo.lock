@@ -9,13 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "advanced"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -253,21 +246,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "channels"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "tokio",
-]
-
-[[package]]
-name = "charts"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
 name = "clap"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -308,50 +286,6 @@ name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
-
-[[package]]
-name = "comm-tcp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "comm-uart"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "rustix",
- "tokio",
-]
-
-[[package]]
-name = "comm-udp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "tokio",
-]
-
-[[package]]
-name = "commands"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-core",
- "fgds-shell",
- "reqwest",
- "serde",
- "tokio",
-]
 
 [[package]]
 name = "compact_str"
@@ -457,8 +391,7 @@ name = "custom-gds"
 version = "0.1.0"
 dependencies = [
  "fgds",
- "framing-ccsds",
- "tokio",
+ "fgds-framing-ccsds",
 ]
 
 [[package]]
@@ -496,28 +429,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "dashboard"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
-
-[[package]]
-name = "data-products"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "miniz_oxide",
- "sha2",
- "tokio",
- "tracing",
-]
 
 [[package]]
 name = "deranged"
@@ -545,13 +460,6 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "dictionary-tab"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
 ]
 
 [[package]]
@@ -619,14 +527,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
-name = "events"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "tokio",
-]
-
-[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -659,36 +559,58 @@ dependencies = [
 name = "fgds"
 version = "0.1.0"
 dependencies = [
- "advanced",
- "channels",
- "charts",
  "clap",
- "comm-tcp",
- "comm-uart",
- "comm-udp",
- "commands",
- "dashboard",
- "data-products",
- "dictionary-tab",
- "events",
+ "fgds-advanced",
+ "fgds-channels",
+ "fgds-charts",
+ "fgds-comm-tcp",
+ "fgds-comm-uart",
+ "fgds-comm-udp",
+ "fgds-commands",
  "fgds-core",
+ "fgds-dashboard",
+ "fgds-data-products",
+ "fgds-dictionary-tab",
+ "fgds-events",
+ "fgds-files",
+ "fgds-framing-ccsds",
+ "fgds-framing-fprime",
+ "fgds-logs",
+ "fgds-online",
+ "fgds-params",
+ "fgds-repl",
+ "fgds-sequences",
  "fgds-shell",
- "files",
- "framing-ccsds",
- "framing-fprime",
- "logs",
- "nix",
- "online",
+ "fgds-storage-memory",
+ "fgds-storage-sqlite",
  "open",
- "params",
  "proptest",
- "repl",
- "sequences",
- "storage-memory",
- "storage-sqlite",
+ "rustix",
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "fgds-advanced"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-channels"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-charts"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
 ]
 
 [[package]]
@@ -701,6 +623,50 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "fgds-comm-tcp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "fgds-core",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "fgds-comm-uart"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "fgds-core",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-comm-udp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "fgds-core",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-commands"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "fgds-core",
+ "fgds-shell",
+ "reqwest",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
@@ -725,11 +691,127 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgds-dashboard"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-data-products"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "miniz_oxide",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "fgds-dictionary"
 version = "0.1.0"
 dependencies = [
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "fgds-dictionary-tab"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-events"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-files"
+version = "0.1.0"
+dependencies = [
+ "fgds-client",
+ "fgds-core",
+ "fgds-shell",
+ "reqwest",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-framing-ccsds"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc",
+ "fgds-core",
+ "fgds-dictionary",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "fgds-framing-fprime"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-logs"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-online"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "fgds-client",
+ "fgds-core",
+ "hex",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "fgds-params"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+]
+
+[[package]]
+name = "fgds-repl"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "fgds-client",
+ "fgds-core",
+ "hex",
+ "ratatui",
+ "rustix",
+ "rustyline",
+ "tokio",
+ "unicode-width",
+]
+
+[[package]]
+name = "fgds-sequences"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "fgds-shell",
+ "reqwest",
+ "time",
+ "tokio",
 ]
 
 [[package]]
@@ -748,15 +830,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "files"
+name = "fgds-storage-memory"
 version = "0.1.0"
 dependencies = [
- "fgds-client",
  "fgds-core",
- "fgds-shell",
- "reqwest",
- "serde",
+ "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "fgds-storage-sqlite"
+version = "0.1.0"
+dependencies = [
+ "fgds-core",
+ "rusqlite",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -778,27 +870,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "framing-ccsds"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "crc",
- "fgds-core",
- "fgds-dictionary",
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "framing-fprime"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "fgds-core",
- "tokio",
 ]
 
 [[package]]
@@ -1278,14 +1349,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "logs"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "tokio",
-]
-
-[[package]]
 name = "lru"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1400,18 +1463,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
-name = "online"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-client",
- "fgds-core",
- "hex",
- "time",
- "tokio",
-]
-
-[[package]]
 name = "open"
 version = "5.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1452,13 +1503,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e6eb142958d64335fb0e345c5b9ead2ecd6fc438c307e9d7d3c4fd428dbaf12"
 dependencies = [
  "libm",
-]
-
-[[package]]
-name = "params"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
 ]
 
 [[package]]
@@ -1724,21 +1768,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "repl"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-client",
- "fgds-core",
- "hex",
- "nix",
- "ratatui",
- "rustyline",
- "tokio",
- "unicode-width",
-]
-
-[[package]]
 name = "reqwest"
 version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1860,17 +1889,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-
-[[package]]
-name = "sequences"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "fgds-shell",
- "reqwest",
- "time",
- "tokio",
-]
 
 [[package]]
 name = "serde"
@@ -2060,28 +2078,6 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
-
-[[package]]
-name = "storage-memory"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "storage-sqlite"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "nix",
- "rusqlite",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
-]
 
 [[package]]
 name = "strsim"

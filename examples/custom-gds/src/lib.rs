@@ -153,7 +153,7 @@ struct CameraDecoder {
 impl Decoder for CameraDecoder {
     /// Any packet of the camera's application identifier, whatever its first bytes are.
     fn matches(&self) -> PacketMatch {
-        PacketMatch { packet_type: None, meta: vec![(framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
+        PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
     /// Packet: exposure number (32 bits), temperature in tenths of a degree (16 bits, signed).

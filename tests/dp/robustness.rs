@@ -2,10 +2,10 @@
 //! give a result or an error and never a panic. Inputs are derived from the fixtures
 //! with a fixed generator, so a failure can be reproduced.
 
-use data_products::decode::{decode, read_header, DecodeOptions};
-use data_products::validate::{validate, HeaderSize};
-use data_products::{DpDictionary, Index, Options};
 use fgds_core::serde_json::{self, Value};
+use fgds_data_products::decode::{decode, read_header, DecodeOptions};
+use fgds_data_products::validate::{validate, HeaderSize};
+use fgds_data_products::{DpDictionary, Index, Options};
 use std::path::{Path, PathBuf};
 
 fn data_dir() -> PathBuf {

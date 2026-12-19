@@ -1,22 +1,23 @@
 [package]
-name = "storage-sqlite"
+name = "fgds-storage-sqlite"
 description = "Storage plugin that keeps every run in one SQLite database"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
 fgds-core = { workspace = true }
-nix = { version = "0.30", default-features = false, features = ["fs"] }
+rustix = { workspace = true, features = ["fs"] }
 rusqlite = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 rusqlite = { workspace = true }

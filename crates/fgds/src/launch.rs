@@ -111,8 +111,9 @@ impl App {
                     Err(e) => tracing::error!(app = %name, error = %e, "the flight application is lost"),
                 },
                 _ = stopped => {
-                    if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-                        let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), nix::sys::signal::SIGTERM);
+                    let pid = child.id().and_then(|pid| i32::try_from(pid).ok()).and_then(rustix::process::Pid::from_raw);
+                    if let Some(pid) = pid {
+                        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
                     }
                     if tokio::time::timeout(STOP_APP, child.wait()).await.is_err() {
                         tracing::warn!(app = %name, "the flight application did not end when asked: killed");

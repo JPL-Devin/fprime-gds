@@ -1,10 +1,11 @@
 [package]
-name = "repl"
+name = "fgds-repl"
 description = "`fgds repl` and `fgds tui`: an interactive prompt and a three-pane screen on a running GDS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
@@ -14,8 +15,8 @@ fgds-core = { workspace = true }
 base64 = { workspace = true }
 hex = { workspace = true }
 fgds-client = { workspace = true }
-ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
-nix = { version = "0.30", default-features = false, features = ["term"] }
-rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
+ratatui = { workspace = true }
+rustix = { workspace = true, features = ["termios"] }
+rustyline = { workspace = true }
 tokio = { workspace = true }
-unicode-width = "0.2"
+unicode-width = { workspace = true }

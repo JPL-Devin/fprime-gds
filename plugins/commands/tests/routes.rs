@@ -9,7 +9,7 @@ const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 /// A core with the commands plugin, served on a free port: the GDS and the address of its routes.
 async fn serve() -> (FakeGds, String) {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    let gds = FakeGds::start(&[&commands::CommandsPlugin], dictionary).await.unwrap();
+    let gds = FakeGds::start(&[&fgds_commands::CommandsPlugin], dictionary).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = format!("http://{}/api/v1/commands", listener.local_addr().unwrap());
     let app = fgds_shell::router(gds.core.clone());

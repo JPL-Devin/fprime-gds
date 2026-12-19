@@ -2,10 +2,10 @@
 //! product and every mode recorded there, the library gives what `fprime-dp` gave.
 //! The command line itself is checked by `run.sh`.
 
-use data_products::decode::{decode, DecodeOptions, DpError};
-use data_products::validate::{validate, HeaderSize, Invalid};
-use data_products::DpDictionary;
 use fgds_core::serde_json::{self, Value};
+use fgds_data_products::decode::{decode, DecodeOptions, DpError};
+use fgds_data_products::validate::{validate, HeaderSize, Invalid};
+use fgds_data_products::DpDictionary;
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {

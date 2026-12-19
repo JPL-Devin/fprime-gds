@@ -2,7 +2,7 @@
 //! `fprime-prm-decode`; and no panic on damaged files (MNT-6).
 
 use fgds_core::serde_json::{self, Value};
-use params::{to_csv, to_json, to_seq, to_text, ParamDictionary};
+use fgds_params::{to_csv, to_json, to_seq, to_text, ParamDictionary};
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {

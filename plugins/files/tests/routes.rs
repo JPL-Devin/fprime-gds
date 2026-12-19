@@ -46,7 +46,7 @@ impl Server {
         }
         let mut config = FakeGds::config();
         config.plugins.insert("files".into(), files);
-        let plugin = files::FilesPlugin { directory: Some(store.clone()) };
+        let plugin = fgds_files::FilesPlugin { directory: Some(store.clone()) };
         let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
         gds.wait_for_link("connected").await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

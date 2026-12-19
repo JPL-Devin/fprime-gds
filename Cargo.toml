@@ -9,11 +9,13 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.89"
+# Nothing here is released on crates.io; a release decision removes this line.
+publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# Direct dependencies are limited to section 5 of the design (MNT-5).
+# MNT-5 of docs/requirements.md: every dependency of every crate is a line here (scripts/check-manifests.py).
 [workspace.dependencies]
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }
@@ -21,35 +23,54 @@ base64 = "0.22"
 bytes = "1"
 clap = { version = "4", features = ["string"] }
 crc = "3"
-hex = "0.4"
 futures-util = { version = "0.3", default-features = false }
+hex = "0.4"
+miniz_oxide = "0.8"
+open = "5"
+proptest = { version = "1", default-features = false, features = ["std"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
+rustix = "1"
+rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from stored JSON is the number written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-thiserror = "2"
-rusqlite = { version = "0.41", features = ["bundled"] }
 sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
 tokio-tungstenite = "0.29"
 toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = "0.3"
+unicode-width = "0.2"
 
 fgds-dictionary = { path = "crates/fgds-dictionary" }
 fgds-core = { path = "crates/fgds-core" }
 fgds-shell = { path = "crates/fgds-shell" }
 fgds-client = { path = "crates/fgds-client" }
 fgds = { path = "crates/fgds" }
-comm-tcp = { path = "plugins/comm-tcp" }
-comm-uart = { path = "plugins/comm-uart" }
-comm-udp = { path = "plugins/comm-udp" }
-framing-ccsds = { path = "plugins/framing-ccsds" }
-framing-fprime = { path = "plugins/framing-fprime" }
-storage-memory = { path = "plugins/storage-memory" }
-storage-sqlite = { path = "plugins/storage-sqlite" }
-events = { path = "plugins/events" }
-channels = { path = "plugins/channels" }
-commands = { path = "plugins/commands" }
-files = { path = "plugins/files" }
+
+fgds-advanced = { path = "plugins/advanced" }
+fgds-channels = { path = "plugins/channels" }
+fgds-charts = { path = "plugins/charts" }
+fgds-comm-tcp = { path = "plugins/comm-tcp" }
+fgds-comm-uart = { path = "plugins/comm-uart" }
+fgds-comm-udp = { path = "plugins/comm-udp" }
+fgds-commands = { path = "plugins/commands" }
+fgds-dashboard = { path = "plugins/dashboard" }
+fgds-data-products = { path = "plugins/data-products" }
+fgds-dictionary-tab = { path = "plugins/dictionary-tab" }
+fgds-events = { path = "plugins/events" }
+fgds-files = { path = "plugins/files" }
+fgds-framing-ccsds = { path = "plugins/framing-ccsds" }
+fgds-framing-fprime = { path = "plugins/framing-fprime" }
+fgds-logs = { path = "plugins/logs" }
+fgds-online = { path = "plugins/online" }
+fgds-params = { path = "plugins/params" }
+fgds-repl = { path = "plugins/repl" }
+fgds-sequences = { path = "plugins/sequences" }
+fgds-storage-memory = { path = "plugins/storage-memory" }
+fgds-storage-sqlite = { path = "plugins/storage-sqlite" }

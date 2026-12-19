@@ -1,10 +1,11 @@
 [package]
-name = "files"
+name = "fgds-files"
 description = "F Prime file uplink and downlink: file packets, the uplink queue, routes, tabs and `fgds files`"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

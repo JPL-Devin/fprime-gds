@@ -5,46 +5,47 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
 
 [features]
 default = ["repl"]
-# `fgds repl` and `fgds tui`: 86 packages a project that has no use for a terminal prompt can leave out
+# `fgds repl` and `fgds tui`: about 50 packages a project that has no use for a terminal prompt can leave out
 # (`default-features = false`).
-repl = ["dep:repl"]
+repl = ["dep:fgds-repl"]
 
 [dependencies]
 fgds-core = { workspace = true }
 fgds-shell = { workspace = true }
-channels = { workspace = true }
-commands = { workspace = true }
-comm-tcp = { workspace = true }
-comm-uart = { workspace = true }
-comm-udp = { workspace = true }
-events = { workspace = true }
-online = { path = "../../plugins/online" }
-repl = { path = "../../plugins/repl", optional = true }
-files = { workspace = true }
-sequences = { path = "../../plugins/sequences" }
-params = { path = "../../plugins/params" }
-dictionary-tab = { path = "../../plugins/dictionary-tab" }
-logs = { path = "../../plugins/logs" }
-charts = { path = "../../plugins/charts" }
-dashboard = { path = "../../plugins/dashboard" }
-advanced = { path = "../../plugins/advanced" }
-framing-ccsds = { workspace = true }
-data-products = { path = "../../plugins/data-products" }
-framing-fprime = { workspace = true }
-storage-memory = { workspace = true }
-storage-sqlite = { workspace = true }
+fgds-channels = { workspace = true }
+fgds-commands = { workspace = true }
+fgds-comm-tcp = { workspace = true }
+fgds-comm-uart = { workspace = true }
+fgds-comm-udp = { workspace = true }
+fgds-events = { workspace = true }
+fgds-online = { workspace = true }
+fgds-repl = { workspace = true, optional = true }
+fgds-files = { workspace = true }
+fgds-sequences = { workspace = true }
+fgds-params = { workspace = true }
+fgds-dictionary-tab = { workspace = true }
+fgds-logs = { workspace = true }
+fgds-charts = { workspace = true }
+fgds-dashboard = { workspace = true }
+fgds-advanced = { workspace = true }
+fgds-framing-ccsds = { workspace = true }
+fgds-data-products = { workspace = true }
+fgds-framing-fprime = { workspace = true }
+fgds-storage-memory = { workspace = true }
+fgds-storage-sqlite = { workspace = true }
 clap = { workspace = true }
-nix = { version = "0.30", default-features = false, features = ["signal"] }
-open = "5"
+open = { workspace = true }
+rustix = { workspace = true, features = ["process"] }
 tokio = { workspace = true, features = ["process"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
-proptest = { version = "1", default-features = false, features = ["std"] }
+proptest = { workspace = true }

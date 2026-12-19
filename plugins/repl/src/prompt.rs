@@ -210,9 +210,9 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     }
     println!("fgds repl on {}: `help` lists what can be typed, `quit` leaves.", show::visible(session.api.base()));
     // Ctrl-C is a key of the editor here, not a signal: SIGINT comes from another process.
-    if let Ok(modes) = nix::sys::termios::tcgetattr(std::io::stdin()) {
+    if let Ok(modes) = rustix::termios::tcgetattr(std::io::stdin()) {
         restore_on_signal(move || {
-            let _ = nix::sys::termios::tcsetattr(std::io::stdin(), nix::sys::termios::SetArg::TCSANOW, &modes);
+            let _ = rustix::termios::tcsetattr(std::io::stdin(), rustix::termios::OptionalActions::Now, &modes);
             // Bracketed paste off, as the editor leaves it.
             let _ = std::io::stdout().write_all(b"\x1b[?2004l\r\n");
         });
