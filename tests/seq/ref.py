@@ -266,7 +266,7 @@ def parameters(args, dictionary):
             results.append((done.returncode == 0, decoded(output.read_text()) if done.returncode == 0 else None))
             message = done.stderr
         # fprime-prm-decode reads the length of a string as U16 whatever FwSizeStoreType is in the
-        # dictionary (docs/design/deviations.md), so it does not see damage to the rest of the length.
+        # dictionary, so it does not see damage to the rest of the length.
         if results[0][0] and not results[1][0] and "Failed to deserialize" in message:
             agree["string"] += 1
         elif results[0] != results[1]:

@@ -1,4 +1,4 @@
-//! The extension points (section 4.3 of the design).
+//! The extension points (docs/architecture.md, "What is a plugin"; docs/plugins.md).
 
 use crate::{
     Config, Context, Filter, MetaValue, NewRecord, PacketMeta, Page, PluginConfig, Query, Record, RecordStream,
@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 /// One option of a plugin. Option `name` of plugin `p` is `--p-name` on the command line,
-/// `[plugins.p] name` in the configuration file and `name` in `PluginConfig` (section 4.11).
+/// `[plugins.p] name` in the configuration file and `name` in `PluginConfig` (docs/plugins.md, "A plugin").
 #[derive(Debug, Clone)]
 pub struct OptionSpec {
     /// Unique within the plugin.

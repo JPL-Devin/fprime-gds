@@ -13,9 +13,9 @@
 
 | Tests | Result |
 | --- | --- |
-| `ref_integration_test.py` (10 tests: streaming, commands, event filter, signal generation, sequences, system resources, file uplink, parameter database) | pass |
+| `ref_integration_test.py` (11 tests: streaming, commands, event filter, signal generation, sequences, system resources, file uplink, parameter database) | pass |
 | `test_dp_catalog_priority_range.py` (2 tests) | pass |
-| `test_rust.py` (10 tests) | skipped by the file itself: `fprime-wasm` is not installed |
+| `test_rust.py` (14 tests) | skipped by the file itself: `fprime-wasm` is not installed |
 | `test_fpy.py::test_fpy_sequence` | deselected: `fprime-fpyc` needs `llvmlite` |
 
 Other suites run by hand, and what the client supports: `docs/python-client.md`.

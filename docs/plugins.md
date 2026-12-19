@@ -2,9 +2,15 @@
 
 A project adapts `fgds` by building its own binary: the stock plugins, minus those it does not want, plus its
 own. Nothing is loaded at run time. This page follows [`examples/custom-gds`](../examples/custom-gds), a
-project binary of about 300 lines that the checks build and run. The traits are in
-[`crates/fgds-core/src/plugin.rs`](../crates/fgds-core/src/plugin.rs); the place of each in the data path is in
-[architecture.md](architecture.md).
+project binary of about 300 lines that the checks build and run. The code blocks of this page are taken from
+it. The traits are in [`crates/fgds-core/src/plugin.rs`](../crates/fgds-core/src/plugin.rs); the place of each
+in the data path is in [architecture.md](architecture.md).
+
+A plugin starts with `use fgds::core::prelude::*;`. The prelude
+([`crates/fgds-core/src/lib.rs`](../crates/fgds-core/src/lib.rs)) is the plugin interface: the traits, what
+they take and give, records and their kinds, and the third-party crates they are written with. Whatever else
+`fgds-core` exports serves the stock binary and may change without notice, `fgds::core::testing` excepted
+([What is stable](#what-is-stable)).
 
 ## A project binary
 
@@ -34,7 +40,8 @@ its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project 
 cargo run -p custom-gds --bin custom-gds -- check --dictionary tests/data/dictionary.json
 ```
 
-prints what would start: the plugins, the adapter, the framing profile, the storage, the tabs.
+prints what would start: the dictionary, the adapter, the framing layers, the storage, the address of the
+server, each plugin with its options, the record kinds, the plugin routes, the tabs and the subcommands.
 
 ## A plugin
 
@@ -95,21 +102,28 @@ impl Decoder for CameraDecoder {
         PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
-    fn decode(&self, packet: &[u8], _: &PacketMeta, _: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {
+    fn decode(
+        &self,
+        packet: &[u8],
+        _: &PacketMeta,
+        _: &Dictionary,
+    ) -> std::result::Result<Vec<NewRecord>, DecodeError> {
         let [a, b, c, d, high, low] = *packet else {
             return Err(DecodeError(format!("a camera packet has 6 bytes, not {}", packet.len())));
         };
+        let exposure = u32::from_be_bytes([a, b, c, d]);
         let temperature = f64::from(i16::from_be_bytes([high, low])) / 10.0;
         Ok(vec![NewRecord {
-            id: Some(u32::from_be_bytes([a, b, c, d])),
-            raw: Bytes::copy_from_slice(packet),
+            id: Some(exposure),
+            raw: fgds::core::bytes::Bytes::copy_from_slice(packet),
             ..NewRecord::new(CAMERA, json!({"temperature": temperature}))
         }])
     }
 }
 ```
 
-registered with `reg.add_decoder(Arc::new(|cfg| Ok(Box::new(CameraDecoder { .. }))))`.
+registered with `reg.add_decoder`, which takes a factory: `CameraPlugin::register` builds the decoder from
+the option `apid`.
 
 - A match rule is a packet type (the first field of an F Prime packet), metadata set by the framing layers
   (here the application identifier of the Space Packet), or both. A rule with metadata wins over a packet type
@@ -131,7 +145,9 @@ impl Handler for FaultyHandler {
     }
 
     async fn run(self: Box<Self>, _: Context, mut records: RecordStream) -> Result<()> {
-        while let Some(record) = records.next().await { /* ... */ }
+        while let Some(record) = records.next().await {
+            assert!(record.body["text"] != "panic", "a note said panic");
+        }
         Ok(())
     }
 }
@@ -147,37 +163,39 @@ note that says `panic`.
 
 ```rust
 let router = axum::Router::new().route("/", get(list_notes).post(add_note));
-reg.add_routes(Routes {
-    prefix: "notes",
-    router,
-    access: vec![
-        RouteAccess { method: "GET", path: "/", access: Access::Read },
-        RouteAccess { method: "POST", path: "/", access: Access::Write },
-    ],
-})?;
+reg.add_routes(Routes { prefix: "notes", router })?;
 
-async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> Result<Json<Value>, ApiError> {
+async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::result::Result<Json<Value>, ApiError> {
     let text = body["text"].as_str().ok_or_else(|| ApiError::bad_request("\"text\" is missing"))?;
-    let seq = ctx.records.publish(NewRecord::new(NOTE, json!({"text": text}))).await?;
+    let author = body["author"].as_str().unwrap_or("unknown");
+    let seq = ctx.records.publish(NewRecord::new(NOTE, json!({"text": text, "author": author}))).await?;
     Ok(Json(json!({"seq": seq.to_string()})))
 }
 ```
 
 The routes are served under `/api/v1/notes`. Every handler gets the `Context` of its plugin as `axum` state.
-Return `ApiError` for a refusal: it is the error body of every route ([api.md](api.md#errors)). `access` says
-which routes change something; there is no access control yet, so nothing reads it today. The body size
+Return `ApiError` for a refusal: it is the error body of every route ([api.md](api.md#errors)). The body size
 limit, the conversion of a panic into a 500 and the security headers are applied by the shell around every
-plugin route.
+plugin route. There is no access control: a route that changes something is open to every program that can
+reach the GDS.
 
 ## A tab
 
 The module is a file of the plugin crate, embedded in the binary:
 
 ```rust
-static NOTES_FILES: StaticFiles = StaticFiles(&[("notes.js", include_bytes!("../ui/notes.js"))]);
+const NOTES_FILES: &[(&str, &[u8])] = &[("notes.js", include_bytes!("../ui/notes.js"))];
 
-reg.add_tab(UiBundle { tab_id: "notes", title: Some("Notes"), order: 100, module: "notes.js", files: &NOTES_FILES })?;
+reg.add_tab(UiBundle {
+    tab_id: "notes",
+    title: Some("Notes"),
+    order: 100,
+    module: "notes.js",
+    files: NOTES_FILES,
+})?;
 ```
+
+The module defines a custom element:
 
 ```js
 // ui/notes.js
@@ -198,9 +216,10 @@ class NotesTab extends HTMLElement {
   }
 }
 customElements.define("notes-tab", NotesTab);
-
-export default { element: "notes-tab" };
 ```
+
+and ends with its default export, which names that element: the last line of
+[`examples/custom-gds/ui/notes.js`](../examples/custom-gds/ui/notes.js).
 
 - The contract is the default export and the custom element. The shell sets `element.gds` before the element is
   put in the page; its members are listed in [architecture.md](architecture.md#the-page).
@@ -255,13 +274,12 @@ impl Deframe for StationFraming {
 impl Frame for StationFramer {
     fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> { /* ... */ }
 }
-
-// Built once at start from the options and the dictionary; an error stops `run` and `check`.
-reg.add_framing_layer("station", Arc::new(|cfg, _dictionary| {
-    Ok(Arc::new(StationFraming { station: cfg.parse("station")? }))
-}))?;
-reg.add_framing_profile("station-fprime", &["station", "fprime"])   // outermost first
 ```
+
+`StationFramingPlugin::register` in
+[`examples/custom-gds/src/lib.rs`](../examples/custom-gds/src/lib.rs) registers the layer under the name
+`station` (`reg.add_framing_layer`) and a profile that lists the layers outermost first
+(`reg.add_framing_profile`).
 
 - `deframe` takes what it can from `input` and leaves the rest for the next call. It pushes
   `Deframed::Packet { bytes, meta }` for each unit and `Deframed::Discarded { bytes, reason }` for what it
@@ -280,12 +298,12 @@ impl Adapter for Udp {
     async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> { /* ... */ }
 }
 
-reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(cfg)?))))
+reg.add_adapter("udp", Arc::new(|cfg| Ok(Box::new(Udp::bind(Options::read(cfg)?)?))))
 ```
 
 `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
-core calls `connect` again, with a growing delay, after a failure or a closed link, and rebuilds the adapter
-after a panic. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
+core calls `connect` again every second after a failure or a closed link. When the adapter cannot be built, or
+panics, the core builds it again after a delay that doubles from 1 s to 30 s. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
 stock adapter.
 
 ## A storage
@@ -351,10 +369,11 @@ async fn a_note_is_stored() {
 | `FaultyStorage` | A storage that fails or hangs on demand |
 
 The tests of the stock plugins are the models: `plugins/events/tests/events.rs` (a decoder),
-`plugins/commands/tests/commands.rs` (an encoder and its route), `plugins/files/src/lib.rs` (handlers).
+`plugins/commands/tests/commands.rs` (an encoder), `plugins/commands/tests/routes.rs` (its route),
+`plugins/files/src/lib.rs` (handlers).
 For the whole binary against a simulated flight side, `examples/custom-gds/check.py` starts the example,
 plays frames into its link and reads the API; `scripts/check.sh` runs it. A tab is tested in a browser:
-`tests/browser/ui.py` is the model.
+`tests/browser/test_plugins.py` is the model.
 
 ## What is stable
 
@@ -364,10 +383,11 @@ The version is 0.1.0. Until 1.0:
   may appear, none changes meaning or disappears. A client ignores what it does not know.
 - The body of a stock record kind is described by its `KindSpec` (`GET /api/v1/kinds`) and follows the same
   rule.
-- The Rust traits of `fgds-core` (`plugin.rs`), `Gds::builder`, the `gds` object of the page and the
+- The prelude of `fgds-core` (`fgds::core::prelude`), `Gds::builder`, the `gds` object of the page and the
   `gds-widget-<name>` convention may change between minor versions. Each change is listed in
-  [CHANGELOG.md](../CHANGELOG.md) with what a plugin has to change.
+  [CHANGELOG.md](../CHANGELOG.md) with what a plugin has to change. The prelude re-exports `axum`, `clap`,
+  `bytes`, `serde_json` and `async_trait`: a new major version of one of them is such a change.
 - The names of the stock plugins, adapters, framing profiles and storages are kept; they are what a
   configuration file and `without("...")` name.
-- Everything else, including `fgds::core::testing` beyond the members above and the internal modules of the
-  stock plugins, is not an interface.
+- Everything else is not an interface and may change without notice: what `fgds-core` exports outside the
+  prelude, `fgds::core::testing` beyond the members above, and the internal modules of the stock plugins.

@@ -76,7 +76,7 @@ async fn contained<T>(call: impl std::future::Future<Output = Result<T>>) -> Res
     crate::supervisor::caught(call).await.map_err(panicked)?
 }
 
-/// The record pipeline: number, store, then broadcast (section 4.2). Cheap to clone.
+/// The record pipeline: number, store, then broadcast (docs/architecture.md, "The pipeline"). Cheap to clone.
 #[derive(Clone)]
 pub struct Records(Arc<Inner>);
 

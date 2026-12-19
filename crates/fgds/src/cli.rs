@@ -1,4 +1,4 @@
-//! The command line: `run`, `check` and the subcommands of the plugins (section 4.9).
+//! The command line: `run`, `check` and the subcommands of the plugins (docs/user-guide.md).
 
 use crate::launch::{App, Deployment};
 use crate::GdsBuilder;
@@ -335,7 +335,7 @@ fn check(registry: &Registry, config: &Config) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `fgds run`: the start order of section 4.4, then serve until interrupted.
+/// `fgds run`: the start order of docs/architecture.md, then serve until interrupted.
 fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -> Result<ExitCode> {
     // No colours: the lines hold no escape sequence, of the program or of the data.
     tracing_subscriber::fmt().with_ansi(false).with_writer(|| VisibleStderr).init();

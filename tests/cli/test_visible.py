@@ -1,4 +1,4 @@
-"""No text output of fgds carries a character a terminal acts on (deviations.md, "Control characters").
+"""No text output of fgds carries a character a terminal acts on (the rule of `fgds_core::visible`).
 
 A dictionary whose texts hold escape sequences, line ends and direction marks, an event of Ref that carries
 them in its string, and operator text that holds them (file names, arguments, option values) go through

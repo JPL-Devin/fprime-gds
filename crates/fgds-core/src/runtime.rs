@@ -45,7 +45,7 @@ pub struct Context {
     pub shutdown: ShutdownToken,
 }
 
-/// The running core, in the start order of section 4.4.
+/// The running core, in the start order of docs/architecture.md, "Start, stop and faults".
 pub struct Core {
     pub registry: Arc<Registry>,
     pub config: Arc<Config>,

@@ -18,7 +18,7 @@ const RETRY: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
 /// Room asked for before each read, so one read takes what the link has.
 const READ_BUFFER: usize = 64 * 1024;
-/// Longest a write may take before the send fails (section 4.5).
+/// Longest a write may take before the send fails (docs/architecture.md, "Sending").
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq, thiserror::Error)]

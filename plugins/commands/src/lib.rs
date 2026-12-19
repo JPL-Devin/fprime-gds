@@ -17,7 +17,7 @@ use fgds_core::{
 use std::sync::Arc;
 
 pub const KIND: &str = kinds::COMMAND;
-/// The request kind of the uplink service (section 4.5).
+/// The request kind of the uplink service (docs/architecture.md, "Sending").
 pub const REQUEST: &str = "command";
 
 /// The tab module, embedded in the binary.

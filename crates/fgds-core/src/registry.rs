@@ -86,7 +86,7 @@ impl Registry {
         self.current = manifest.name.to_string();
         self.claim("plugin", manifest.name)?;
         for option in &manifest.options {
-            // The command-line name of the option (section 4.11).
+            // The command-line name of the option (docs/plugins.md, "A plugin").
             self.claim("argument", &format!("{}-{}", manifest.name, option.name))?;
         }
         self.manifests.push(manifest);

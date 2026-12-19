@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare fgds with the Python GDS (section 6.1 of the design). See README.md.
+"""Compare fgds with the Python GDS (MNT-11). See README.md.
 
 Usage: compare.py --fgds <binary> --dictionary <json> --python <fprime venv python> --out <dir>
                   [--ref <Ref binary> --framing ccsds|fprime]

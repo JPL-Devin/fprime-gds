@@ -43,6 +43,26 @@ What `fgds` 0.1.0 does not do. Differences from the Python GDS that are delibera
 - Project rules checked before a command is sent.
 - A packaged release: `fgds` is built from source, and `fgds_client` is installed from the `python/` directory.
 
+## Requirements not met
+
+[requirements.md](requirements.md) gives a status to each requirement. Those that 0.1.0 does not meet, or
+meets in part:
+
+| Requirement | What is missing |
+|---|---|
+| CUS-6, MNT-8 | `examples/` has no project adapter, encoder or storage. The stock plugins are the models |
+| CUS-8 | A project cannot give the stock tabs a renderer for a channel or a type, or an input for a command argument |
+| CUS-11 | No tool checks that a change of the plugin interface comes with a new version |
+| LNK-9 | The size of a file transfer has no limit |
+| LNK-9, MNT-6 | There is no fuzzing target |
+| LNK-15 | No check shows that the UDP adapter keeps to one peer |
+| CLI-4 | There is no bridge (`fprime-comm-bridge`) |
+| CLI-6 | `fgds --version` prints the version of the GDS only |
+| DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
+| API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
+| SEC-5 | The address of the client is not recorded |
+| MNT-9 | macOS is not built or checked |
+
 ## Checks
 
 - The workflow runs on Linux only. macOS and Windows builds are not checked.

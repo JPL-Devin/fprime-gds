@@ -38,7 +38,7 @@ impl From<Error> for ApiError {
     }
 }
 
-/// The status of each send outcome is fixed by section 4.5 of the design.
+/// The status of each send outcome is in docs/api.md, "Errors".
 impl From<SendError> for ApiError {
     fn from(e: SendError) -> Self {
         let (status, code) = match e {

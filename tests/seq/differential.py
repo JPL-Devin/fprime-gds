@@ -3,7 +3,7 @@
 
 Each sequence is compiled by the function `seqgen.generateSequence` of the Python GDS (not by the command
 `fprime-seqgen`, which reads the dictionary through the loaders of the whole GDS and so refuses
-dictionaries the function accepts: docs/design/deviations.md, "Round 10") and by `fgds seqgen`.
+dictionaries the function accepts) and by `fgds seqgen`.
 Both must accept it with the same bytes, or both must reject it; the wording of a rejection is each
 tool's own. fgds is stricter on purpose in three places: a statement with a wrong number of arguments
 (set aside, the rest compared), a day the year does not have, a float literal beyond a double. It keeps
@@ -263,8 +263,8 @@ def fgds_result(fgds, source, dictionary, cont):
     return "error", VISIBLE.sub(shown, done.stdout.rstrip("\n"))
 
 
-# fgds prints a text with its control characters and backslashes made visible (docs/design/deviations.md,
-# control bytes); the messages are compared with those of the Python compiler after the reverse.
+# fgds prints a text with its control characters and backslashes made visible (`fgds_core::visible`);
+# the messages are compared with those of the Python compiler after the reverse.
 VISIBLE = re.compile(r"\\(\\|n|r|t|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\})")
 
 
@@ -313,7 +313,7 @@ def main():
         cont = index % 3 == 2
         kind, expected = python_result(source, dictionary, cont)
         got_kind, got = fgds_result(args.fgds, source, dictionary, cont)
-        # Round 10, F10-2: fgds refuses a statement with a wrong number of arguments, which the Python compiler
+        # fgds refuses a statement with a wrong number of arguments, which the Python compiler
         # writes (arguments beyond the command's ignored, missing ones left out of the packet). Such statements
         # are counted, replaced by a comment, and the rest of the sequence is compared.
         while got_kind == "error" and (named := COUNT.findall(got)):

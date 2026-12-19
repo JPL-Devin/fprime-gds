@@ -1,4 +1,4 @@
-//! F Prime file uplink and downlink (FIL-1..5, section 4.5 of the design).
+//! F Prime file uplink and downlink (FIL-1..5).
 //!
 //! Downlink: the decoder turns each file packet into a transient `fprime.file.packet`
 //! record; the downlink handler writes the data to a file under `<directory>/downlink`

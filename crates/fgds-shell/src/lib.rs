@@ -1,6 +1,6 @@
 //! The server shell: every HTTP request passes through here before plugin code runs.
 //! It serves the generic record API, the WebSocket stream, the plugins' routes and the
-//! page shell with the plugins' tab modules (sections 4.7 and 4.8 of the design).
+//! page shell with the plugins' tab modules (docs/api.md; docs/architecture.md, "The page").
 
 mod api;
 mod ui;

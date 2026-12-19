@@ -1,6 +1,6 @@
 //! The decoder and validator against the ground truth of `fixtures/dp`: for every
 //! product and every mode recorded there, the library gives what `fprime-dp` gave.
-//! The command line itself is checked by `run.sh`.
+//! The command line itself is checked by `test_dp_cli.py`.
 
 use fgds_core::serde_json::{self, Value};
 use fgds_data_products::decode::{decode, DecodeOptions, DpError};

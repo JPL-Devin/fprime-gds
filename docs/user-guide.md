@@ -33,8 +33,9 @@ application the one file of `bin/`.
 | `--replay <database>` | Serve the runs of a database, without a link |
 | `--config <file>` | Configuration file (default `fgds.toml` when present) |
 
-`fgds check`, with the same options, prints what would start (dictionary, adapter, framing, storage, plugins
-and their options, tabs, subcommands) and starts nothing.
+`fgds check` takes the same options, except those that start something (`--deployment`, `--app`, `--no-app`,
+`--open`, `--replay`). It prints what would start (dictionary, adapter, framing, storage, server address,
+plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
 
 ### The flight application
 
@@ -67,7 +68,7 @@ The framing profile must be the one of the flight software. The stock `Ref` uses
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
 `--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
 
-A link that drops is connected again, with a growing delay. The header of the page and
+A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error.
 
 ### The configuration file
@@ -140,7 +141,7 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 | Sequences | An editor for command sequences with completion of command names and arguments. Errors are listed with line and column as the text is written. `Uplink` builds the binary and uplinks it; `Run` sends the command that runs the sequence uplinked last. `Load` and `Save` read and write a file of the workstation. |
 | Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
 | Charts | Channels plotted over time. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV and its picture as PNG. |
-| Logs | The records as lines of text: one log per record kind, and the log of the GDS itself. |
+| Logs | The records as lines of text: one log per record kind, and `gds`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults). The process log of `fgds` is not here: it goes to the terminal. |
 | Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
 | Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
 | Data Products | The data products found in the directory of `--data-products-dir`; a product opens decoded, and downloads as the file or as JSON. |
@@ -180,6 +181,30 @@ fgds channels --timeout 10 --search CommandsDispatched
 | `fgds merge-dictionary <first> <second>` | Merge two dictionaries into one. |
 
 Those that need the dictionary take `--dictionary`.
+
+## A data product of Ref, end to end
+
+`Ref` writes a data product to its own disk and sends it down as a file. The Data Products tab lists the
+products of one directory, so that directory is made the one that receives downlinked files:
+
+```sh
+fgds run --deployment <directory of Ref> --files-directory files --data-products-dir files/downlink
+```
+
+Then, from the Commanding tab or from another terminal:
+
+```sh
+fgds command-send DataProducts.dpCat.BUILD_CATALOG
+fgds command-send Ref.dpDemo.Dp --arguments IMMEDIATE 10 PROC_TYPE_NONE
+fgds command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT False
+```
+
+1. `BUILD_CATALOG` has the catalog look at the products on board. Wait for the event
+   `dpCat.CatalogBuildComplete`.
+2. `Ref.dpDemo.Dp` writes one product with priority 10. Wait for the event `dpCat.DpFileAdded`, which names
+   its file.
+3. `START_XMIT_CATALOG` sends the products of the catalog down. The Downlink tab shows the transfer, and when
+   it is finished the file is in `files/downlink/` and the product is in the Data Products tab, decoded.
 
 ## Storage, runs and replay
 

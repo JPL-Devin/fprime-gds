@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// Why a send did not happen. The HTTP status of each case is fixed by section 4.5.
+/// Why a send did not happen. The HTTP status of each case is in docs/api.md, "Errors".
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum SendError {
     /// No encoder is registered for the request kind (404).
@@ -61,7 +61,7 @@ struct Inner {
     sends: AtomicU64,
 }
 
-/// The one path to the flight link: validate, send, record (section 4.5). Cheap to clone.
+/// The one path to the flight link: validate, send, record (docs/architecture.md, "Sending"). Cheap to clone.
 #[derive(Clone)]
 pub struct Uplink(Arc<Inner>);
 
