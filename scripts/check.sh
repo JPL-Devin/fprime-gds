@@ -2,6 +2,7 @@
 # The checks of this repository, the same locally and in the workflow, in three levels:
 #
 #   fast     manifests, format, lints, `cargo deny`, `cargo test`, and the checks under tests/ that need the binaries only
+#            (the page in Chromium on a GDS without a link among them)
 #   ref      the checks under tests/ against the `Ref` deployment of F Prime, the browser checks included
 #   compare  the bytes sent to the flight software and the data decoded, compared with the Python GDS
 #            (tests/compare/README.md); not run on every push
@@ -81,13 +82,25 @@ fast() {
     cargo test --locked -p fgds-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
     cargo build --locked --workspace --quiet
+    "$tools/bin/playwright" install chromium >/dev/null
     PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
+    python3 scripts/check-doc-code.py
+    echo "  ok: the Rust of docs/plugins.md is excerpts of code that compiles"
 }
 
 ref() {
     flight_software
+    # The `fast` checks read the dictionary kept in the tree: it is the one of this Ref.
+    # (But for the versions in its metadata, which are of the checkout a build is made in.)
+    python3 - fixtures/dictionary/RefTopologyDictionary.json "$ref/dict/RefTopologyDictionary.json" <<'EOF'
+import json, sys
+kept, built = (json.load(open(path)) for path in sys.argv[1:])
+for dictionary in (kept, built):
+    del dictionary["metadata"]["projectVersion"], dictionary["metadata"]["frameworkVersion"]
+sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref at scripts/fprime.rev: copy {sys.argv[2]} there")
+EOF
     cargo build --locked --workspace --quiet
     "$tools/bin/playwright" install chromium >/dev/null
     run_tests ref

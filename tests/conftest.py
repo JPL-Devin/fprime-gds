@@ -69,8 +69,10 @@ def _dictionary(binary):
 
 
 @pytest.fixture(scope="session")
-def dictionary(ref_bin):
-    return _dictionary(ref_bin)
+def dictionary():
+    """The dictionary of stock `Ref`, as kept in the tree: a check that needs no more of Ref is `fast`.
+    `scripts/check.sh ref` fails when the file is not the dictionary of the Ref it built."""
+    return str(ROOT / "fixtures" / "dictionary" / "RefTopologyDictionary.json")
 
 
 @pytest.fixture(scope="session")

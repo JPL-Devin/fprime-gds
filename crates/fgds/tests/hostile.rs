@@ -118,6 +118,10 @@ fn packets(dictionary: &Dictionary) -> (Vec<(PacketType, Vec<u8>)>, BTreeSet<&'s
         packets.push((PacketType::TELEMETRY, packet));
     }
     for set in dictionary.json["telemetryPacketSets"][0]["members"].as_array().unwrap() {
+        // The packet `Empty` of Ref has no channel and gives no record: nothing of it to damage.
+        if set["members"].as_array().unwrap().is_empty() {
+            continue;
+        }
         let id = set["id"].as_u64().unwrap() as u32;
         let mut packet = start(PacketType::PACKETIZED_TELEMETRY, "FwTlmPacketizeIdType", id);
         for channel in dictionary.packet(id).unwrap() {

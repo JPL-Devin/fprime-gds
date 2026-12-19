@@ -4,7 +4,7 @@
 
 | Level | Needs | What runs | On every push |
 |---|---|---|---|
-| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny` ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, and the tests here that use the binaries only | yes |
+| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
 | `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the revision of `scripts/fprime.rev` | the tests here that run against the `Ref` deployment, the browser tests included | yes |
 | `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fgds` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
@@ -19,8 +19,9 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 ## What a test gets
 
-- `fgds_bin`, `ref_bin`, `dictionary` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime
-  framing): what `scripts/check.sh` built.
+- `fgds_bin`, `ref_bin` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime framing): what
+  `scripts/check.sh` built. `dictionary` is the dictionary of `Ref` kept in `fixtures/dictionary/`, which
+  the `ref` level compares with the one it built: a test that asks for no `ref_bin` runs in `fast`.
 - `out`: an empty directory of its own, `target/check/<test file>/<test>`. Everything a test writes goes
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
 - `lib/`: the one harness. `lib.gds.Gds` starts `fgds run` on free ports and holds the Python client of
