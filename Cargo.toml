@@ -24,7 +24,6 @@ bytes = "1"
 clap = { version = "4", features = ["string"] }
 crc = "3"
 futures-util = { version = "0.3", default-features = false }
-hex = "0.4"
 miniz_oxide = "0.8"
 open = "5"
 proptest = { version = "1", default-features = false, features = ["std"] }
