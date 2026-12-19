@@ -16,7 +16,7 @@ allow = [
 ]
 
 [bans]
-# Two versions of one crate are reported, not refused: most leave with the next upgrade of axum.
+# Two versions of one crate are reported, not refused.
 multiple-versions = "warn"
 
 [sources]

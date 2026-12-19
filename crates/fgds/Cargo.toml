@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 default = ["repl"]
-# `fgds repl` and `fgds tui`: 86 packages a project that has no use for a terminal prompt can leave out
+# `fgds repl` and `fgds tui` and their terminal crates: a project with no use for a terminal prompt leaves them out
 # (`default-features = false`).
 repl = ["dep:repl"]
 
