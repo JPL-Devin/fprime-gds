@@ -24,6 +24,8 @@ path = "../../tests/dp/fixtures.rs"
 [[test]]
 name = "robustness"
 path = "../../tests/dp/robustness.rs"
+# Half a minute of generated input: not in `cargo test`; tests/dp/run.sh runs it with `--test robustness`.
+test = false
 
 [[test]]
 name = "index"
