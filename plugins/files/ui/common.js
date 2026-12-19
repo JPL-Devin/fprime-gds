@@ -61,8 +61,9 @@ export function progress(t) {
 // Progress. `control(t)` is what the Control column holds.
 export function columns(control) {
   return [
-    { key: "started", title: "Start Time", class: "nowrap", text: (t) => when(t.started) },
-    { key: "ended", title: "End Time", class: "nowrap", text: (t) => when(t.ended) },
+    // Sorted by the time itself: the text shows whole seconds, and its order is not that of the days.
+    { key: "started", title: "Start Time", class: "nowrap", text: (t) => when(t.started), rank: (t) => Date.parse(t.started) || 0 },
+    { key: "ended", title: "End Time", class: "nowrap", text: (t) => when(t.ended), rank: (t) => Date.parse(t.ended) || 0 },
     { key: "source", title: "Source", text: (t) => `${t.source}${t.packets && t.packets.length ? ` [${t.packets.join(", ")}]` : ""}` },
     { key: "destination", title: "Destination", text: (t) => t.destination },
     { key: "state", title: "State", class: "nowrap", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}` },
