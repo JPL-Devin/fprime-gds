@@ -364,16 +364,17 @@ async fn the_stream_refuses_another_origin() {
     assert!(connect(format!("http://{}", server.address)).await.is_ok());
 }
 
-/// Publish `total` records of 2 kB while the client of `socket` does not read, then
-/// read to the end of the connection: (records received, last message).
-async fn flood(server: &Server, total: usize) -> (usize, Value) {
+/// Publish `total` records of 2 kB while the client of `socket` does not read, and does not for
+/// `idle` more (what the client does, not a wait for the server), then read to the end of the
+/// connection: (records received, last message).
+async fn flood(server: &Server, total: usize, idle: std::time::Duration) -> (usize, Value) {
     let url = format!("ws://{}/api/v1/stream?kind=t.sample", server.address);
     let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     let pad = "x".repeat(2000);
     for _ in 0..total {
         server.gds.core.records.publish(NewRecord::new("t.sample", json!({"pad": pad}))).await.unwrap();
     }
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    tokio::time::sleep(idle).await;
     let mut received = 0;
     let mut last = Value::Null;
     let mut last_record = String::new();
@@ -406,7 +407,7 @@ async fn a_slow_stream_client_is_told_it_lagged_and_one_that_does_not_read_is_dr
     let server = Server::start().await;
     // A client that reads again in time gets what was queued, then `lagged` with the
     // last sequence number it was sent, then the close (API-6).
-    let (received, last) = flood(&server, total).await;
+    let (received, last) = flood(&server, total, std::time::Duration::ZERO).await;
     assert!(received > 0 && received < total, "{received} records");
     assert_eq!(last["type"], "lagged", "{last}");
 
@@ -414,7 +415,8 @@ async fn a_slow_stream_client_is_told_it_lagged_and_one_that_does_not_read_is_dr
     fgds_shell::STREAM_SEND_TIMEOUT_MS.store(200, std::sync::atomic::Ordering::Relaxed);
     // Fewer records than the subscriber queue, so the send time-out is what ends it.
     let total = 12_000;
-    let (received, last) = flood(&server, total).await;
+    // The client stays idle for several time-outs: longer only makes the drop more certain.
+    let (received, last) = flood(&server, total, std::time::Duration::from_millis(1500)).await;
     assert!(received < total, "{received} records");
     assert_eq!(last["type"], "record", "{last}");
 }

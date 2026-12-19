@@ -139,7 +139,7 @@ async fn a_write_error_is_a_failed_send_and_a_status_record() {
     assert_eq!(gds.records(&[KIND_RAW_SENT]).await[0].body["outcome"], "failed");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_connection_error_is_in_the_status_and_recorded_once() {
     let gds = gds().await;
     gds.link.fail_connect(Some("address in use"));
@@ -175,7 +175,7 @@ async fn one_read_takes_what_the_link_has() {
     assert_eq!(gds.records(&["t.packet"]).await[1].body["len"], 20_000);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_adapter_factory_that_fails_is_reported_once_under_its_plugin_and_retried() {
     let plugin = TestPlugin::new(false);
     let config = Config { comm: "broken".into(), framing: "length".into(), ..FakeGds::config() };
@@ -191,7 +191,7 @@ async fn an_adapter_factory_that_fails_is_reported_once_under_its_plugin_and_ret
     assert_eq!(gds.core.status.snapshot()["link"]["error"], "no such device");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_panicking_adapter_is_reported_under_its_plugin() {
     let config = Config { comm: "panics".into(), framing: "length".into(), ..FakeGds::config() };
     let gds = FakeGds::start_with(&[&TestPlugin::new(false)], empty_dictionary(), config).await.unwrap();

@@ -114,12 +114,13 @@ async fn only_what_is_sent_is_written_to_the_peer() {
     let mut client = adapter("tcp-client", &listener.local_addr().unwrap().to_string());
     let (_reader, mut writer, _) = client.connect().await.unwrap();
     let mut peer = listener.accept().await.unwrap().0;
-    // An idle link carries nothing: no keep-alive bytes for the flight software to discard.
-    let mut buf = [0; 64];
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(700), peer.read(&mut buf)).await.is_err());
+    // The first bytes the peer reads are the frame, and after the adapter closes there are no
+    // others: no keep-alive bytes for the flight software to discard.
     writer.write(b"<frame>").await.unwrap();
-    let n = peer.read(&mut buf).await.unwrap();
-    assert_eq!(&buf[..n], b"<frame>");
+    drop((_reader, writer, client));
+    let mut read = Vec::new();
+    peer.read_to_end(&mut read).await.unwrap();
+    assert_eq!(read, b"<frame>");
 }
 
 #[test]

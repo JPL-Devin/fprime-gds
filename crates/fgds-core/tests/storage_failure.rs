@@ -57,17 +57,17 @@ async fn fails_then_recovers(fault: Fault) {
     assert_eq!(seqs, [1, 5, 6, 7]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failing_storage_gives_unstored_records_then_a_gap_and_a_recovery() {
     fails_then_recovers(Fault::Fail).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hanging_storage_is_cut_by_the_commit_time_out() {
     fails_then_recovers(Fault::Hang).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_subscriber_misses_no_record_when_uplink_records_join_a_backlog() {
     let (storage, records, _) = start().await;
     let mut live = records.subscribe(Filter::default(), None);
@@ -94,7 +94,7 @@ async fn a_subscriber_misses_no_record_when_uplink_records_join_a_backlog() {
     assert!(page.records.iter().map(|r| r.seq).eq(2..=last));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_hung_storage_holds_neither_live_delivery_nor_records_in_memory() {
     let (storage, records, status) = start().await;
     let mut live = records.subscribe(Filter::default(), None);
@@ -103,7 +103,7 @@ async fn a_hung_storage_holds_neither_live_delivery_nor_records_in_memory() {
     assert!(!tokio::time::timeout(Duration::from_secs(2), live.next()).await.unwrap().unwrap().stored);
     // Storage is failed and still hangs on every batch offered to it. Five queues of records are
     // published and delivered in less than one commit time-out (100 ms a batch if they waited).
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     for n in 1..=5_000 {
         assert_eq!(publish(&records, n).await, n + 1);
     }
@@ -128,13 +128,13 @@ async fn a_hung_storage_holds_neither_live_delivery_nor_records_in_memory() {
     assert_eq!(status.snapshot()["storage"]["unstored"], 5_001, "the count is of the whole run");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_slow_storage_delays_a_record_by_no_more_than_the_commit_time_out() {
     let (storage, records, _) = start().await;
     let mut live = records.subscribe(Filter::default(), None);
     // A full queue behind a commit that does not end: publishers wait, but only until the time-out.
     storage.set(Fault::Hang);
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     for n in 0..3_000 {
         publish(&records, n).await;
     }
