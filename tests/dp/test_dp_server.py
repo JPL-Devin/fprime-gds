@@ -57,6 +57,8 @@ def test_tab_module_is_served_and_writes_no_markup(gds):
     status, module, _ = gds.fetch(tab["module"])
     assert status == 200 and b'customElements.define("data-products-tab"' in module
     assert b"unsafeHTML" not in module and b"innerHTML" not in module
+    status, lit, headers = gds.fetch("/ui/plugins/data-products/lit-core.min.js")
+    assert status == 200 and headers["content-type"].startswith("text/javascript") and b"LitElement" in lit
 
 
 def test_equal_content_is_listed_once_and_invalid_products_with_their_error(gds, listed):
