@@ -1,7 +1,7 @@
 //! The stock GDS with one more tab, which fails, and one more widget type for the Dashboard tab: the
 //! browser tests check that the page contains the failure and that a dashboard shows the widget.
 
-use fgds::core::{Manifest, Plugin, Registry, Result, UiBundle};
+use fgds::core::prelude::*;
 
 const FILES: &[(&str, &[u8])] = &[("broken.js", include_bytes!("../ui/broken.js"))];
 const WIDGET_FILES: &[(&str, &[u8])] = &[("link-widget.js", include_bytes!("../ui/link-widget.js"))];

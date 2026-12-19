@@ -32,10 +32,13 @@ pub use pipeline::{PipelineOptions, RecordStream, Records, StreamEnd, StreamItem
 pub use plugin::*;
 pub use record::*;
 pub use registry::Registry;
-pub use router::{keep_decoded, Router};
-pub use runtime::{
-    framing_layers, named, open_read_only, preflight, stored_dictionary, Context, Core, Preflight, ShutdownToken,
-};
+pub use router::keep_decoded;
+pub use runtime::{Context, ShutdownToken};
+// For the binary that runs the plugins (`fgds`, `fgds-shell`), not for a plugin: outside the versioned interface.
+#[doc(hidden)]
+pub use router::Router;
+#[doc(hidden)]
+pub use runtime::{framing_layers, named, open_read_only, preflight, stored_dictionary, Core, Preflight};
 pub use status::{Status, StatusHandle};
 pub use supervisor::{report_fault, spawn_supervised};
 pub use text::{visible, visible_lines};
@@ -46,6 +49,19 @@ pub use async_trait::async_trait;
 pub use fgds_dictionary as dictionary;
 pub use fgds_dictionary::Dictionary;
 pub use {axum, bytes, clap, serde_json};
+
+/// What a plugin imports, `use fgds_core::prelude::*;`: the extension-point traits and what they take and
+/// give, records and their kinds, and the third-party crates those are written with. This is the
+/// versioned interface (CUS-11); the rest of the crate root serves the stock binary and the tests.
+pub mod prelude {
+    pub use crate::plugin::*;
+    pub use crate::record::*;
+    pub use crate::{async_trait, axum, bytes, clap, kinds, serde_json};
+    pub use crate::{keep_decoded, visible, visible_lines};
+    pub use crate::{ApiError, Context, Dictionary, Error, PluginConfig, Records, Registry, Result};
+    pub use crate::{RecordStream, StreamEnd, StreamItem};
+    pub use crate::{SendError, Sent, ShutdownToken, StatusHandle, Uplink};
+}
 
 /// Version of the extension-point interface and of the stock GDS.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
