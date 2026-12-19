@@ -1,7 +1,7 @@
 # Ground-truth fixtures
 
 Reference inputs and expected outputs taken from the Python F Prime GDS. The Rust GDS is tested
-against them (design: `docs/design/requirements-and-architecture.md`, section 6.1).
+against them (requirement MNT-11 of `docs/requirements.md`).
 
 - Source repository: `JPL-Devin/fprime-gds`, branch `devel`, commit `de71b640e9ad95d5d4e0b4aa49fc954de873575b`.
 - Tool versions: `VERSIONS.txt` (Python 3.12.16, fprime-tools 4.4.0, pytest 9.2.0, lark 1.3.1; the

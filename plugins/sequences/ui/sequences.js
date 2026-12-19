@@ -248,39 +248,38 @@ class SequencesTab extends LitElement {
     return html`
       <h2>Command Sequencer</h2>
       <div class="toolbar">
-        <span><input id="sequence-name" type="text" placeholder="Sequence name ending in .seq" ?disabled=${this.active}
+        <span><input id="sequence-name" type="text" aria-label="Sequence name" placeholder="Sequence name ending in .seq" ?disabled=${this.active}
           class=${this.named ? "" : "invalid"} @input=${(e) => { this.named = NAME.test(e.target.value); }}>
           ${this.named ? "" : html`<div id="sequence-name-error" class="error-text">${this.error || "Supply filename ending with .seq"}</div>`}</span>
-        <label><input id="sequence-directory" type="text" placeholder="/seq" value="/seq"
-          title="Remote directory for sequence uplink" ?disabled=${this.active}> Uplink Directory</label>
+        <label>Uplink Directory <input id="sequence-directory" type="text" placeholder="/seq" value="/seq"
+          title="Remote directory for sequence uplink" ?disabled=${this.active}></label>
+        <button id="sequence-open" @click=${() => this.field("sequence-file").click()}>Load</button>
+        <input id="sequence-file" type="file" accept=".seq" hidden @change=${(e) => this.open(e)}>
+        <button id="sequence-save" ?disabled=${this.active} @click=${() => this.saveAs()}>Save</button>
         <button id="sequence-build" ?disabled=${this.active} title="Compile the sequence to its binary"
           @click=${() => this.build()}>Build</button>
         <button id="sequence-binary" ?disabled=${!this.built} title="Save the binary of the last build"
           @click=${() => this.download(this.built.bytes, this.built.name)}>Save Binary</button>
         <button id="sequence-uplink" ?disabled=${this.active} title="Build the sequence and uplink its binary"
           @click=${() => this.uplink()}>Uplink</button>
-        <button id="sequence-run" ?disabled=${this.active || !this.uplinked}
+        <button class="action" id="sequence-run" ?disabled=${this.active || !this.uplinked}
           title="Run the last uplinked sequence via cmdSeq.CS_RUN" @click=${() => this.run()}>Run</button>
-        <button id="sequence-save" ?disabled=${this.active} @click=${() => this.saveAs()}>Save As</button>
-        <button id="sequence-open" @click=${() => this.field("sequence-file").click()}>Open</button>
-        <input id="sequence-file" type="file" accept=".seq" hidden @change=${(e) => this.open(e)}>
       </div>
-      <div id="sequence-error" class="error-text">${this.named ? this.error : ""}</div>
+      <div id="sequence-error" class="error-text" role="alert">${this.named ? this.error : ""}</div>
       <div id="sequence-editor"></div>
       <div id="sequence-signature" class="mono">${signature ? html`${signature.command.name}
         ${signature.command.params.map((p, i) => html` <span class=${i === signature.index ? "current" : ""}>${p.name}: ${p.type.name}</span>`)}`
         : html`<span class="muted">Ctrl-Space completes a command or an argument</span>`}</div>
       <h3>Build</h3>
-      <textarea id="sequence-result" rows="4" readonly .value=${this.output}></textarea>
-      <small>Sequence compilation output</small>
+      <textarea id="sequence-result" rows="4" readonly aria-label="Sequence compilation output" .value=${this.output}></textarea>
       ${this.problems.length ? html`<table class="gds" id="sequence-problems">
         <thead><tr><th>Line</th><th>Problem</th></tr></thead>
         <tbody>${this.problems.map((p) => html`<tr>
-          <td class="where mono" @click=${() => this.show(p)}>${p.line}:${p.column}</td><td class="text">${p.message}</td></tr>`)}</tbody>
-      </table>` : html`<div id="sequence-problems" class="muted">No problems found in the sequence.</div>`}`;
+          <td class="where mono" @click=${() => this.show(p)}><button title="Go to this place in the editor">${p.line}:${p.column}</button></td><td class="text">${p.message}</td></tr>`)}</tbody>
+      </table>` : html`<div id="sequence-problems" class="muted empty">No problems found in the sequence.</div>`}`;
   }
 }
 
 customElements.define("fgds-sequences", SequencesTab);
 
-export default { id: "sequences", title: "Sequences", element: "fgds-sequences" };
+export default { id: "sequences", title: "Sequences", element: "fgds-sequences", live: true };

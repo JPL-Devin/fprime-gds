@@ -77,18 +77,19 @@ class LogsTab extends LitElement {
   render() {
     const log = this.logs.find((l) => l.name === this.selected);
     return html`
+      <h2>Logs</h2>
       <gds-table id="logs-text" name="logs" latest="last" .columns=${COLUMNS} .rows=${this.lines} .version=${this.version}
         .controls=${html`
-          <label>Available Logs
+          <label>Log
             <select id="logs-select" @change=${(e) => this.choose(e.target.value)}>
               ${this.logs.map((l) => html`<option value=${l.name} ?selected=${l.name === this.selected}>${l.name}</option>`)}
             </select>
           </label>
           <a class="action secondary" id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text&limit=10000`}
             download=${`${this.selected}.log`} title=${log ? log.description : ""}>Download</a>
-          <span class="error-text">${this.problem}</span>`}></gds-table>`;
+          <span class="error-text" role="alert">${this.problem}</span>`}></gds-table>`;
   }
 }
 customElements.define("logs-tab", LogsTab);
 
-export default { id: "logs", title: "Logs", element: "logs-tab" };
+export default { id: "logs", title: "Logs", element: "logs-tab", live: true };

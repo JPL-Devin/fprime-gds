@@ -3,6 +3,13 @@
 import { LitElement, html } from "/ui/lit.js";
 
 const KIND = "fprime.channel";
+const STALE = 60000; // milliseconds after which the sample shown is marked as old
+
+// Whether a sample is old: the GDS received it more than a minute ago. A channel sent on change only
+// grows old while its value holds; one sent periodically grows old when it stops arriving.
+export function stale(record, now = Date.now()) {
+  return now - Date.parse(record.ground_time) > STALE;
+}
 
 // The row colour of the Python GDS page: none for a channel without limits; otherwise the
 // first limit the value is beyond ("red", "orange", "yellow"), or "ok" inside all of them.
@@ -51,7 +58,11 @@ class ChannelsTab extends LitElement {
       { key: "time", title: "Last Sample Time", class: "nowrap mono", text: ({ r }) => (r ? format.flightTime(r.flight_time) : "") },
       { key: "ground", title: "Ground time", class: "nowrap mono", text: ({ r }) => (r ? format.groundTime(r.ground_time) : "") },
       // How long ago the GDS received the sample shown: a channel that stopped arriving grows old.
+      // An old sample is marked, in the live run: in a stored run every sample is old.
       { key: "age", title: "Age", class: "nowrap mono", text: ({ r }) => (r ? format.age(r.ground_time) : ""),
+        cell: ({ r }) => (!r ? "" : this.gds.run.live && stale(r)
+          ? html`<span class="stale" title="No sample of this channel for more than a minute">${format.age(r.ground_time)}</span>`
+          : format.age(r.ground_time)),
         rank: ({ r }) => (r ? -Date.parse(r.ground_time) : -Infinity) },
       { key: "id", title: "Channel Id", class: "nowrap mono", text: ({ d }) => format.hexId(d.id) },
       { key: "name", title: "Channel Name", class: "nowrap", text: ({ d }) => d.name },
@@ -110,11 +121,11 @@ class ChannelsTab extends LitElement {
     const listed = () => this.querySelector("gds-table").view.map(({ d }) => d.name);
     return {
       key: "view", fixed: true,
-      title: html`<input type="checkbox" id="view-all" .checked=${this.view.length === this.definitions.length}
+      title: html`<input type="checkbox" id="view-all" aria-label="Every channel listed in the view" .checked=${this.view.length === this.definitions.length}
         @input=${(e) => this.setView(e.target.checked
           ? [...new Set([...this.view, ...listed()])]
           : this.view.filter((name) => !listed().includes(name)))}>`,
-      cell: ({ d }) => html`<input type="checkbox" class="in-view" .checked=${this.view.includes(d.name)}
+      cell: ({ d }) => html`<input type="checkbox" class="in-view" aria-label=${`${d.name} in the view`} .checked=${this.view.includes(d.name)}
         @input=${(e) => this.setView(e.target.checked ? [...this.view, d.name] : this.view.filter((name) => name !== d.name))}>`,
     };
   }
@@ -158,16 +169,17 @@ class ChannelsTab extends LitElement {
           <label><input type="checkbox" id="channels-all" .checked=${this.all}
             @change=${(e) => { this.all = e.target.checked; }}>Channels without a value</label>
           ${this.editing ? html`
-            <button class="action secondary" id="view-clear" @click=${() => this.setView([])}>Clear</button>
-            <a class="action secondary" id="view-save" download="current-view.txt"
-              href=${"data:text/plain;charset=utf-8," + encodeURIComponent(this.view.join("\n"))}>Save</a>
-            <label class="action secondary">Load<input type="file" id="view-load" hidden @input=${async (e) => {
+            <button id="view-clear" title="Take every channel out of the view" @click=${() => this.setView([])}>Clear View</button>
+            <button id="view-open" @click=${() => this.querySelector("#view-load").click()}>Load</button>
+            <input type="file" id="view-load" hidden @input=${async (e) => {
               this.setView((await e.target.files[0].text()).split(/\s/).map((name) => name.trim()));
               e.target.value = "";
-            }}></label>
+            }}>
+            <a class="action secondary" id="view-save" download="current-view.txt"
+              href=${"data:text/plain;charset=utf-8," + encodeURIComponent(this.view.join("\n"))}>Save</a>
             <button class="action" id="view-done" @click=${() => this.edit(false)}>Done</button>`
-          : html`<button class="action" id="view-edit" @click=${() => this.edit(true)}>Edit View</button>`}
-          <button class="action secondary" id="channels-clear" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>`}></gds-table>`;
+          : html`<button id="view-edit" @click=${() => this.edit(true)}>Edit View</button>`}
+          <button id="channels-clear" title="Empty the table; the GDS keeps its records" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>`}></gds-table>`;
   }
 }
 customElements.define("channels-tab", ChannelsTab);

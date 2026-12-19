@@ -28,10 +28,7 @@ pub const OPTION_DIR: &str = "dir";
 pub const OPTION_SETTLE_MS: &str = "settle-ms";
 pub const OPTION_MAX_BYTES: &str = "max-bytes";
 
-static FILES: StaticFiles = StaticFiles(&[
-    ("data-products.js", include_bytes!("../ui/data-products.js")),
-    ("lit-core.min.js", include_bytes!("../ui/lit-core.min.js")),
-]);
+static FILES: StaticFiles = StaticFiles(&[("data-products.js", include_bytes!("../ui/data-products.js"))]);
 
 pub struct DataProductsPlugin;
 

@@ -1,0 +1,44 @@
+# Changelog
+
+One line per change a user or a plugin author can see. Versions follow `Cargo.toml`.
+
+## 0.1.0
+
+First version.
+
+### GDS
+
+- `fgds run`: one process holding the flight link, the storage, the HTTP API and the page.
+- `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
+- Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
+- The link and the page listen on this machine only by default.
+- Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
+  by run and a free-space warning; `--storage memory`.
+- `--replay` serves the runs of a database without a link.
+- Configuration file `fgds.toml`; `fgds check` prints what would start.
+- A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+
+### Page
+
+- Tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard,
+  Advanced, Data Products.
+- One table on every tab: filter, sort, pages, follow latest, column choice, CSV export.
+- Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
+- Light and dark themes on every tab.
+- Channels marks a sample older than a minute as stale.
+- Sequences editor with completion and errors as the text is written.
+- Dashboard from a JSON definition file; a project adds widget types.
+- Controls are labelled and reachable by keyboard; column titles sort with Enter.
+
+### Tools
+
+- `fgds command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
+- `fgds repl` and `fgds tui`.
+- `fgds seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+
+### Interfaces
+
+- HTTP and WebSocket API version 1 under `/api/v1`.
+- Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
+- Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
+  handlers, storages, routes, tabs, dashboard widgets, subcommands.

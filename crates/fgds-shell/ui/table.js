@@ -179,7 +179,9 @@ class GdsTable extends LitElement {
       ${this.plain ? nothing : this.toolbar(first, first + page.length)}
       <table class="gds">
         <thead><tr>${columns.map((c) => (c.fixed ? html`<th data-col=${c.key}>${c.title}</th>`
-          : html`<th class="sortable" data-col=${c.key} @click=${() => this.sort(c.key)}>${c.title}${
+          : html`<th class="sortable" data-col=${c.key} tabindex="0" title="Sort by this column"
+            aria-sort=${order && order.key === c.key ? (order.ascending ? "ascending" : "descending") : "none"}
+            @click=${() => this.sort(c.key)} @keydown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.sort(c.key); } }}>${c.title}${
             order && order.key === c.key ? html` <span class="sort">${order.ascending ? "\u25BE" : "\u25B4"}</span>` : nothing}</th>`))}</tr></thead>
         <tbody>${page.map((row) => {
           const texts = this.texts(row).cells;

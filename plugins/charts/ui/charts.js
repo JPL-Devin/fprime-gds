@@ -43,11 +43,24 @@ function number(record, entry) {
 
 const flightMillis = (record) => record.flight_time.seconds * 1000 + record.flight_time.microseconds / 1000;
 
+// The colours of a chart are those of the theme shown: set before each drawing, so a change of theme is followed.
+function paint(chart) {
+  const theme = getComputedStyle(document.documentElement);
+  const colour = (name) => theme.getPropertyValue(name).trim();
+  chart.options.color = colour("--text");
+  for (const scale of Object.values(chart.options.scales)) {
+    scale.ticks.color = colour("--text");
+    scale.title.color = colour("--text");
+    scale.grid.color = colour("--border");
+  }
+  Object.assign(chart.data.datasets[0], { borderColor: colour("--accent"), backgroundColor: colour("--accent") });
+}
+
 function lineChart(canvas, label, data) {
   const clock = (ms) => new Date(ms).toLocaleTimeString();
   return new globalThis.Chart(canvas, {
     type: "line",
-    data: { datasets: [{ label, data, backgroundColor: "rgba(54, 162, 235, 0.5)", borderColor: "rgb(54, 162, 235)" }] },
+    data: { datasets: [{ label, data }] },
     options: {
       animation: false,
       parsing: false,
@@ -228,7 +241,7 @@ class ChartsTab extends LitElement {
     const box = panning ? null : document.createElement("div");
     if (box) {
       box.className = "chart-selection";
-      Object.assign(box.style, { position: "absolute", background: "rgba(54, 162, 235, 0.25)", pointerEvents: "none" });
+      Object.assign(box.style, { position: "absolute", background: "var(--accent)", opacity: "0.25", pointerEvents: "none" });
       canvas.parentElement.append(box);
     }
     const inside = (e) => [Math.min(Math.max(e.offsetX, area.left), area.right), Math.min(Math.max(e.offsetY, area.top), area.bottom)];
@@ -363,6 +376,7 @@ class ChartsTab extends LitElement {
     }
     y.min = view.y ? view.y.min : undefined;
     y.max = view.y ? view.y.max : undefined;
+    paint(drawn);
     drawn.update("none");
     const canvas = drawn.canvas;
     canvas.dataset.points = String(data.length);
@@ -389,13 +403,13 @@ class ChartsTab extends LitElement {
     return html`
       <h2>Charts</h2>
       <div class="toolbar">
-        <button id="chart-add" @click=${() => this.add()}>Add Chart</button>
+        <button class="action" id="chart-add" @click=${() => this.add()}>Add Chart</button>
         <button id="chart-lock" class=${this.locked ? "active" : ""} aria-pressed=${this.locked ? "true" : "false"}
           @click=${() => { this.locked = !this.locked; }}>Lock Scale</button>
-        <button id="chart-save" @click=${() => this.save()}>Save</button>
         <button id="chart-open" @click=${() => this.querySelector("#chart-load").click()}>Load</button>
         <input id="chart-load" type="file" hidden @change=${(e) => this.load(e)}>
-        <button id="chart-help" @click=${() => { this.help = !this.help; }}>Help</button>
+        <button id="chart-save" @click=${() => this.save()}>Save</button>
+        <button id="chart-help" aria-expanded=${this.help ? "true" : "false"} @click=${() => { this.help = !this.help; }}>Help</button>
       </div>
       ${this.uncharted.length ? html`<p id="chart-uncharted" class="note" role="alert">Not loaded, a channel that is not a number cannot be charted: ${this.uncharted.join(", ")}</p>` : ""}
       ${this.unknown.length ? html`<p id="chart-unknown" class="note" role="alert">Not loaded, no such channel in the dictionary: ${this.unknown.join(", ")}</p>` : ""}
@@ -419,7 +433,7 @@ class ChartsTab extends LitElement {
           </div>
           <div class="chart-body" ?hidden=${chart.collapsed}>
           <div class="toolbar">
-            <select class="chart-channel" .value=${chart.selected}
+            <select class="chart-channel" aria-label="Channel" .value=${chart.selected}
               @change=${(e) => this.change(chart, { selected: e.target.value })}>
               <option value="" ?selected=${!chart.selected}>Select a Channel</option>${options(chart.selected)}
             </select>
@@ -477,6 +491,7 @@ class ChartWidget extends HTMLElement {
       const kept = data.findIndex((point) => point.x >= now - span);
       data.splice(0, kept < 0 ? data.length : kept);
       Object.assign(this.chart.options.scales.x, { min: now - span, max: now });
+      paint(this.chart);
       this.chart.update("none");
       canvas.dataset.points = String(data.length);
     };
@@ -496,4 +511,4 @@ class ChartWidget extends HTMLElement {
 }
 customElements.define("gds-widget-chart", ChartWidget);
 
-export default { id: "charts", title: "Charts", element: "charts-tab" };
+export default { id: "charts", title: "Charts", element: "charts-tab", live: true };

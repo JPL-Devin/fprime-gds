@@ -184,7 +184,7 @@ def check_server():
         assert tabs and tabs[0]["title"] == "Data Products", tabs
         status, module, _ = get(tabs[0]["module"], raw=True)
         assert status == 200 and b'customElements.define("data-products-tab"' in module
-        status, lit, headers = get("/ui/plugins/data-products/lit-core.min.js", raw=True)
+        status, lit, headers = get("/ui/lit.js", raw=True)
         assert status == 200 and headers["content-type"].startswith("text/javascript") and b"LitElement" in lit
         assert b"unsafeHTML" not in module and b"innerHTML" not in module
         step("the tab is listed and its module and Lit are served from the binary")

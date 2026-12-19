@@ -72,7 +72,7 @@ class FgdsUplink extends FilesTab {
     const data = this.data || { files: [], paused: false, link: "" };
     const post = (path) => () => this.act(() => this.gds.api.post("/files/uplink" + path, {}));
     const active = (t) => t.state === "queued" || t.state === "transferring";
-    const button = (label, click, name = "") => html`<button class="action secondary ${name}" @click=${click}>${label}</button>`;
+    const button = (label, click, name = "") => html`<button class=${name} @click=${click}>${label}</button>`;
     const control = (t) => (t.staged
       ? html`${button("Remove", () => { this.staged = this.staged.filter((item) => item !== t); })}
           ${button("Select Packets", () => { this.packetError = ""; this.editing = t; }, "select-packets")}`
@@ -81,17 +81,17 @@ class FgdsUplink extends FilesTab {
       <h2>File Uplink</h2>
       <div class="toolbar">
         <label>Destination Folder <input id="directory" title="Destination folder path on the spacecraft where files will be uploaded" placeholder="/path/to/destination/folder"></label>
-        <label class="action secondary" title="Select files to upload">Add Files
-          <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}></label>
+        <button id="files-add" title="Select files to upload" @click=${() => this.renderRoot.querySelector("#files").click()}>Add Files</button>
+        <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}>
         <button class="action" id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
         ${data.paused || !data.files.length
-          ? html`<button class="action secondary" id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
-          : html`<button class="action secondary" id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
-        <button class="action secondary" id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
+          ? html`<button id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
+          : html`<button id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
+        <button id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
       </div>
       <div class="toolbar">
         <span>Queue: <strong>${data.paused ? "paused" : "running"}</strong>, link: ${data.link}</span>
-        <span class="error-text">${this.error}</span>
+        <span class="error-text" role="alert">${this.error}</span>
       </div>
       ${(this.notices || []).map((notice) => html`<p class="note uplink-notice">${notice}</p>`)}
       ${this.refused.map((item, n) => html`<p class="error-text uplink-refused">REFUSED, not uplinked: ${item.name}: ${item.reason}
@@ -113,4 +113,4 @@ class FgdsUplink extends FilesTab {
 
 customElements.define("fgds-uplink", FgdsUplink);
 
-export default { id: "uplink", title: "Uplink", element: "fgds-uplink" };
+export default { id: "uplink", title: "Uplink", element: "fgds-uplink", live: true };

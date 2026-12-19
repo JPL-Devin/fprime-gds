@@ -98,7 +98,7 @@ class EventsTab extends LitElement {
           </label>
           <span class="severities">${SEVERITIES.map((s) => html`<label class="sev-${s}"><input type="checkbox" data-severity=${s}
             .checked=${this.severities.has(s)} @change=${(e) => this.toggleSeverity(s, e.target.checked)}>${s}</label>`)}</span>
-          <button class="action secondary" id="events-clear" @click=${() => this.clear()}>Clear All</button>`}></gds-table>`;
+          <button id="events-clear" title="Empty the table; the GDS keeps its records" @click=${() => this.clear()}>Clear All</button>`}></gds-table>`;
   }
 }
 customElements.define("events-tab", EventsTab);

@@ -182,7 +182,7 @@ customElements.define("gds-widget-events", class extends Widget {
           <td class="nowrap mono">${format.flightTime(r.flight_time)}</td><td class="nowrap">${r.body.name}</td>
           <td class="nowrap">${r.body.severity}</td><td class="text">${r.body.display_text}</td></tr>`)}</tbody>
       </table>
-      ${this.events.length ? "" : html`<div class="muted">No event since the dashboard was shown.</div>`}`;
+      ${this.events.length ? "" : html`<div class="muted empty">No events since the dashboard was shown.</div>`}`;
   }
 });
 
@@ -228,7 +228,7 @@ customElements.define("gds-widget-command", class extends Widget {
     if (!command) return problem(`No such command in the dictionary: ${JSON.stringify(this.options.command)}`);
     return html`<form @submit=${(event) => this.send(event, command)}>
       ${Array.isArray(this.options.args) ? "" : command.formalParams.map((param) => this.input(param))}
-      <button class="action" ?disabled=${this.sending} title=${command.name}>${text(this.options.label) || command.name}</button>
+      <button class="action" ?disabled=${this.sending || !this.gds.run.live} title=${command.name}>${text(this.options.label) || command.name}</button>
       <span class=${this.failed ? "error-text" : "sent"} role="status">${this.message}</span>
     </form>`;
   }

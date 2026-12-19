@@ -9,7 +9,7 @@ const TRANSFERS = [
 const FILES = [
   { key: "file", title: "File", text: (f) => f.name },
   { key: "size", title: "Size", class: "nowrap", text: (f) => `${f.size} bytes`, rank: (f) => f.size },
-  { key: "download", title: "", fixed: true, cell: (f) => link(f.name) },
+  { key: "download", title: "Control", fixed: true, cell: (f) => link(f.name) },
 ];
 
 class FgdsDownlink extends FilesTab {
@@ -20,7 +20,7 @@ class FgdsDownlink extends FilesTab {
     const data = this.data || { transfers: [], files: [] };
     return html`
       <h2>File Downlink</h2>
-      <div class="error-text">${this.error}</div>
+      <div class="error-text" role="alert">${this.error}</div>
       <gds-table id="downlink-table" name="downlink" .columns=${TRANSFERS} .rows=${data.transfers} .rowClass=${rowClass}></gds-table>
       <h3>Files</h3>
       <gds-table id="downlink-files" name="downlink-files" .columns=${FILES} .rows=${data.files}></gds-table>`;
@@ -29,4 +29,4 @@ class FgdsDownlink extends FilesTab {
 
 customElements.define("fgds-downlink", FgdsDownlink);
 
-export default { id: "downlink", title: "Downlink", element: "fgds-downlink" };
+export default { id: "downlink", title: "Downlink", element: "fgds-downlink", live: true };

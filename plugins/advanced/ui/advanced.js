@@ -100,9 +100,9 @@ class AdvancedTab extends LitElement {
         <dt>Warnings</dt><dd>${s.warnings.join("; ") || "none"}</dd>
       </dl>
       <div class="toolbar">
-        <button class="action secondary" id="link-enable" ?disabled=${!this.gds.run.live} @click=${() => this.link(true)}>Enable link</button>
-        <button class="action secondary" id="link-disable" ?disabled=${!this.gds.run.live} @click=${() => this.link(false)}>Disable link</button>
-        <span id="advanced-message">${this.message}</span>
+        <button id="link-enable" ?disabled=${!this.gds.run.live} @click=${() => this.link(true)}>Enable link</button>
+        <button id="link-disable" ?disabled=${!this.gds.run.live} @click=${() => this.link(false)}>Disable link</button>
+        <span id="advanced-message" role="status">${this.message}</span>
       </div>
       <h3>Miscellaneous</h3>
       <label title="When set, any channel received will update the displayed value. Otherwise only channels with newer timestamps update the displayed value.">
@@ -113,7 +113,7 @@ class AdvancedTab extends LitElement {
       <h3>Problems</h3>
       <gds-table id="advanced-problems" name="problems" latest="last" .columns=${this.problemColumns} .rows=${this.problems}
         .version=${this.version} .rowClass=${() => "outcome-failed"} .rowId=${(r) => r.seq}
-        .controls=${html`<button class="action secondary" id="problems-clear" @click=${() => this.clear()}>Clear</button>`}></gds-table>
+        .controls=${html`<button id="problems-clear" title="Empty the table; the GDS keeps its records" @click=${() => this.clear()}>Clear All</button>`}></gds-table>
       <h3>Received, by record kind</h3>
       <gds-table id="advanced-kinds" name="kinds" plain .columns=${this.kindColumns} .rows=${this.kinds.map((k) => ({ ...k, received: s.counters[`kind.${k.id}`] || 0 }))}></gds-table>
       <h3>Counters</h3>

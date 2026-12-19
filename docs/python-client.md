@@ -106,7 +106,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `data_callback` of the API and of the histories | The hook by which the pipeline fed the histories; here one reader thread does it. A test that wants every record registers a subhistory |
 | `TimeoutException` | Internal to the `SIGALRM` time-out |
 | `pipeline.client_socket` and the rest of `pipeline` | Tests used it to write raw bytes to the ZeroMQ bus of the Python GDS; `fgds` has no such bus. `fgds send-raw` sends raw bytes |
-| `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes (docs/design/deviations.md). Use `await_data_product`, or `fgds dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
+| `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes ([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md)). Use `await_data_product`, or `fgds dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
 
 Values differ from the Python GDS in one way: an array or a struct is a `list` or a `dict`, not a wrapper
 object. 64-bit integers, which the API writes as text, are `int` in events and telemetry.

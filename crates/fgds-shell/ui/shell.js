@@ -310,7 +310,7 @@ customElements.define("gds-value", GdsValue);
 
 // ---- tabs -----------------------------------------------------------------------------
 
-const tabs = []; // {id, title, module, button, panel, definition, error}
+const tabs = []; // {id, title, module, button, panel, definition, error, unavailable}
 
 function errorPanel(tab, error) {
   const panel = document.createElement("div");
@@ -320,6 +320,21 @@ function errorPanel(tab, error) {
     <h2>The tab “${tab.title}” failed</h2>
     <div>Plugin <b class="plugin">${tab.id}</b> (${tab.module}) could not be shown. The other tabs keep working.</div>
     <pre class="mono">${String((error && (error.stack || error.message)) || error)}</pre>
+  `, panel);
+  return panel;
+}
+
+// A tab that works on the live GDS only (`live: true` in its module) is not shown with a stored run:
+// what it would show and do is of the live run.
+const UNAVAILABLE = "Not available while a stored run is shown";
+function unavailablePanel(tab) {
+  const panel = document.createElement("div");
+  panel.className = "unavailable-panel";
+  panel.dataset.unavailable = tab.id;
+  render(html`
+    <h2>${tab.title}</h2>
+    <div>${UNAVAILABLE}: this tab works on the live GDS only, and run ${gds.run.number} is read from the database.
+      Choose the live run in the run selector of the header to use it.</div>
   `, panel);
   return panel;
 }
@@ -339,6 +354,11 @@ function mount(tab) {
   const main = document.querySelector("#tab");
   try {
     if (tab.error) throw tab.error;
+    if (tab.unavailable) {
+      tab.panel = unavailablePanel(tab);
+      main.append(tab.panel);
+      return;
+    }
     if (!customElements.get(tab.definition.element)) {
       throw new Error(`custom element <${tab.definition.element}> is not defined by the module`);
     }
@@ -474,7 +494,7 @@ async function start() {
   const listed = await (await fetch("/ui/tabs")).json();
   const modules = []; // without a title: loaded for `setup` only (a renderer, an input)
   for (const entry of listed) {
-    const tab = { id: entry.id, title: entry.title, module: entry.module, panel: null, error: null, definition: {} };
+    const tab = { id: entry.id, title: entry.title, module: entry.module, panel: null, error: null, unavailable: false, definition: {} };
     if (!entry.title) { modules.push(tab); continue; }
     tab.button = document.createElement("button");
     tab.button.textContent = entry.title;
@@ -500,6 +520,9 @@ async function start() {
       tab.definition = module.default || {};
       if (!tab.definition.element) throw new Error("the module has no default export naming its element");
       if (tab.definition.setup) await tab.definition.setup(gds);
+      tab.unavailable = !gds.run.live && tab.definition.live === true;
+      tab.button.classList.toggle("unavailable", tab.unavailable);
+      if (tab.unavailable) tab.button.title = UNAVAILABLE;
     } catch (error) {
       tab.error = error;
       tab.button.classList.add("failed");

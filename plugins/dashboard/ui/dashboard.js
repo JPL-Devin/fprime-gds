@@ -80,7 +80,7 @@ class DashboardTab extends LitElement {
     return html`
       <h2 id="dashboard-title">${title || "Dashboard"}</h2>
       <div class="toolbar">
-        <button id="dashboard-open" @click=${() => this.querySelector("#dashboard-file").click()}>Load Dashboard File</button>
+        <button id="dashboard-open" title="Load a dashboard definition file (JSON)" @click=${() => this.querySelector("#dashboard-file").click()}>Load</button>
         <input id="dashboard-file" type="file" accept=".json,application/json" hidden @change=${(e) => this.open(e)}>
         <button id="dashboard-save" ?disabled=${!loaded} @click=${() => this.save()}>Save</button>
         <button id="dashboard-close" ?disabled=${!loaded} @click=${() => this.close()}>Close</button>

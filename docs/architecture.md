@@ -1,0 +1,253 @@
+# Architecture
+
+How `fgds` is built. What it must do is in [requirements.md](requirements.md) (the identifiers such as `STO-9`
+name its rows); how to extend it is in [plugins.md](plugins.md).
+
+## Overview
+
+One process on an asynchronous runtime (`tokio`). A small core owns the path of the data; every feature is a
+plugin crate compiled into the binary. Nothing is loaded at run time.
+
+```mermaid
+flowchart LR
+  FSW[Flight software]
+  subgraph Plugins
+    AD[Adapter]
+    FR[Framing layers]
+    DEC[Decoders]
+    ENC[Encoders]
+    H[Handlers]
+    ST[Storage]
+    RT[Routes]
+    TAB[Tabs]
+  end
+  subgraph Core[fgds-core]
+    RTR[Router]
+    PIPE[Record pipeline: number, store, then broadcast]
+    UP[Uplink service]
+    STAT[Status]
+  end
+  subgraph Shell[fgds-shell]
+    API[Record API, stream, page]
+  end
+  FSW <--> AD
+  AD -- bytes --> FR -- packets --> RTR --> DEC -- records --> PIPE
+  PIPE --> ST
+  PIPE --> H
+  H -- records --> PIPE
+  PIPE --> API
+  ST --> API
+  API --> RT
+  RT -- requests --> UP
+  H -- packets --> UP
+  UP --> ENC
+  UP -- packets --> FR -- bytes --> AD
+  UP -- sent records --> PIPE
+  API <--> TAB
+  API <--> CLI[Command-line tools]
+  API <--> PY[Python client]
+```
+
+The crates, each depending only on those to its left:
+
+```
+fgds-dictionary  →  fgds-core  →  fgds-shell, plugins/*  →  fgds
+```
+
+| Crate | Content |
+|---|---|
+| `crates/fgds-dictionary` | The dictionary model; encoding and decoding of F Prime types; command argument encoding |
+| `crates/fgds-core` | Records, pipeline, router, uplink service, status, configuration, registry, the extension-point traits (`plugin.rs`), test doubles (`testing`) |
+| `crates/fgds-shell` | The web server: record API, WebSocket stream, the page and its shared modules |
+| `crates/fgds-offline` | What the offline tools share (dictionary file handling, sequence JSON, checksum). A library, because plugins may not depend on each other |
+| `crates/fgds` | `Gds::builder` and the stock binary: the one place that lists the plugins |
+| `plugins/*` | One crate per feature, holding its backend, routes, tab and subcommands. Omitting the crate removes the feature |
+| `python/fgds_client` | Python client and pytest fixture ([python-client.md](python-client.md)) |
+| `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
+
+`scripts/check.sh` reads the crate graph and fails when a plugin depends on another plugin.
+
+## What is a plugin
+
+| Extension point | Active | Chosen by | Stock plugins |
+|---|---|---|---|
+| Adapter | one | `--comm` | `comm-tcp` (`tcp-server`, `tcp-client`), `comm-udp` (`udp`), `comm-uart` (`uart`) |
+| Framing layer and profile | an ordered list of layers | `--framing`, or `framing_layers` in the configuration file | `framing-fprime` (profile `fprime`), `framing-ccsds` (profile `ccsds`) |
+| Decoder | one per match rule | registration | `events`, `channels`, `files`, `data-products` |
+| Encoder | one per request kind | registration | `commands` |
+| Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index), `logs` |
+| Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
+| Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
+| Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
+| Subcommand | many, one name each | registration | `online`, `repl`, `files`, `sequences`, `params`, `data-products` |
+
+A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
+configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
+cannot work without (`Manifest::requires_kinds`, `requires_routes`); `fgds run` and `fgds check` refuse a set
+in which one is missing.
+
+## What is not a plugin
+
+| Item | Reason |
+|---|---|
+| Registry, record pipeline, uplink service, status, configuration, supervisor | They are what plugins plug into: ordering, storage before broadcast and fault containment must hold for every plugin |
+| Router | A lookup table built at start from the match rules of the decoders. A rule with metadata conditions wins over a packet type alone; two rules that can match the same packet with equal precedence fail the start. A packet no rule matches is recorded. Projects change what goes where by registering decoders |
+| Dictionary library | Every decoder, encoder and tool needs the same typed model, and it appears in trait signatures |
+| Server shell | Every route passes through it (body size limit, JSON errors, security headers, containment), and the page host and the stream are needed before any tab exists |
+| `fgds run`, `fgds check`, the launcher of the flight application | They compose and start the plugins |
+
+## Records
+
+The record is the only data model shared by plugins, storage, the API, the page and Python
+(`crates/fgds-core/src/record.rs`):
+
+| Field | Meaning |
+|---|---|
+| `seq` | Assigned by the pipeline; the total order and the cursor of the API. Never reused, also across runs |
+| `run` | The run that received it |
+| `ground_time` | When the GDS accepted it |
+| `kind` | For example `fprime.event`; registered by a plugin with a `KindSpec` |
+| `flight_time` | Display only, never used for ordering |
+| `id` | Event, channel or opcode identifier, when there is one |
+| `entity` | Set for records that update one thing (a sent command, a transfer, a product): the latest record of an entity is its state |
+| `stored` | False only for a record delivered while storage was failed |
+| `raw` | The source bytes of this item |
+| `meta` | Facts from the framing layers (application identifier, virtual channel) |
+| `body` | The decoded content as JSON, including the text shown (`display_text`), so an old run shows what was shown |
+
+The set of kinds is open. Storage, the record API, the stream and the Python client handle any kind without
+knowing it. A `KindSpec` names the body fields a client may filter on and the fields a text search reads; a
+transient kind (file data packets) is delivered to handlers only and never stored. Nothing is deleted or
+overwritten, and no plugin has its own table.
+
+## The pipeline
+
+For every record published, in this order:
+
+1. The pipeline assigns `seq` and `ground_time`. Sequence numbers are reserved in the storage ahead of use.
+2. The record enters a bounded queue to the storage, which commits in batches. Records of the uplink service
+   have their own queue, taken first, so commanding never waits behind telemetry.
+3. After its batch is committed, the record is broadcast to the subscribers: handlers and stream clients.
+
+So a record is never live before it is stored, and `seq` is the same order in storage and on the stream. A
+subscriber that names a starting `seq` gets the stored records after it, then the live ones, with no gap and no
+repeat. A stream client that falls too far behind is told its last `seq` and disconnected.
+
+A commit that fails or takes more than 2 s puts storage in state `failed`. Records are then broadcast at once
+with `stored: false` and are not kept for a later write. One batch at a time is offered to the storage again;
+when one is accepted, a `gds.storage_gap` record gives the range that was not stored and a
+`gds.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
+
+## Sending
+
+Everything sent goes through the uplink service (`uplink.rs`), so every send is validated, recorded and seen by
+every client. A request names a kind (`command`); the encoder of that kind checks it against the dictionary
+and returns the packet and the body of the record published for the send.
+
+| Outcome | Record | HTTP answer |
+|---|---|---|
+| The encoder refuses the request | `outcome: rejected`, with the reason | 422 `invalid` |
+| The link is down or disabled | `outcome: rejected` | 503 `link_down` |
+| The write fails or does not finish | `outcome: failed` | 502 `send_failed` |
+| Sent | `outcome: sent` | 200 with the `seq` of the record |
+| Dry run | none | 200 with the packet in hexadecimal |
+
+A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
+and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.
+
+## Start, stop and faults
+
+Start order: configuration and dictionary; `register` of every plugin and the conflict checks; storage open and
+a new run; handlers; the web server; the link, last; then the flight application, when one is named. Stop is the
+reverse and ends with a storage flush. `fgds check` does everything up to the conflict checks and prints what
+would start.
+
+| Fault | What happens |
+|---|---|
+| Panic in a handler, a route or an adapter | Caught by the supervisor, published as `gds.plugin_fault` and shown in the status. The adapter is rebuilt; a handler stays stopped. A route answers 500 and the next request is served |
+| Panic or error in a decoder or a framing layer | Caught around the call: the input becomes a `gds.decode_error` or `raw.discarded` record, and a framing layer that panicked is rebuilt |
+| A tab module that fails to load, or an element that throws | The page shows an error panel naming the plugin; the other tabs work |
+| Link lost | State `disconnected`, a new attempt every second; sends are refused |
+| Link disabled by an operator | Adapter closed, state `disabled`, no attempt until enabled |
+| Storage failure, full disk, commit that hangs | The failure path of the pipeline, above |
+| Plugin code that blocks without yielding | A handler stalls itself only. A decoder or framing layer stalls the link; this is not detected |
+
+With `--read-only` (and `fgds run --replay`) the storage is opened without starting a run, the link and the
+handlers are not started, and publishing is refused.
+
+SQLite is synchronous: `storage-sqlite` owns one writer thread and four read connections and never runs a
+query on a runtime thread. Its schema is three tables (`meta`, `runs`, `records`); one SQL step per schema
+version migrates an older file after copying it to `<file>.bak`.
+
+## The page
+
+Standard custom elements and plain ES modules, embedded in the binary with `include_bytes!` and served by the
+shell. There is no build step and no in-browser template compilation, so the page runs under a content
+security policy that allows scripts from the GDS only. Lit is the one copy served at `/ui/lit.js`; other
+vendored files are listed in [THIRD_PARTY.md](../THIRD_PARTY.md).
+
+A tab is a module embedded in its plugin crate. Its default export names the tab and the custom element the
+module defines:
+
+```js
+export default { id: "notes", title: "Notes", element: "notes-tab" };
+```
+
+`live: true` in that object says the tab works on the live GDS only: while a stored run is shown, the shell
+puts a panel with that reason in its place. An optional `setup(gds)` is called once, before any tab is shown.
+
+The shell (`crates/fgds-shell/ui/shell.js`) sets the property `gds` of every tab element:
+
+| Member | Purpose |
+|---|---|
+| `gds.api.get(path)`, `gds.api.post(path, body)` | Calls of `/api/v1`; a refusal is thrown with the message of the API |
+| `gds.records.subscribe(query, callback)` | Stored records after a sequence number, then live ones; one WebSocket per subscription, opened again after a cut. Returns the function that ends it |
+| `gds.records.follow(query, callback)` | The same for a table: the history of the run shown, then the live records when that run is the live one |
+| `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
+| `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |
+| `gds.run` | `{ number, live }`: the run shown and whether it is the live one |
+| `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)` |
+| `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |
+| `gds.settings`, `gds.session` | Values kept by the browser, across reloads and for one window |
+| `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |
+
+`<gds-table>` (`crates/fgds-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
+column choice and CSV export. The shared style sheet (`shell.css`) defines the colours as variables for the
+light and the dark theme; a tab uses the variables and no colour of its own.
+
+A Dashboard widget is a custom element named `gds-widget-<type>`; the Dashboard creates whatever element the
+definition names and shows a placeholder for a name nothing defines ([dashboard.md](dashboard.md)).
+
+Values are placed in the page as text. The HTML-injection helpers of Lit (`unsafeHTML` and its relatives) are
+not used anywhere.
+
+## Dependencies
+
+Direct dependencies are those of `[workspace.dependencies]` in `Cargo.toml` and of the plugin that alone needs
+one. `cargo deny check` (`deny.toml`) checks licences and advisories.
+
+| Need | Crate |
+|---|---|
+| Asynchronous runtime | `tokio` |
+| Web server and WebSocket | `axum` |
+| Database | `rusqlite`, SQLite bundled |
+| Command line | `clap` |
+| JSON, configuration file | `serde`, `serde_json`, `toml` |
+| HTTP and WebSocket client of the command-line tools | `reqwest`, `tokio-tungstenite` |
+| Prompt and panes of `fgds repl` and `fgds tui` | `rustyline`, `ratatui` with `crossterm` |
+| Logging, errors | `tracing`, `thiserror` |
+| Checksums, hashes, time, base64 | `crc`, `sha2`, `time`, `base64` |
+
+The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
+are re-exported by `fgds-core`; a plugin uses them through it.
+
+## Decisions
+
+- One process, one link. The tools are subcommands; the ones that need a running GDS use its HTTP API.
+- Plugins are composed at compile time. A project builds its own binary from the stock plugins and its own.
+- Records are stored before they are shown, in one append-only table; a start is a run with its own dictionary.
+- The GDS listens on the local machine by default, for the API and for the flight link. There is no access
+  control: any program on the machine can use it, including sending commands.
+- The page is custom elements with Lit and no build step.
+- `CmdSequencer` sequences are compiled in Rust; `FpySequencer` files are uplinked only.
+- When the link drops, the uplink queue pauses and waits for an operator.

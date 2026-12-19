@@ -85,6 +85,16 @@ def stock(browser, gds):
         .some((cell) => cell.textContent === '{COUNTER}')""")
     before = counter(page)
 
+    # A sample received more than a minute ago is marked in its Age cell; a fresh one is not.
+    age = page.locator(f"#channels-table tr:has(td[data-col=name]:text-is('{COUNTER}')) td[data-col=age] .stale")
+    assert age.count() == 0
+    page.evaluate("() => { window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
+    expect(age).to_have_count(1)
+    assert "stale" in age.evaluate("(e) => getComputedStyle(e, '::after').content")
+    page.evaluate("() => { Date.now = window.realNow; }")
+    expect(age).to_have_count(0)
+    step("Channels: a sample older than a minute is marked stale in its Age cell")
+
     # `channels_display_last_received` of the Advanced tab: ticked at first; cleared, a sample with a later time
     # is still shown. (A sample with an earlier time is not sent by Ref: that part of the rule is not checked here.)
     show(page, "advanced")
@@ -1543,6 +1553,12 @@ def tables(browser):
         assert page.is_disabled("#command-send")
         show(page, "events")
         assert page.locator("#events-table tbody tr").count() == 3  # nothing of the live run
+        # The tabs that work on the live GDS only say so instead of showing it.
+        for tab in ("uplink", "downlink", "charts", "logs", "sequences"):
+            show(page, tab)
+            expect(page.locator(f"[data-unavailable={tab}]")).to_contain_text("Not available while a stored run is shown")
+            assert page.locator(ELEMENTS[tab]).count() == 0
+        show(page, "events")
         page.screenshot(path=f"{OUT}/stored-run.png")
         page.select_option("#run-select", "2")
         page.wait_for_selector("body[data-ready=true]")

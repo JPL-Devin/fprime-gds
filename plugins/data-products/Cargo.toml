@@ -13,7 +13,7 @@ fgds-core = { workspace = true }
 crc = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-# Not in the workspace list yet: content hash (section 5) and zlib inflation (deviations.md).
+# Not in the workspace list yet: content hash and zlib inflation of data products.
 sha2 = "0.10"
 miniz_oxide = "0.8"
 

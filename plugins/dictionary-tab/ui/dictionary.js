@@ -86,6 +86,7 @@ class DictionaryTab extends LitElement {
     const section = SECTIONS.find((s) => s.id === this.section);
     const { columns, rows } = this.table(section);
     return html`
+      <h2>Dictionaries</h2>
       <dl class="facts" id="dictionary-version">
         <dt>Deployment</dt><dd>${meta.deploymentName || ""}</dd>
         <dt>Project version</dt><dd data-field="project-version">${meta.projectVersion || ""}</dd>
@@ -97,7 +98,7 @@ class DictionaryTab extends LitElement {
         ${SECTIONS.map((s) => html`<button role="tab" data-section=${s.id} aria-selected=${String(s.id === this.section)}
           @click=${() => { this.section = s.id; }}>${s.title} (${(s.source(dictionary) || []).length})</button>`)}
       </div>
-      <h2>${section.title} Dictionary</h2>
+      <h3>${section.title}</h3>
       <gds-table id="dictionary-table" name="dictionary" .columns=${columns} .rows=${rows}></gds-table>`;
   }
 }

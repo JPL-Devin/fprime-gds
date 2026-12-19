@@ -1,13 +1,76 @@
-# F Prime GDS in Rust (work in progress)
+# fgds: the F Prime Ground Data System in Rust
 
-A from-scratch re-implementation of the F Prime Ground Data System in Rust. This branch shares no history with the Python GDS; it lives here until it gets its own repository.
+`fgds` is a ground data system for [F Prime](https://github.com/nasa/fprime) flight software. One program
+holds the link to the flight software, stores everything it receives, and serves a web page, an HTTP API and
+the command-line tools. It does the work of `fprime-gds` for the same flight software and is written from
+scratch: one process, a database of records, and plugins compiled into the binary.
 
-- [Requirements and architecture](docs/design/requirements-and-architecture.md): the approved baseline. Read it before changing anything.
-- [Comparison with YAMCS](docs/design/yamcs-comparison.md): what was adopted from YAMCS and what was not.
-- [Running fgds](docs/operations.md): one command for the GDS and the flight application, where the link listens, the run directory, the database.
-- [fgds repl](docs/repl.md): an interactive prompt on a running GDS.
-- [fgds tui](docs/tui.md): the same prompt on a screen of three panes.
-- [The web page](docs/web-page.md): the header, the tables, Commanding and Advanced.
-- [Dashboard](docs/dashboard.md): the definition file of the Dashboard tab, and how a plugin adds a widget type.
-- [Python client](docs/python-client.md): scripting and integration tests (`fgds_client`, the `fprime_test_api` fixture), compared with the test API of the Python GDS.
-- [HANDOFF.md](HANDOFF.md): current state, decisions and next steps.
+![The Events tab of fgds connected to Ref](docs/img/page.png)
+
+## Build
+
+You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)) and a C compiler.
+
+```
+git clone -b devin/1795279000-rust-gds-integration https://github.com/JPL-Devin/fprime-gds.git
+cd fprime-gds
+cargo build --release
+```
+
+The program is `target/release/fgds`. The Rust GDS lives on this branch, which shares no history with the
+Python GDS of the same repository.
+
+## Quick start with Ref
+
+Build the `Ref` deployment of F Prime, if you have not, in an fprime checkout with its virtual environment
+active:
+
+```
+cd fprime/TestDeploymentsProject/Ref
+fprime-util generate
+fprime-util build
+```
+
+Then, from the `fprime-gds` directory:
+
+```
+target/release/fgds run --deployment ../fprime/TestDeploymentsProject/build-artifacts/Linux/Ref --open
+```
+
+This starts the GDS, starts `Ref`, and opens `http://127.0.0.1:5000` in the browser. The header shows
+`Link connected` within a second or two.
+
+To send a command: on the Commanding tab choose `CdhCore.cmdDisp.CMD_NO_OP`, press `Send Command`, and see
+its events on the Events tab. Or from another terminal:
+
+```
+target/release/fgds command-send CdhCore.cmdDisp.CMD_NO_OP
+target/release/fgds events --history --no-follow
+```
+
+Ctrl-C stops the GDS and `Ref`. What was received is in `logs/<start time>/`.
+
+For flight software you start yourself, give the dictionary alone; the GDS listens for it on
+`127.0.0.1:50000`:
+
+```
+target/release/fgds run --dictionary <path to the JSON dictionary>
+```
+
+## Documentation
+
+| | |
+|---|---|
+| [User guide](docs/user-guide.md) | Options, the tabs, the subcommands, storage and replay, logs |
+| [fgds repl](docs/repl.md), [fgds tui](docs/tui.md) | The interactive prompt and the terminal screen |
+| [Dashboard](docs/dashboard.md) | The definition file of the Dashboard tab |
+| [API](docs/api.md) | The HTTP and WebSocket API, the record JSON |
+| [Python client](docs/python-client.md) | Scripting and integration tests (`fprime_test_api`) |
+| [Coming from fprime-gds](docs/migrating-from-fprime-gds.md) | Option names, what differs, what was dropped |
+| [Writing plugins](docs/plugins.md) | A project binary with its own decoders, tabs, framing, adapters |
+| [Architecture](docs/architecture.md) | How the parts fit, what is a plugin and what is not |
+| [Requirements](docs/requirements.md) | What the GDS shall do, with identifiers the tests name |
+| [Known limitations](docs/known-limitations.md) | What is not built |
+| [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), [Third-party files](THIRD_PARTY.md) | |
+
+Licensed under Apache-2.0 ([LICENSE.txt](LICENSE.txt)).
