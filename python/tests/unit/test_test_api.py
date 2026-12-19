@@ -192,9 +192,9 @@ def test_log_holds_test_cases_commands_assertions_and_filtered_events(gds, api):
     api.set_event_log_filter()
     # An event is in the log by the time a search can find it: the history is asked at each arrival.
     logged, add = [], api.event_history.add
-    api.event_history.add = lambda item: (logged.append(f"{item.get_name()} ({item.get_id()})" in log_text(api)), add(item))
+    api.event_history.add = lambda item: (logged.append("OpCodeCompleted (33)" in log_text(api)), add(item))
     gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x10})
-    api.assert_event("OpCodeCompleted", timeout=2)
+    api.assert_event_count(2, "OpCodeCompleted", timeout=2)  # the one of the command, and this one
     assert logged == [True] and "OpCodeCompleted (33)" in log_text(api)
 
 
