@@ -47,7 +47,8 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
     count = int(value(tab, COUNTER).inner_text())
     tab.locator("gds-widget-command button", has_text="No-op").first.click()
-    expect(value(tab, COUNTER)).to_have_text(str(count + 1))
+    # The counter is telemetry, a second behind the commands: it may still rise for the marker command.
+    wait_for("the command counter to rise", lambda: int(value(tab, COUNTER).inner_text()) > count)
     expect(tab.locator("gds-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")
     events = tab.locator("gds-widget-events").first.locator("tbody tr")
     expect(events.first).to_contain_text("OpCodeCompleted")
