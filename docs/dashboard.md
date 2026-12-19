@@ -3,7 +3,7 @@
 The Dashboard tab shows a page of live widgets laid out by a definition file: channel values, events, charts,
 command buttons and forms, arranged with text, boxes, rows and tabs.
 
-- `Load Dashboard File` reads a definition from a file of the workstation. A file that is not a definition is
+- `Load` reads a definition from a file of the workstation. A file that is not a definition is
   refused with the reason, and the dashboard shown stays.
 - The dashboard last loaded is kept by the browser and shown again when the page is opened. `Save` gives the
   file back; `Close` forgets it.

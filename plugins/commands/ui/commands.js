@@ -557,7 +557,7 @@ class CommandsTab extends LitElement {
         </form>
       </div>
       <h3>Command String</h3>
-      <input type="text" id="command-string" class=${this.lineError ? "invalid" : ""} .value=${line}
+      <input type="text" id="command-string" aria-label="Command string" class=${this.lineError ? "invalid" : ""} .value=${line}
         placeholder="Command string of the form: ${COMMAND_FORMAT_SPEC}"
         @focus=${() => { this.lineError = ""; }} @input=${() => { this.lineTyped = true; }} @change=${(e) => this.entered(e.target)}
         @keydown=${(e) => { if (e.key === "Enter") this.entered(e.target); }} @blur=${(e) => this.entered(e.target)}>

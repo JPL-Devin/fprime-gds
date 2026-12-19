@@ -145,7 +145,7 @@ tr.limit-yellow { background: var(--warn-lo-bkg); }
 tr.limit-ok { background: var(--limit-ok-bkg); }
 /* A coloured row keeps dark text in both themes. */
 tr.sev-FATAL, tr.sev-WARNING_HI, tr.sev-WARNING_LO, tr.sev-ACTIVITY_HI, tr.sev-ACTIVITY_LO, tr.sev-COMMAND,
-tr.outcome-rejected, tr.outcome-failed, tr.outcome-error, tr[class^="limit-"] { color: var(--on-colour); --muted: var(--on-colour-muted); --accent: var(--on-colour); }
+tr.outcome-rejected, tr.outcome-failed, tr.outcome-error, tr[class*="limit-"] { color: var(--on-colour); --muted: var(--on-colour-muted); --accent: var(--on-colour); }
 table.gds tr[aria-selected="true"] { background: var(--selected); }
 table.gds tbody tr.choice { cursor: pointer; }
 table.gds [hidden] { display: none; }
@@ -178,13 +178,13 @@ dl.facts dd { margin: 0; }
 .subtabs button { border: 1px solid var(--border); border-bottom: 0; background: var(--panel); color: inherit; padding: 3px 12px; cursor: pointer; border-radius: 2px 2px 0 0; }
 .subtabs button[aria-selected="true"] { background: var(--page); font-weight: 600; border-bottom: 1px solid var(--page); margin-bottom: -1px; }
 .severities { display: inline-flex; gap: 2px; }
-.severities label { padding: 0 6px 0 2px; border-radius: 2px; font-size: 12px; color: var(--on-colour); background: var(--head); }
+.severities label { padding: 0 6px 0 2px; border-radius: 2px; font-size: 12px; background: var(--head); }
+.severities label:not(.sev-DIAGNOSTIC) { color: var(--on-colour); }
 .severities label.sev-FATAL { background: var(--fatal-bkg); }
 .severities label.sev-WARNING_HI { background: var(--warn-hi-bkg); }
 .severities label.sev-WARNING_LO { background: var(--warn-lo-bkg); }
 .severities label.sev-ACTIVITY_HI { background: var(--act-hi-bkg); }
 .severities label.sev-ACTIVITY_LO { background: var(--act-lo-bkg); }
 .severities label.sev-COMMAND { background: var(--command-bkg); }
-:root[data-theme="dark"] .severities label.sev-DIAGNOSTIC { color: var(--text); }
 .stale { padding: 0 4px; border-radius: 2px; background: var(--warn-lo-bkg); color: var(--on-colour); }
 .stale::after { content: " \00b7  stale"; }

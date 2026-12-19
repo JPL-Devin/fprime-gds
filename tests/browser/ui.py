@@ -1485,6 +1485,20 @@ def tables(browser):
         page.click("#dictionary-table th[data-col=name]")
         page.click("#dictionary-table th[data-col=name]")
         assert [r["name"] for r in rows(page, "#dictionary-table")] == listed[::-1]
+        # A column title takes the focus and sorts with Enter; the order is said to assistive technology.
+        name = page.locator("#dictionary-table th[data-col=name]")
+        expect(name).to_have_attribute("aria-sort", "descending")
+        name.focus()
+        page.keyboard.press("Enter")
+        expect(name).to_have_attribute("aria-sort", "none")
+        page.keyboard.press("Enter")
+        expect(name).to_have_attribute("aria-sort", "ascending")
+        assert [r["name"] for r in rows(page, "#dictionary-table")] == listed
+        # Every control of the tab has a name: a label, a title, or its text.
+        unnamed = page.evaluate("""() => [...document.querySelectorAll('main input:not([hidden]), main select, main textarea, main button')]
+            .filter((e) => !(e.labels && e.labels.length) && !e.getAttribute('aria-label') && !e.title && !e.textContent.trim())
+            .map((e) => e.outerHTML)""")
+        assert unnamed == [], unnamed
         with page.expect_download() as download:
             page.click("#dictionary-export")
         assert open(download.value.path(), newline="").read().count("\r\n") == 3

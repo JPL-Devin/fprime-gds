@@ -6,10 +6,10 @@ fgds-sequences .CodeMirror {
 fgds-sequences .CodeMirror-gutters { background: var(--head); border-right: 1px solid var(--border); }
 fgds-sequences .CodeMirror-linenumber { color: var(--muted); }
 fgds-sequences .CodeMirror-cursor { border-left-color: currentColor; }
-fgds-sequences .cm-comment { color: var(--muted); font-style: italic; }
-fgds-sequences .cm-keyword { color: var(--accent); }
-fgds-sequences .cm-string { color: var(--good); }
-fgds-sequences .cm-number { color: var(--number); }
+fgds-sequences .CodeMirror .cm-comment { color: var(--muted); font-style: italic; }
+fgds-sequences .CodeMirror .cm-keyword { color: var(--accent); }
+fgds-sequences .CodeMirror .cm-string { color: var(--good); }
+fgds-sequences .CodeMirror .cm-number { color: var(--number); }
 /* The marks of the lint addon; its own style sheet draws them with data: images, which the page refuses. */
 .CodeMirror-lint-markers { width: 14px; }
 .CodeMirror-lint-marker-error { width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--bad); cursor: pointer; }
