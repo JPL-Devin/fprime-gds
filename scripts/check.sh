@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks of this repository, the same locally and in the workflow, in three levels:
 #
-#   fast     format, lints, `cargo test`, and the checks under tests/ that need the binaries only
+#   fast     manifests, format, lints, `cargo deny`, `cargo test`, and the checks under tests/ that need the binaries only
 #   ref      the checks under tests/ against the `Ref` deployment of F Prime, the browser checks included
 #   compare  the bytes sent to the flight software and the data decoded, compared with the Python GDS
 #            (tests/compare/README.md); not run on every push
@@ -12,6 +12,8 @@
 # into target/fprime with its tools (scripts/fprime.sh); FPRIME names another checkout that has its
 # virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision: as
 # it is (CCSDS framing, under target/ref-ccsds) and with F Prime framing (under target/ref).
+#
+# Every Cargo command takes --locked: Cargo.lock is used as committed, never resolved again here.
 #
 # One check alone, after a first run: target/test-venv/bin/pytest -c tests/pytest.ini tests/link
 set -euo pipefail
@@ -61,39 +63,21 @@ flight_software() {
 }
 
 fast() {
-    if grep -L '^workspace = true' $(grep -l '^\[lints\]' crates/*/Cargo.toml plugins/*/Cargo.toml examples/*/Cargo.toml) | grep .; then
-        echo "these crates do not take the workspace lints (unsafe_code = forbid)"; exit 1
-    fi
-    test "$(ls crates/*/Cargo.toml plugins/*/Cargo.toml examples/*/Cargo.toml | wc -l)" = \
-         "$(grep -l '^\[lints\]' crates/*/Cargo.toml plugins/*/Cargo.toml examples/*/Cargo.toml | wc -l)"
-    grep -q '^unsafe_code = "forbid"' Cargo.toml
-    echo "  ok: every crate forbids unsafe"
-    # MNT-1: plugins depend on the core crates only, never on another plugin.
-    cargo metadata --format-version 1 --no-deps | python3 -c '
-import json, sys
-packages = json.load(sys.stdin)["packages"]
-plugins = {p["name"] for p in packages if "/plugins/" in p["manifest_path"]}
-bad = [(p["name"], d["name"]) for p in packages if p["name"] in plugins
-       for d in p["dependencies"] if d["name"] in plugins and d.get("kind") != "dev"]
-for name, dependency in bad:
-    print(f"plugin {name} depends on plugin {dependency}")
-sys.exit(1 if bad else 0)'
-    echo "  ok: no plugin depends on another plugin"
+    python3 scripts/check-manifests.py
+    echo "  ok: manifests (unsafe forbidden, nothing publishable, dependencies of the workspace only, no plugin on a plugin)"
     cargo fmt --check
     echo "  ok: cargo fmt --check"
-    cargo clippy --workspace --all-targets --quiet -- -D warnings
+    cargo clippy --locked --workspace --all-targets --quiet -- -D warnings
     echo "  ok: cargo clippy -D warnings"
     # MNT-5: no known vulnerability, no licence outside deny.toml, no crate from outside crates.io.
-    cargo deny --version >/dev/null 2>&1 || { echo "cargo deny is not installed: cargo install cargo-deny --locked"; exit 1; }
-    cargo deny check --hide-inclusion-graph 2>&1 | tail -1 | grep -q "advisories ok, bans ok, licenses ok, sources ok" \
-        || { cargo deny check --hide-inclusion-graph; exit 1; }
+    cargo deny --version >/dev/null 2>&1 || { echo "cargo deny is not installed: see Checks in CONTRIBUTING.md"; exit 1; }
+    cargo deny --log-level error check
     echo "  ok: cargo deny check"
-    cargo test --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
+    cargo test --locked --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
         | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}'
-    cargo test -p data-products --test robustness --quiet 2>&1 | grep -q "^test result: ok" \
-        || { echo "the robustness test of data-products failed"; exit 1; }
+    cargo test --locked -p fgds-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
-    cargo build --workspace --quiet
+    cargo build --locked --workspace --quiet
     PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
@@ -101,14 +85,14 @@ sys.exit(1 if bad else 0)'
 
 ref() {
     flight_software
-    cargo build --workspace --quiet
+    cargo build --locked --workspace --quiet
     "$tools/bin/playwright" install chromium >/dev/null
     run_tests ref
 }
 
 compare() {
     flight_software
-    cargo build --workspace --quiet
+    cargo build --locked --workspace --quiet
     dictionary=$ref/dict/RefTopologyDictionary.json
     # The Python GDS is imported from the virtual environment of F Prime.
     python=$venv/bin/python

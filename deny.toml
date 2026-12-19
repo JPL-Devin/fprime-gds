@@ -1,7 +1,8 @@
 # `cargo deny check`, run by scripts/check.sh (MNT-5): known vulnerabilities, licences, sources.
 
 [advisories]
-# RustSec advisories are errors, unmaintained crates included.
+# RustSec advisories are errors, unmaintained crates included; so is a version its author withdrew.
+yanked = "deny"
 
 [licenses]
 allow = [
@@ -16,7 +17,7 @@ allow = [
 ]
 
 [bans]
-# Two versions of one crate are reported, not refused: most leave with the next upgrade of axum.
+# Two versions of one crate are reported, not refused: most are for Windows targets.
 multiple-versions = "warn"
 
 [sources]

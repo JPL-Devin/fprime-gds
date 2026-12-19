@@ -14,7 +14,7 @@ You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)) and a C compiler.
 ```
 git clone -b devin/1795279000-rust-gds-integration https://github.com/JPL-Devin/fprime-gds.git
 cd fprime-gds
-cargo build --release
+cargo build --locked --release
 ```
 
 The program is `target/release/fgds`. The Rust GDS lives on this branch, which shares no history with the

@@ -4,7 +4,7 @@
 
 | Level | Needs | What runs | On every push |
 |---|---|---|---|
-| `scripts/check.sh fast` | the Rust toolchain, Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, and the tests here that use the binaries only | yes |
+| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny` ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, and the tests here that use the binaries only | yes |
 | `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the revision of `scripts/fprime.rev` | the tests here that run against the `Ref` deployment, the browser tests included | yes |
 | `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fgds` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
@@ -40,7 +40,7 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 ## The F Prime revision
 
-`scripts/fprime.rev` holds the commit of `JPL-Devin/fprime` the checks build `Ref` from; the workflow and
+`scripts/fprime.rev` holds the commit of `nasa/fprime` the checks build `Ref` from; the workflow and
 `scripts/check.sh` use it. To move to a newer F Prime, change that line and run `scripts/check.sh ref`.
 `FPRIME=<checkout>` runs the checks against another checkout (it must have its `fprime-venv`).
 

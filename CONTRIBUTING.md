@@ -5,8 +5,8 @@
 Rust 1.89 or newer (`rustup`), and a C compiler for the bundled SQLite.
 
 ```
-cargo build                 # target/debug/fgds
-cargo build --release       # target/release/fgds
+cargo build --locked            # target/debug/fgds
+cargo build --locked --release  # target/release/fgds
 ```
 
 The page has no build step: the files under `crates/fgds-shell/ui` and `plugins/*/ui` are embedded in the
@@ -42,6 +42,18 @@ Three levels. Run the first while working, the second before pushing.
 both framings, the example project binary, then every `tests/*/run.sh`, and fails if a check leaves a file in
 the tree or a process running. Level 3 adds the comparison with the Python GDS of the bytes sent and of the
 data decoded ([tests/compare/README.md](tests/compare/README.md)).
+
+`cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
+the network, which `cargo test` must not need. Install the version the workflow uses:
+
+```
+cargo install cargo-deny --locked --version 0.22.3
+```
+
+Every Cargo command of the checks uses `Cargo.lock` as committed (`--locked`); a change of a dependency is a
+change of `Cargo.toml` and `Cargo.lock` in one commit. `.github/dependabot.yml` proposes the updates of crates,
+of the Python test tools and of the actions. Nothing watches the vendored JavaScript: at each release, compare
+the versions of [THIRD_PARTY.md](THIRD_PARTY.md) with upstream.
 
 One check alone, once `Ref` is built under `target/ref-ccsds`:
 
