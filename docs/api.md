@@ -81,7 +81,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 | `after_seq`, `before_seq` | Records after, or before, this sequence number |
 | `from`, `to` | Ground time, in microseconds since 1970 |
 | `text` | Records whose text fields contain this |
-| `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge` or `contains`. Repeatable |
+| `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (one of a comma-separated list) or `prefix` (text that starts with the value). Repeatable |
 | `limit` | Records in the page: 1,000 by default, at most 10,000 |
 
 ```
@@ -140,8 +140,10 @@ A request that fails answers with its HTTP status and
 | 400 | `bad_request` | A parameter or a body that cannot be read |
 | 403 | `forbidden` | A stream asked for by a page of another server |
 | 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
+| 405 | `method_not_allowed` | A route that exists, asked with a method it does not have |
 | 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
 | 413 | `too_large`, `payload_too_large` | An upload or a body beyond the limit |
+| 415 | `unsupported_media_type` | A body that is not `application/json` where JSON is expected |
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |
 | 503 | `link_down` | Nothing is connected |
