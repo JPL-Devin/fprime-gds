@@ -96,7 +96,7 @@ impl Handler for UplinkHandler {
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
         self.options.in_run(&ctx);
         let mut shutdown = ctx.shutdown.clone();
-        // The queue runs from the start, as the Python GDS queue does. It pauses when a link that
+        // The queue runs from the start. It pauses when a link that
         // was connected is lost (FIL-4) or when the operator asks; before the first connection
         // files wait in the queue.
         let mut was_connected = false;
@@ -139,7 +139,7 @@ impl Handler for UplinkHandler {
             }
             was_connected = ctx.status.link() == "connected";
             let ended = self.update(&transfer.id, |t| {
-                // As the Python GDS: the end time is when the end packet is sent.
+                // The end time is when the end packet is sent.
                 t.ended = Transfer::now();
                 match outcome {
                     Ok(()) => {}
@@ -213,7 +213,7 @@ impl UplinkHandler {
         self.unconfirmed = waiting;
     }
 
-    /// Start packet, data packets, end packet: the sequence of the Python GDS.
+    /// Start packet, data packets, end packet.
     async fn transfer(&mut self, ctx: &Context, transfer: &Transfer, records: &mut RecordStream) -> Result<(), Stop> {
         let path = self.options.uplink_dir().join(&transfer.id);
         let mut file = std::fs::File::open(&path).map_err(|e| Stop::Failed(format!("{}: {e}", transfer.name)))?;
@@ -228,7 +228,7 @@ impl UplinkHandler {
         let size = transfer.chunk.unwrap_or(self.options.chunk);
         let cooldown = transfer.cooldown.unwrap_or(self.options.cooldown);
         let mut chunk = vec![0; size];
-        // With a list of packets (`Select Packets`), as `TransmitFile.read` of the Python GDS: packet `n` is the
+        // With a list of packets (`Select Packets`): packet `n` is the
         // chunk at `(n - 1) * chunk size`; the file ends after the last of the list, or at the first one that
         // lies beyond the end of the file.
         let mut listed = transfer.packets.as_ref().map(|list| list.iter());
@@ -248,7 +248,7 @@ impl UplinkHandler {
                     return Err(Stop::Failed(reason));
                 }
             }
-            // Pausing the queue cancels the file being sent, as the Python GDS does.
+            // Pausing the queue cancels the file being sent.
             if cancel || paused || ctx.shutdown.is_cancelled() {
                 self.send(ctx, &mut seq, FilePacket::Cancel).await?;
                 return Err(Stop::Canceled);
@@ -273,7 +273,7 @@ impl UplinkHandler {
                 .await?;
             offset += length as u64;
             sent += 1;
-            // Of a list of packets, the part of the list that is sent, as the Python GDS.
+            // Of a list of packets, the part of the list that is sent.
             let done = match &transfer.packets {
                 Some(list) => transfer.size * sent / list.len() as u64,
                 None => offset,

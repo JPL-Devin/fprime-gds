@@ -107,7 +107,7 @@ pub async fn follow(
 /// How long `follow` holds a live record for others to put in order with it.
 const HOLD: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// The order `fprime-cli` prints in: by flight time (its history is kept sorted by time), and
+/// The order printed: by flight time, and
 /// by arrival where the times are equal. Stored records and the API keep the order of arrival.
 fn by_flight_time(records: &mut [Value]) {
     let field = |record: &Value, name: &str| record["flight_time"][name].as_u64().unwrap_or(0);

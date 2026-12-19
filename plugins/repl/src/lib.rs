@@ -1,7 +1,7 @@
 //! `fgds repl`: a prompt on a running GDS. Events, channel samples and the commands of other
 //! clients are printed above the prompt while a line is typed. Everything goes through the
 //! public HTTP and WebSocket API: a command is checked, encoded and recorded by the GDS, as
-//! with `fgds command-send`. An extra of fgds; the Python GDS has no counterpart.
+//! with `fgds command-send`.
 
 mod complete;
 mod filter;

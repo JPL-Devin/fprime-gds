@@ -1,5 +1,5 @@
 //! Link adapter `uart`: the GDS reads and writes a serial device, 8 data bits, no parity, one stop bit, no
-//! flow control, as `fprime-gds --comm-adapter uart` (pyserial's defaults).
+//! flow control.
 
 use async_trait::async_trait;
 use bytes::{BufMut, BytesMut};

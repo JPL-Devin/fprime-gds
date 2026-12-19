@@ -75,7 +75,7 @@ impl Decoder for EventDecoder {
         };
         let mut r = Reader::new(packet);
         r.uint(bits("FwPacketDescriptorType", 16)).map_err(error)?;
-        // A packet may hold several events one after the other, as the Python GDS accepts.
+        // A packet may hold several events one after the other.
         let mut records = Vec::new();
         while records.is_empty() || r.remaining() > 0 {
             let start = packet.len() - r.remaining();

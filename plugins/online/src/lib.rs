@@ -1,5 +1,5 @@
 //! The command line against a running GDS (CLI-3): `events`, `channels`, `commands`
-//! and `command-send`, the functions of `fprime-cli`. Everything goes through the
+//! and `command-send`. Everything goes through the
 //! public HTTP and WebSocket API (CLI-2); nothing here reads the GDS's own state.
 
 mod api;

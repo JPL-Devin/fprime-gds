@@ -298,7 +298,7 @@ impl Subcommand for SeqgenCommand {
             )
     }
 
-    /// Messages go to the standard output, as with `fprime-seqgen`.
+    /// Messages go to the standard output.
     fn honours(&self) -> &'static [&'static str] {
         &["dictionary"]
     }

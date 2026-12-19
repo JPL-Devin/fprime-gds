@@ -104,8 +104,8 @@ impl Options {
         self.place("downlink")
     }
 
-    /// A GDS without a log directory and without the option `directory` keeps the files where the
-    /// Python GDS does: `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
+    /// A GDS without a log directory and without the option `directory` keeps the files in
+    /// `<user>/fprime-uplink` and `<user>/fprime-downlink` in the temporary directory.
     fn place(&self, kind: &str) -> PathBuf {
         match &self.directory {
             Some(directory) => directory.join(kind),
@@ -140,8 +140,7 @@ pub fn upload_name(name: &str) -> Result<&str, String> {
     Ok(base)
 }
 
-/// A source path as `str(pathlib.Path(text))` writes it, which is what the Python GDS sends: no empty
-/// part, no `.` part.
+/// A source path without an empty part or a `.` part.
 pub fn source_path(text: &str) -> String {
     let parts: Vec<&str> = text.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
     format!("{}{}", if text.starts_with('/') { "/" } else { "" }, parts.join("/"))
@@ -188,7 +187,7 @@ pub fn uplink_destination(destination: Option<&str>, directory: Option<&str>, na
 }
 
 /// The name on the ground of a file the flight software names `destination` (FIL-3):
-/// every `/` and `\` becomes `_`, as the Python GDS does, so that two files of two
+/// every `/` and `\` becomes `_`, so that two files of two
 /// directories of the spacecraft keep two names and the result is one path component.
 pub fn downlink_name(destination: &str) -> Result<String, String> {
     let name = destination.replace(['/', '\\'], "_");
@@ -227,7 +226,7 @@ pub(crate) struct Transfer {
     /// Ground time when the first packet was sent or received, and when the transfer ended.
     pub started: Option<String>,
     pub ended: Option<String>,
-    /// Uplink only: the data packets to send, numbered from 1 (`Select Packets` of the Python GDS page);
+    /// Uplink only: the data packets to send, numbered from 1 (`Select Packets` of the page);
     /// every packet of the file when absent.
     pub packets: Option<Vec<u64>>,
     /// Uplink only: bytes of file data per packet and time between two packets of this file, when the

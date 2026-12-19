@@ -1,4 +1,4 @@
-//! Link adapter `udp`: datagrams both ways, as `fprime-gds --communication-selection udp`. Frames go to the
+//! Link adapter `udp`: datagrams both ways. Frames go to the
 //! flight software at `address`; its datagrams are received on `recv-port` of `recv-address`, this machine only by default.
 
 use async_trait::async_trait;
@@ -97,7 +97,7 @@ impl Adapter for Udp {
             .ok()
             .and_then(|mut found| found.find(|a| a.is_ipv4()))
             .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
-        // As the Python adapter, the datagrams are read as one stream of bytes.
+        // The datagrams are read as one stream of bytes: a frame may span two.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
         Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
     }

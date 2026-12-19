@@ -13,7 +13,7 @@ use std::sync::Arc;
 const START: [u8; 4] = [0xDE, 0xAD, 0xBE, 0xEF];
 const HEADER: usize = 8;
 const TRAILER: usize = 4;
-/// A length at or above this is not a frame (same limit as the Python GDS).
+/// A length at or above this is not a frame.
 const MAX_PACKET: usize = 4096;
 
 pub struct FprimeFramingPlugin;

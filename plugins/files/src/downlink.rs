@@ -209,8 +209,8 @@ impl DownlinkHandler {
         let reason = match checksum_of(file) {
             Err(e) => Some(format!("the file could not be read back: {e}")),
             // Fewer bytes than the start packet announced is what `SendPartial` sends (the size is
-            // that of the whole file): finished when the checksum agrees, as the Python GDS shows
-            // it, with the bytes received as the progress.
+            // that of the whole file): finished when the checksum agrees,
+            // with the bytes received as the progress.
             Ok((_, length)) if length > active.transfer.size => {
                 Some(format!("received {length} of {} bytes", active.transfer.size))
             }

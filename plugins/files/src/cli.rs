@@ -57,7 +57,7 @@ impl Subcommand for Files {
     }
 }
 
-/// The waiting options of `fprime-cli file-uplink`.
+/// The waiting options of `fgds file-uplink`.
 fn wait_args() -> [Arg; 2] {
     [
         Arg::new("timeout")
@@ -134,7 +134,7 @@ fn refusal(error: ClientError) -> Result<String> {
     }
 }
 
-/// Flight events that end the wait of `fprime-cli file-uplink` with a failure.
+/// Flight events that end the wait of `fgds file-uplink` with a failure.
 const FLIGHT_FAILURES: [&str; 7] = [
     "FileOpenError",
     "FileWriteError",
@@ -145,7 +145,7 @@ const FLIGHT_FAILURES: [&str; 7] = [
     "InvalidReceiveMode",
 ];
 
-/// What `fprime-cli file-uplink` does and prints: queue the file, wait until every packet is
+/// `fgds file-uplink`: queue the file, wait until every packet is
 /// sent, then for the event of the flight software that confirms or refuses the file.
 async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let file = std::path::Path::new(text(args, "file"));
@@ -243,7 +243,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         let name = kinds::read::<EventBody>(&record["body"]).name;
         names.iter().any(|n| name.ends_with(&format!(".{n}")))
     };
-    // At least one second is given to the event, as `fprime-cli` does.
+    // At least one second is given to the event.
     let deadline = deadline.max(tokio::time::Instant::now() + Duration::from_secs(1));
     loop {
         let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;

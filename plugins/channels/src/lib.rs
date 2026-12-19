@@ -72,7 +72,7 @@ fn time(r: &mut Reader, dict: &Dictionary) -> Result<FlightTime, DecodeError> {
     Ok(FlightTime { base: t.base, context: t.context, seconds: t.seconds, microseconds: t.microseconds })
 }
 
-/// One sample: the value and its display text, as the Python GDS shows it.
+/// One sample: the value and its display text.
 fn sample(channel: &Channel, time: FlightTime, r: &mut Reader, dict: &Dictionary) -> Result<NewRecord, DecodeError> {
     let value = dict.decode(&channel.ty, r).map_err(|e| DecodeError(format!("channel {}: {}", channel.name, e.0)))?;
     let display_text = match &channel.format {
