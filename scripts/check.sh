@@ -65,6 +65,8 @@ flight_software() {
 fast() {
     python3 scripts/check-manifests.py
     echo "  ok: manifests (unsafe forbidden, nothing publishable, dependencies of the workspace only, no plugin on a plugin)"
+    sha256sum --quiet -c THIRD_PARTY.sha256
+    echo "  ok: the vendored JavaScript is the files of THIRD_PARTY.md"
     cargo fmt --check
     echo "  ok: cargo fmt --check"
     cargo clippy --locked --workspace --all-targets --quiet -- -D warnings
