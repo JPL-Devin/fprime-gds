@@ -11,6 +11,7 @@ pub mod kinds;
 mod link;
 mod memory;
 pub mod offline;
+pub mod options;
 mod pipeline;
 mod plugin;
 mod record;

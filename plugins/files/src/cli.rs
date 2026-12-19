@@ -1,5 +1,6 @@
 //! `fgds files`: the file routes of a running GDS from the command line.
 
+use crate::TransferState;
 use fgds_client::{block_on, url_arg, Client, ClientError};
 use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use fgds_core::kinds::{self, EventBody};
@@ -147,8 +148,7 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
         query.push(("chunk", chunk.to_string()));
     }
     if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
-        if !(cooldown.is_finite() && *cooldown >= 0.0) {
-            let wrong = "--file-uplink-cooldown: a number of seconds, not negative";
+        if let Err(Error::Config(wrong)) = fgds_core::options::seconds("--file-uplink-cooldown", *cooldown) {
             return Ok(Err(format!("Error starting file uplink: {wrong}")));
         }
         query.push(("cooldown", cooldown.to_string()));
@@ -170,7 +170,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let cursor = api.get("/cursor", &[]).await?;
     let after = cursor["seq"].as_str().unwrap_or("0").to_string();
     let seconds = args.get_one::<f64>("timeout").copied().unwrap_or(60.0);
-    let deadline = tokio::time::Instant::now() + Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO);
+    let deadline = tokio::time::Instant::now() + fgds_core::options::seconds("--timeout", seconds)?;
 
     let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let json = match api.post_bytes("/files/uplink", &query, content).await {
@@ -210,12 +210,13 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
             return Ok(Some(false));
         };
         let percent = entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1);
-        match entry["state"].as_str().unwrap_or_default() {
-            "transferring" if last != Some(percent) => {
+        // A state this command line does not know is waited out like one that has not ended.
+        match entry["state"].as_str().unwrap_or_default().parse::<TransferState>().ok() {
+            Some(TransferState::Transferring) if last != Some(percent) => {
                 fgds_core::out!("Uplinking '{name}': {percent}%");
                 last = Some(percent);
             }
-            "finished" => {
+            Some(TransferState::Finished) => {
                 fgds_core::out!(
                     "All uplink packets sent for '{name}' to '{}'",
                     entry["destination"].as_str().unwrap_or("-")
@@ -223,18 +224,19 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
                 return Ok(Some(true));
             }
             // Every packet is sent and the flight software said nothing about the file.
-            "sent" => {
+            Some(TransferState::Sent) => {
                 fgds_core::out!("Error: no 'FileReceived' event received for '{name}'; uplink unconfirmed");
                 return Ok(Some(false));
             }
-            state @ ("failed" | "canceled") => {
+            Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
+                let state = state.as_str();
                 match entry["reason"].as_str() {
                     Some(reason) => fgds_core::out!("Uplink of '{name}' {state}: {}", fgds_core::visible(reason)),
                     None => fgds_core::out!("Uplink of '{name}' {state}"),
                 }
                 return Ok(Some(false));
             }
-            _ => {}
+            Some(TransferState::Queued | TransferState::Transferring) | None => {}
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
@@ -375,7 +377,7 @@ mod tests {
 
         assert_eq!(asked(&["no/such.bin", "/a"]), Err("Error: File not found at no/such.bin".into()));
         assert_eq!(asked(&[file]), Err("Error: no destination on the spacecraft is given for Cargo.toml".into()));
-        for cooldown in ["-1", "NaN", "inf"] {
+        for cooldown in ["-1", "NaN", "inf", "1e19"] {
             let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
             assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");
         }

@@ -34,12 +34,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits {
-            read: Duration::from_secs(30),
-            connections: 256,
-            streams: 128,
-            stream_send: Duration::from_secs(10),
-        }
+        Limits { read: Duration::from_secs(30), connections: 256, streams: 128, stream_send: Duration::from_secs(10) }
     }
 }
 

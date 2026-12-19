@@ -182,7 +182,13 @@ async fn stream(
     Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, streams.send, open)))
 }
 
-async fn feed(mut socket: WebSocket, core: Arc<Core>, q: Query, send: std::time::Duration, _open: OwnedSemaphorePermit) {
+async fn feed(
+    mut socket: WebSocket,
+    core: Arc<Core>,
+    q: Query,
+    send: std::time::Duration,
+    _open: OwnedSemaphorePermit,
+) {
     let mut records = core.records.subscribe(Filter { kinds: q.kinds }, q.after_seq);
     loop {
         let message = tokio::select! {

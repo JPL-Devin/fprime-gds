@@ -157,7 +157,7 @@ impl Subcommand for Records {
         let json = args.get_flag("json");
         // Zero and below mean no limit.
         let timeout = args.get_one::<f64>("timeout").copied().filter(|t| *t > 0.0);
-        let timeout = timeout.map(|seconds| fgds_core::seconds("--timeout", seconds)).transpose()?;
+        let timeout = timeout.map(|seconds| fgds_core::options::seconds("--timeout", seconds)).transpose()?;
         block_on(async {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;

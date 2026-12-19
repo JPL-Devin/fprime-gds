@@ -353,7 +353,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let address = listener.local_addr().map_err(Error::Io)?;
         fgds_core::err!("listening on http://{address}{what}");
         if let Some(warning) =
-            fgds_core::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
+            fgds_core::options::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
         {
             fgds_core::err!("warning: {warning}");
             core.status.warn(&warning);

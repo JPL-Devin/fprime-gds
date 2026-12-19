@@ -56,7 +56,10 @@ async fn streams_over_their_limit_are_refused_and_leave_connections_to_requests(
     let stream = || tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream"));
     let (first, _second) = (stream().await.unwrap().0, stream().await.unwrap().0);
     let refused = stream().await.unwrap_err();
-    assert!(matches!(&refused, tokio_tungstenite::tungstenite::Error::Http(answer) if answer.status() == 503), "{refused}");
+    assert!(
+        matches!(&refused, tokio_tungstenite::tungstenite::Error::Http(answer) if answer.status() == 503),
+        "{refused}"
+    );
     assert_eq!(reqwest::get(format!("http://{address}/api/v1/version")).await.unwrap().status(), 200);
     // A stream that ended gives its place to the next.
     drop(first);

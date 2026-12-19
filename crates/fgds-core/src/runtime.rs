@@ -157,6 +157,10 @@ impl Core {
         let options = self.config.plugin_config(&self.registry, &plugin).unwrap_or_default();
         let adapter = factory(&options)?;
         let app_arguments = adapter.app_arguments();
+        if let Some(warning) = adapter.warning() {
+            tracing::warn!("{warning}");
+            self.status.warn(&warning);
+        }
         let mut first = Some(adapter);
         let task = self.link.start(
             &plugin,

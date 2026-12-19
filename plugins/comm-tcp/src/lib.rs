@@ -38,7 +38,7 @@ impl Plugin for TcpPlugin {
 
 fn address(cfg: &PluginConfig) -> Result<String> {
     let address: String = cfg.parse("address")?;
-    fgds_core::check_address("address", &address)?;
+    fgds_core::options::check_address("address", &address)?;
     Ok(address)
 }
 
@@ -71,6 +71,7 @@ struct Server {
     listener: Arc<TcpListener>,
     /// Refuses other peers while one is connected.
     refusing: Option<tokio::task::JoinHandle<()>>,
+    warning: Option<String>,
 }
 
 impl Server {
@@ -80,12 +81,9 @@ impl Server {
         listener.set_nonblocking(true).map_err(|e| io(&address, e))?;
         let listener = TcpListener::from_std(listener).map_err(|e| io(&address, e))?;
         let risk = "whoever connects first is taken for the spacecraft";
-        if let Some(warning) =
-            listener.local_addr().ok().and_then(|at| fgds_core::exposure_warning("address", at, risk))
-        {
-            tracing::warn!("{warning}");
-        }
-        Ok(Server { address, listener: Arc::new(listener), refusing: None })
+        let at = listener.local_addr().ok();
+        let warning = at.and_then(|at| fgds_core::options::exposure_warning("--comm-tcp-address", at, risk));
+        Ok(Server { address, listener: Arc::new(listener), refusing: None, warning })
     }
 }
 
@@ -118,6 +116,10 @@ impl Adapter for Server {
     }
 
     /// `-a <host> -p <port>`, as `fprime-gds` gives them: where this adapter listens, seen from this machine.
+    fn warning(&self) -> Option<String> {
+        self.warning.clone()
+    }
+
     fn app_arguments(&self) -> Option<Vec<String>> {
         let listening = self.listener.local_addr().ok()?;
         let host = match listening.ip() {

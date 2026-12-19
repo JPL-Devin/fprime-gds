@@ -91,6 +91,9 @@ impl Adapter for PanickingAdapter {
     async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> {
         panic!("adapter bug")
     }
+    fn warning(&self) -> Option<String> {
+        Some("the adapter is a test".into())
+    }
 }
 
 async fn gds() -> FakeGds {
@@ -195,6 +198,8 @@ async fn an_adapter_factory_that_fails_is_reported_once_under_its_plugin_and_ret
 async fn a_panicking_adapter_is_reported_under_its_plugin() {
     let config = Config { comm: "panics".into(), framing: "length".into(), ..FakeGds::config() };
     let gds = FakeGds::start_with(&[&TestPlugin::new(false)], empty_dictionary(), config).await.unwrap();
+    // What the adapter warns of is in the status from the start.
+    assert_eq!(gds.core.status.snapshot()["warnings"], json!(["the adapter is a test"]));
     tokio::time::sleep(Duration::from_millis(200)).await;
     let faults = gds.records(&[KIND_PLUGIN_FAULT]).await;
     assert_eq!(faults[0].body, json!({"plugin": "test", "message": "adapter bug"}));

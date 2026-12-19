@@ -124,9 +124,10 @@ macro_rules! wait_for {
     }};
 }
 
+/// The names in `directory`; none when it is not there.
 fn names(directory: &Path) -> Vec<String> {
-    let mut names: Vec<String> =
-        std::fs::read_dir(directory).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let entries = std::fs::read_dir(directory).into_iter().flatten();
+    let mut names: Vec<String> = entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
 }
@@ -382,6 +383,13 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
             Some((".._.._.._outside.bin", "finished")),
             None,
         ),
+        // A name that ends as a file being received once did is a file like any other.
+        (
+            "a name that ends in .part",
+            vec![start(0, 77, b"s", b"q.part"), data(1, 0, c), end(2, &[c])],
+            Some(("q.part", "finished")),
+            None,
+        ),
         ("an unusable name", vec![start(0, 77, b"s", b".."), data(1, 0, c), end(2, &[c])], Some(("", "failed")), None),
         ("an empty name", vec![start(0, 77, b"s", b""), data(1, 0, c), end(2, &[c])], Some(("", "failed")), None),
     ];
@@ -408,23 +416,28 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         server.healthy();
     }
 
-    // Every file is directly inside the downlink directory, a failed or canceled one as <name>.part.
+    // Every file received whole is directly inside the downlink directory; nothing is left of a failed
+    // or canceled one, which nothing would list.
     let downlink = server.store.join("downlink");
     let mut expected = vec![
         ".._.._.._outside.bin",
-        "cancel.bin.part",
-        "corrupt.bin.part",
+        ".partial",
         "dup.bin",
-        "first.bin.part",
         "good.bin",
-        "lost.bin.part",
         "order.bin",
-        "past.bin.part",
+        "q.part",
         "second.bin",
         "short.bin",
     ];
     expected.sort();
     assert_eq!(names(&downlink), expected);
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    let (_, listing) = server.get("/downlink").await;
+    let listed: Vec<&str> = listing["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(listed, [&expected[..1], &expected[2..]].concat());
+    assert_eq!(server.get("/downlink/.partial").await.0, 404);
+    let part = server.http.get(format!("{}/downlink/q.part", server.api)).send().await.unwrap();
+    assert_eq!((part.status().as_u16(), part.bytes().await.unwrap().as_ref()), (200, c));
     assert!(!server.store.join("outside.bin").exists() && !server.store.parent().unwrap().join("outside.bin").exists());
     // Reordered and duplicated data gives the right file.
     for name in ["good.bin", "dup.bin", "order.bin"] {
@@ -457,6 +470,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         server.downlinks().await.into_iter().find(|t| t["name"] == "timeout.bin" && t["state"] == "failed")
     });
     assert!(timed["reason"].is_string(), "{timed}");
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
 
     // File content is in files only: no record holds a file packet.
     assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
@@ -583,7 +597,9 @@ async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_follow
     // Another user of the machine put a link where the file is written.
     let victim = server.store.join("victim.txt");
     std::fs::write(&victim, "untouched").unwrap();
-    std::os::unix::fs::symlink(&victim, downlink.join("huge.bin.part")).unwrap();
+    let partial = downlink.join(".partial");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::os::unix::fs::symlink(&victim, partial.join("huge.bin")).unwrap();
 
     let (size, tail) = (u32::MAX, b"tail");
     let at = size - 7; // a multiple of 4: the checksum of the file is that of these bytes
@@ -593,11 +609,13 @@ async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_follow
     }
     wait_for!("the data", server.downlinks().await.into_iter().find(|t| t["done"] == u64::from(at) + 4));
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
-    assert!(!std::fs::symlink_metadata(downlink.join("huge.bin.part")).unwrap().is_symlink());
-    // In progress: `huge.bin.part` is there, and is neither listed nor served.
+    assert!(!std::fs::symlink_metadata(partial.join("huge.bin")).unwrap().is_symlink());
+    // In progress: the file is there, and is neither listed nor served.
     let (_, listing) = server.get("/downlink").await;
     assert_eq!(listing["files"], json!([]));
-    assert_eq!(server.get("/downlink/huge.bin.part").await.0, 404);
+    for path in ["/downlink/huge.bin", "/downlink/.partial", "/downlink/.partial%2Fhuge.bin"] {
+        assert_eq!(server.get(path).await.0, 404, "{path}");
+    }
 
     server.gds.receive(&last).await;
     let ended = wait_for!("the end", server.downlinks().await.into_iter().find(|t| t["state"] != "transferring"));
@@ -608,7 +626,19 @@ async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_follow
     assert_eq!(response.content_length(), Some(u64::from(at) + 4));
     drop(response);
 
-    // A byte written twice: the file is read back, and a wrong checksum is still found.
+    // Bytes before those written and bytes written twice: the checksum stays that of the file, and the
+    // file is not read back to find it.
+    let (first, again) = (b"head", b"TAIL");
+    let packets = [start(0, size, b"s", b"back.bin"), data(1, at, tail), data(2, 0, first), data(3, at, again)];
+    for packet in packets.iter().chain([&end(4, &[first, again])]) {
+        server.gds.receive(packet).await;
+    }
+    let back = wait_for!("the file written backwards", {
+        server.downlinks().await.into_iter().find(|t| t["name"] == "back.bin" && t["state"] != "transferring")
+    });
+    assert_eq!((&back["state"], &back["reason"]), (&json!("finished"), &Value::Null));
+
+    // A byte written twice with a wrong checksum is still found.
     last.truncate(last.len() - 4);
     last.extend(1u32.to_be_bytes());
     for packet in [start(0, 8, b"s", b"twice.bin"), data(1, 0, tail), data(2, 0, tail), last] {
@@ -618,6 +648,67 @@ async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_follow
         server.downlinks().await.into_iter().find(|t| t["destination"] == "twice.bin" && t["state"] == "failed")
     });
     assert!(twice["reason"].as_str().unwrap().contains("checksum"), "{twice}");
+    server.healthy();
+}
+
+/// The time between two packets does not delay a cancel or a pause.
+#[tokio::test]
+async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
+    let server = Server::start("cooldown", &[("cooldown", "600")]).await;
+    for name in ["a.bin", "b.bin"] {
+        assert_eq!(server.upload(&[("name", name), ("destination", name)], &[7; 600]).await.0, 200);
+    }
+    wait_for!("a.bin to start", (server.uplink("a.bin").await["state"] == "transferring").then_some(()));
+    let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    wait_for!("a.bin to be canceled", (server.uplink("a.bin").await["state"] == "canceled").then_some(()));
+    wait_for!("b.bin to start", (server.uplink("b.bin").await["state"] == "transferring").then_some(()));
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    wait_for!("b.bin to be canceled", (server.uplink("b.bin").await["state"] == "canceled").then_some(()));
+    // A time between two packets that no clock can add to now is refused.
+    let (status, message) = server.upload(&[("name", "c.bin"), ("destination", "c"), ("cooldown", "1e19")], b"x").await;
+    assert!(status == 422 && message.as_str().unwrap().contains("cooldown"), "{status} {message}");
+    server.healthy();
+}
+
+/// The content of an upload goes to its staged copy as it arrives, and a transfer is in the queue only
+/// once that copy is whole: an upload that stops, is too large or cannot be staged leaves nothing.
+#[tokio::test]
+async fn an_upload_that_does_not_end_well_leaves_no_file_and_no_transfer() {
+    use tokio::io::AsyncWriteExt;
+    let server = Server::start("staging", &[("max-upload-bytes", "100")]).await;
+    let staging = server.store.join("uplink");
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    let empty = || async {
+        let (_, queue) = server.get("/uplink").await;
+        (queue["files"] == json!([]) && names(&staging).is_empty()).then_some(())
+    };
+
+    // Half of a file, then the client goes away.
+    let address = server.api.strip_prefix("http://").unwrap().split('/').next().unwrap().to_string();
+    let mut client = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let head = format!(
+        "POST /api/v1/files/uplink?name=a.bin&destination=a.bin HTTP/1.1\r\nHost: {address}\r\nContent-Length: 80\r\n\r\n"
+    );
+    client.write_all(&[head.as_bytes(), &[7; 40]].concat()).await.unwrap();
+    wait_for!("the half on the disk", {
+        let staged = names(&staging);
+        staged.first().filter(|name| std::fs::metadata(staging.join(name)).unwrap().len() == 40).map(|_| ())
+    });
+    assert_eq!(server.get("/uplink").await.1["files"], json!([]));
+    drop(client);
+    wait_for!("the half to be removed", empty().await);
+
+    let (status, message) = server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 101]).await;
+    assert!(status == 413 && message.as_str().unwrap().contains("100 bytes"), "{status} {message}");
+    wait_for!("nothing of the large file", empty().await);
+
+    // The directory cannot be written: refused, and no transfer was ever in the queue.
+    std::fs::remove_dir(&staging).unwrap();
+    std::fs::write(&staging, "a file").unwrap();
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], b"content").await.0, 500);
+    assert_eq!(server.get("/uplink").await.1["files"], json!([]));
+    assert!(server.gds.records(&["fprime.file.uplink"]).await.is_empty());
     server.healthy();
 }
 

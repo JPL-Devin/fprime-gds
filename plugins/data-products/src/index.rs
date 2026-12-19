@@ -85,7 +85,7 @@ impl Options {
     pub fn from_config(config: &PluginConfig) -> Result<Options> {
         let dir = config.get(OPTION_DIR);
         if let Some(dir) = &dir {
-            fgds_core::check_directory(OPTION_DIR, dir)?;
+            fgds_core::options::check_directory(OPTION_DIR, dir)?;
         }
         Ok(Options {
             dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),

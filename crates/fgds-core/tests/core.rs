@@ -1,6 +1,7 @@
 //! Core behaviour through the test doubles: pipeline order, replay then live, routing,
 //! uplink outcomes, link control and fault containment.
 
+use fgds_core::options::{exposure_warning, seconds};
 use fgds_core::testing::{empty_dictionary, FakeGds, LengthFraming};
 use fgds_core::*;
 use serde_json::json;
@@ -440,7 +441,8 @@ async fn a_handler_that_cannot_be_built_refuses_the_start_before_a_run_begins() 
 #[test]
 fn a_number_of_seconds_too_large_to_wait_is_refused() {
     assert_eq!(seconds("timeout", 1.5).unwrap(), std::time::Duration::from_millis(1500));
-    for bad in [1e300, -1.0, f64::NAN, f64::INFINITY] {
+    // 1e19 s is a duration, and one no clock can add to now.
+    for bad in [1e300, 1e19, -1.0, f64::NAN, f64::INFINITY] {
         let refused = seconds("timeout", bad).unwrap_err().to_string();
         assert!(refused.contains("timeout"), "{refused}");
     }
