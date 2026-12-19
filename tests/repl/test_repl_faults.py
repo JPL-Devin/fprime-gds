@@ -271,3 +271,16 @@ def test_signals_put_the_terminal_back_and_keep_the_history(fgds_bin, out, env):
         require(f"{number.name}: the history has the line entered before", kept and f"cmds {number.name}" in kept, f"{kept!r}")
     fake.stop()
 
+
+
+def test_a_command_whose_record_is_not_stored_yet(fgds_bin, out, env):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    fake.late = True
+    terminal = prompt(fgds_bin, fake, env)
+    at = len(terminal.seen)
+    terminal.type("cmd A.b.GO\r")
+    said = terminal.expect(r"sent; its record is not stored yet", at)
+    require("the prompt says the command is sent, and prints no record it does not have", said and "CMD" not in terminal.seen[at:], repr(terminal.seen[at:]))
+    terminal.type("quit\r")
+    require("quit leaves with exit code 0", terminal.ended() == 0)
+    fake.stop()

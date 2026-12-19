@@ -37,7 +37,8 @@ def named(args):
 
 class Fake:
     """`posts` holds (path, body) of every POST, as it arrives. `delay` is how long `/commands` waits
-    before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`."""
+    before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`. With `late`,
+    `/commands` answers with the number of a record that is not stored."""
 
     def __init__(self, port, dictionary, version="one", kinds=KINDS, first_seq=1):
         self.port, self.dictionary, self.version, self.kinds = port, dictionary, version, list(kinds)
@@ -45,7 +46,7 @@ class Fake:
         # `fail`: a path and the (status, message) it answers with; `no_stream`: `/stream` answers 404.
         # `stream_refusals`: how many times `/stream` answered so.
         self.fail, self.no_stream, self.stream_refusals = {}, False, 0
-        self.refuse_status = 400  # of the answer `refuse` asks for
+        self.late, self.refuse_status = False, 400  # of the answer `refuse` asks for
         self.records, self.seq, self.lock = [], first_seq - 1, threading.Lock()
         fake = self
 
@@ -121,6 +122,8 @@ class Fake:
                     time.sleep(fake.delay)
                     if fake.refuse:
                         return self.answer({"error": {"message": fake.refuse}}, fake.refuse_status)
+                    if fake.late:
+                        return self.answer({"seq": str(fake.seq + 1)})
                     record = fake.emit({"kind": "fprime.command", "raw": "",
                                         "body": {"name": body["name"], "args": named(body["args"]), "opcode": 16, "outcome": "sent",
                                                  "client": self.headers.get("x-fgds-client", "?")}})
