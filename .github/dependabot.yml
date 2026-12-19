@@ -1,0 +1,25 @@
+# One grouped pull request a week per ecosystem. The vendored JavaScript (THIRD_PARTY.md) is watched by
+# nothing: its versions are reviewed at each release (CONTRIBUTING.md).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /tests
+    schedule:
+      interval: weekly
+    groups:
+      pip:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
