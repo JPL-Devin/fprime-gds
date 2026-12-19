@@ -190,9 +190,12 @@ def test_log_holds_test_cases_commands_assertions_and_filtered_events(gds, api):
         assert expected in log
     assert "Received EVR" in log and "OpCodeCompleted (33)" not in log, "only the filtered events are interlaced"
     api.set_event_log_filter()
+    # An event is in the log by the time a search can find it: the history is asked at each arrival.
+    logged, add = [], api.event_history.add
+    api.event_history.add = lambda item: (logged.append(f"{item.get_name()} ({item.get_id()})" in log_text(api)), add(item))
     gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x10})
     api.assert_event("OpCodeCompleted", timeout=2)
-    assert "OpCodeCompleted (33)" in log_text(api)
+    assert logged == [True] and "OpCodeCompleted (33)" in log_text(api)
 
 
 def test_file_uplink(gds, api, tmp_path):
