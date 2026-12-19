@@ -54,7 +54,7 @@ export function words(text) {
 class SequencesTab extends LitElement {
   static properties = {
     output: { state: true }, error: { state: true }, active: { state: true }, uplinked: { state: true }, named: { state: true },
-    problems: { state: true }, built: { state: true }, signature: { state: true },
+    problems: { state: true }, built: { state: true }, signature: { state: true }, events: { state: true },
   };
 
   constructor() {
@@ -64,6 +64,7 @@ class SequencesTab extends LitElement {
     this.active = false;
     this.named = false; // whether the name field holds a name ending in .seq: marked with its message when not
     this.uplinked = null; // path, on the flight side, of the last sequence uplinked
+    this.events = []; // the events since that uplink that name the path: what to confirm before Run
     this.problems = []; // the errors of the text as written: {line, column, message}
     this.built = null; // {name, bytes} of the last build, until the text changes
     this.signature = null; // {command, index}: the command of the line of the cursor and the argument being written
@@ -100,6 +101,7 @@ class SequencesTab extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.resized) this.resized.disconnect();
+    if (this.stop) this.stop();
   }
 
   // The errors of `text`, as the marks of the editor; they are listed under it too.
@@ -184,6 +186,11 @@ class SequencesTab extends LitElement {
       const directory = this.field("sequence-directory").value.trim() || "/seq";
       const destination = directory.replace(/\/$/, "") + "/" + built.name;
       const query = new URLSearchParams({ name: built.name, destination });
+      if (this.stop) this.stop();
+      this.events = [];
+      this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: this.gds.status.current.cursor }, (records) => {
+        this.events = [...this.events, ...records.filter((r) => r.body.display_text.includes(destination))];
+      });
       const response = await fetch("/api/v1/files/uplink?" + query, { method: "POST", body: built.bytes });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -272,6 +279,9 @@ class SequencesTab extends LitElement {
         : html`<span class="muted">Ctrl-Space completes a command or an argument</span>`}</div>
       <h3>Build</h3>
       <textarea id="sequence-result" rows="4" readonly aria-label="Sequence compilation output" .value=${this.output}></textarea>
+      ${this.uplinked ? html`<h3>Events that name ${this.uplinked}</h3>
+        <ul id="sequence-events">${this.events.map((r) => html`<li>${this.gds.format.flightTime(r.flight_time)} ${r.body.name} (${r.body.severity}): ${r.body.display_text}</li>`)}</ul>
+        ${this.events.length ? "" : html`<div class="muted empty">None yet.</div>`}` : ""}
       ${this.problems.length ? html`<table class="gds" id="sequence-problems">
         <thead><tr><th>Line</th><th>Problem</th></tr></thead>
         <tbody>${this.problems.map((p) => html`<tr>
@@ -282,4 +292,4 @@ class SequencesTab extends LitElement {
 
 customElements.define("fgds-sequences", SequencesTab);
 
-export default { id: "sequences", title: "Sequences", element: "fgds-sequences", live: true };
+export default { element: "fgds-sequences", live: true };
