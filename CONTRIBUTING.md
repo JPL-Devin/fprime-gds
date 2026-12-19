@@ -17,38 +17,39 @@ binary as they are. After changing one, build again and reload the page.
 | Path | Holds |
 |---|---|
 | `crates/fgds-dictionary` | The JSON dictionary, the types, the codec of values |
-| `crates/fgds-core` | Records, pipeline, link, uplink, status, configuration, the plugin traits, the test doubles |
+| `crates/fgds-core` | Records, pipeline, link, uplink, status, configuration, the plugin traits, the test doubles, and what several plugins share |
 | `crates/fgds-shell` | The HTTP server, the core routes, the page shell and its shared table |
+| `crates/fgds-client` | The client of the HTTP API and of the stream that the command-line tools use |
 | `crates/fgds` | The binary: the builder, the command line, the launcher |
-| `plugins/*` | One crate per feature; a plugin depends on the core, never on another plugin's internals |
-| `examples/custom-gds` | A project binary with its own plugins, built and run by the checks |
+| `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin |
+| `examples/custom-gds`, `examples/browser-gds` | Project binaries with their own plugins, built and run by the checks |
 | `python/` | `fgds_client`, the Python client and integration-test API |
-| `tests/*` | Checks against a running `fgds`, each with a `run.sh` |
+| `tests/*` | pytest checks against a running `fgds` |
 | `fixtures/` | Reference inputs and outputs taken from the Python GDS |
 
 [docs/architecture.md](docs/architecture.md) describes how the parts fit.
 
 ## Checks
 
-Three levels. Run the first while working, the second before pushing.
-
-| Level | Command | Needs | Time |
-|---|---|---|---|
-| 1 | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` | Rust | about 2 minutes after the first build |
-| 2 | `FPRIME=<fprime checkout> scripts/check.sh` | Level 1, plus `cargo-deny`, Python 3, and an fprime checkout with its virtual environment in `fprime-venv` | about 15 minutes; the first run also builds `Ref` twice, about 15 minutes more |
-| 3 | `COMPARE=1 FPRIME=<fprime checkout> scripts/check.sh` | Level 2, plus `fprime-gds` installed in that virtual environment | a few minutes more |
-
-`scripts/check.sh` is what the workflow runs. It runs level 1, `cargo deny check`, `fgds` against `Ref` with
-both framings, the example project binary, then every `tests/*/run.sh`, and fails if a check leaves a file in
-the tree or a process running. Level 3 adds the comparison with the Python GDS of the bytes sent and of the
-data decoded ([tests/compare/README.md](tests/compare/README.md)).
-
-One check alone, once `Ref` is built under `target/ref-ccsds`:
+`scripts/check.sh` is what the workflow runs. Its three levels are arguments; with none, all three run.
 
 ```
-A=$PWD/target/ref-ccsds/TestDeploymentsProject/build-artifacts/Linux/Ref
-FGDS=$PWD/target/debug/fgds REF_BIN=$A/bin/Ref DICTIONARY=$A/dict/RefTopologyDictionary.json \
-    OUT=$PWD/target/check/browser tests/browser/run.sh
+scripts/check.sh fast       # while working
+scripts/check.sh fast ref   # before pushing
+scripts/check.sh compare    # the comparison with the Python GDS
+```
+
+[tests/README.md](tests/README.md) says what each level runs and needs, and what a test is given. In short:
+`fast` needs the Rust toolchain, Python 3 and `cargo-deny` (`cargo install cargo-deny --locked`); `ref` and
+`compare` build the `Ref` deployment of F Prime, which they fetch into `target/fprime` unless
+`FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
+leaves a file in the tree or a process running.
+
+One test file alone, once `scripts/check.sh fast` has run (a test against `Ref` needs `scripts/check.sh ref`
+to have run):
+
+```
+target/test-venv/bin/pytest -c tests/pytest.ini tests/cli/test_options.py
 ```
 
 ## Tests
@@ -59,12 +60,31 @@ Every behaviour has a test, at the lowest level that shows it:
 |---|---|
 | A function, a codec, a decoder, a route | A Rust test in the crate: `#[cfg(test)]` beside the code, or `tests/` of the crate for its public interface. `fgds_core::testing::FakeGds` runs a core on a scripted link ([docs/plugins.md](docs/plugins.md#testing-a-plugin)) |
 | A storage | `storage_conformance` of `fgds_core::testing::conformance` |
-| A subcommand, or anything that needs flight software | A script under `tests/<area>/`, started by its `run.sh`. A new directory with a `run.sh` is picked up by `scripts/check.sh` |
-| The page | `tests/browser/ui.py` (Playwright) |
+| A subcommand, or anything that needs the binary or flight software | A `test_*.py` under `tests/<area>/`. `scripts/check.sh` finds it by its name; a test that takes the fixture `ref_bin` runs in the level `ref`, any other in `fast` |
+| The page | `tests/browser/test_<tab>.py` (Playwright) |
 | The Python client | `python/tests` |
 
 Do not weaken a test to make it pass. A test that depends on timing waits for a condition, never for a
 duration.
+
+## What must stay true
+
+The design rests on a few rules. Each has a check; a change that needs one of them relaxed is a change of
+design, to discuss before it is written.
+
+| Rule | Held by |
+|---|---|
+| The record is the one data model of plugins, storage, API, page and Python | [docs/architecture.md](docs/architecture.md#records) |
+| A record is numbered, stored, then broadcast, in that order; a storage failure is a `gds.storage_gap` record, never a silent loss | `crates/fgds-core/tests/core.rs`, `storage_failure.rs` |
+| Plugins are composed at compile time, one line each in `crates/fgds/src/lib.rs`; nothing is loaded at run time | `examples/custom-gds`, built and run by `scripts/check.sh fast` |
+| A plugin depends on no other plugin | `scripts/check.sh fast` reads the crate graph |
+| Two plugins that register the same name stop the start, with both names | `crates/fgds-core/tests/registry.rs` |
+| A panic of a decoder, a handler or a tab is contained and reported | `crates/fgds-core/tests/core.rs`, `tests/browser/test_plugins.py` |
+| Every storage passes the conformance suite | `crates/fgds-core/src/testing/conformance.rs`, run by each storage crate |
+| No `unsafe`, no clippy warning | `scripts/check.sh fast` |
+| Text from flight, a file or the dictionary is shown as text: `fgds_core::visible` on a terminal, text nodes in the page | `tests/cli/test_visible.py`, `tests/browser/test_commanding.py` |
+| The page has no build step and loads nothing from another host | `tests/browser/test_shell.py` |
+| A check uses free ports, writes under `target/check` only and leaves no process | The end of `scripts/check.sh` |
 
 ## Style
 
