@@ -286,7 +286,7 @@ struct SeqgenCommand;
 impl Subcommand for SeqgenCommand {
     fn command(&self) -> Command {
         Command::new("seqgen")
-            .about("Build the binary file of a command sequence (as fprime-seqgen)")
+            .about("Build the binary file of a command sequence")
             .arg(Arg::new("sequence").required(true).help("Path of the sequence text file"))
             .arg(Arg::new("output").help("Path of the binary file [default: the sequence path with .bin]"))
             .arg(Arg::new("timebase").short('t').long("timebase").help("Time base of the sequence [default: any]"))

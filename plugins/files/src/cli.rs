@@ -24,7 +24,7 @@ impl Subcommand for Files {
             )
             .subcommand(
                 Command::new("upload")
-                    .about("Uplink a file and wait for the flight software to confirm it, as `fprime-cli file-uplink`")
+                    .about("Uplink a file and wait for the flight software to confirm it")
                     .arg(Arg::new("file").required(true).help("File on this machine"))
                     .arg(Arg::new("destination").short('d').long("destination").help("Path on the spacecraft"))
                     .args(wait_args()),

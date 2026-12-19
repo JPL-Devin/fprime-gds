@@ -174,7 +174,7 @@ fn command(registry: &Registry) -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(
-            global("no-page", "Serve the API alone, without the page (as `fprime-gds -g none`)".into())
+            global("no-page", "Serve the API alone, without the page".into())
                 .action(ArgAction::SetTrue),
         )
         .args(OPTIONS.iter().map(|(name, help)| global(name, help.to_string())))

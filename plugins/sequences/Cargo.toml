@@ -1,6 +1,6 @@
 [package]
 name = "sequences"
-description = "Compiler for classic CmdSequencer sequence files (the function of fprime-seqgen)"
+description = "Compiler for classic CmdSequencer sequence files "
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

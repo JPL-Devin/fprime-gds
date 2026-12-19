@@ -65,7 +65,7 @@ pub struct Config {
 
     /// Address of the HTTP server; local by default (SEC-1).
     pub bind: String,
-    /// Serve the network API alone: no page, no tab modules (`fprime-gds -g none`). The command-line
+    /// Serve the network API alone: no page, no tab modules. The command-line
     /// tools and clients of the API work as with the page.
     pub no_page: bool,
     pub disabled_plugins: Vec<String>,
