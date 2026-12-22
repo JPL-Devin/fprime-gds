@@ -14,14 +14,22 @@ curl -s http://127.0.0.1:5000/api/v1/status                   # ready when link.
 ```
 
 For flight software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; it connects to
-`127.0.0.1:50000`. `fprime-gk check` prints what would start and starts nothing. SIGINT or SIGTERM stops the GDS
-and the flight software it started.
+`127.0.0.1:50000`. `fprime-gk check` takes the same options, prints what would start and starts nothing.
+
+Before `run`:
+
+- **Start it from a scratch directory.** The flight software runs in the directory `fprime-gk run` is started
+  from: its files are written there and a relative file-uplink destination is relative to it. `check` and
+  the startup log name the directory.
+- **Nothing else holds the ports**: `127.0.0.1:5000` (`--bind`) and `127.0.0.1:50000`
+  (`--comm-tcp-address`). A GDS that is still running, the Python one included, is the usual holder.
+- **Stop it with SIGINT or SIGTERM**: `fprime-gk run` then stops the flight software it started too.
 
 | Task | Command |
 |---|---|
 | Find commands, events, channels | `fprime-gk commands --json`, `fprime-gk events --list --json`, `fprime-gk channels --list --json` |
 | Check a command without sending | `fprime-gk command-send <name> --arguments ... --dry-run` |
-| Send a command | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b>` |
+| Send a command and wait for its outcome | `fprime-gk command-send <full name> --arguments <a> <b> --wait` |
 | Wait for the next matching event | `fprime-gk events --json --timeout 5 -s <text>` |
 | Read what already happened | `fprime-gk events --json --history --no-follow` |
 | Read telemetry | `fprime-gk channels --json --timeout 5 -s <channel name>` |
@@ -32,9 +40,12 @@ What to rely on:
 
 - **Exit codes.** A refused command (unknown name, wrong argument, link down) prints one line and exits 1;
   nothing was sent. `--timeout` with no match exits 1.
-- **`command-send` does not wait.** Exit 0 means the command was written to the link, not that the flight
-  software ran it. Read `OpCodeCompleted` or `OpCodeError` afterwards, or use the Python client, which has
-  `send_and_assert_command`.
+- **Command names are full names**, as `fprime-gk commands` lists them (`Ref.cmdSeq.CS_RUN`, not
+  `cmdSeq.CS_RUN`). A name is never completed or guessed; a refusal lists similar names.
+- **`command-send` waits only with `--wait [seconds]`** (10 by default): it prints the `OpCodeCompleted` or
+  `OpCodeError` event of that command and exits 0 on completion, 1 on an error or when nothing came. Without
+  it, exit 0 means the command was written to the link, not that the flight software ran it.
+- **`-d` is `--dictionary`** on every subcommand that takes a dictionary.
 - **`--json` is one record per line**, with `seq`, `kind`, `id`, `body` ([docs/api.md](docs/api.md#records)).
 - **`seq` is the cursor.** Records are numbered and stored before they are shown. To read what happened after
   a point, note a `seq` and ask for what follows (`GET /records?after_seq=`); do not sleep and hope.
