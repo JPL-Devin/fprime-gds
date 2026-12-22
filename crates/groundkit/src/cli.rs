@@ -165,7 +165,7 @@ fn not_honoured(registry: &Registry, matches: &ArgMatches, honoured: &[&str]) ->
 fn command(registry: &Registry) -> Command {
     let global = |name: &str, help: String| Arg::new(name.to_string()).long(name.to_string()).help(help).global(true);
     let mut command = Command::new("fprime-gk")
-        .about("F Prime GroundKit: a ground data system for F Prime")
+        .about("F Prime GroundKit: command, monitor and test F Prime flight software")
         .version(groundkit_core::VERSION)
         .subcommand_required(true)
         .arg_required_else_help(true)

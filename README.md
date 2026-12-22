@@ -1,6 +1,8 @@
-# F Prime GroundKit: a ground data system for F Prime, in Rust
+# F Prime GroundKit
 
-`fprime-gk` is a ground data system for [F Prime](https://github.com/nasa/fprime) flight software. One program
+Command, monitor and test [F Prime](https://github.com/nasa/fprime) flight software from a browser, a terminal, a script, or an agent.
+
+`fprime-gk` is one program, written in Rust, that
 holds the link to the flight software, stores everything it receives, and serves a web page, an HTTP API and
 the command-line tools. It does the work of `fprime-gds` for the same flight software and is written from
 scratch: one process, a database of records, and plugins compiled into the binary.
