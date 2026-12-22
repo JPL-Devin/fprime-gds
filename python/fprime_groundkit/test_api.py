@@ -45,6 +45,10 @@ class History:
         self.arrivals: List[Any] = []
         self._retrieved = 0
 
+    @staticmethod
+    def time_key(item: Any) -> Any:
+        return item.get_time()._key()
+
     def add(self, item: Any) -> None:
         if self.filter_pred is not None and not self.filter_pred(item):
             return
@@ -118,9 +122,11 @@ class Dictionaries:
         self._types: Dict[Any, Any] = {("fprime.channel", d["id"]): d["type"] for d in self._dictionary.get("telemetryChannels", [])}
         self._types.update({("fprime.event", d["id"]): {p["name"]: p["type"] for p in d["formalParams"]}
                             for d in self._dictionary.get("events", [])})
+        self._types.update({("fprime.command", d["opcode"]): {p["name"]: p["type"] for p in d["formalParams"]}
+                            for d in self._dictionary.get("commands", [])})
 
     def exact(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        """The record with its 64-bit integers as `int`: the API gives them as text, for pages that hold numbers as doubles."""
+        """The record with its 64-bit integers as `int` and its non-finite floats as `float`: the API gives both as text."""
         types, body = self._types.get((record["kind"], record["id"])), record.get("body") or {}
         if record["kind"] == "fprime.channel" and types:
             body["value"] = self._exact(types, body.get("value"))
@@ -131,6 +137,8 @@ class Dictionaries:
     def _exact(self, kind: Dict[str, Any], value: Any) -> Any:
         if kind["kind"] == "integer":
             return int(value) if isinstance(value, str) else value
+        if kind["kind"] == "float":
+            return float(value) if isinstance(value, str) else value
         definition = self._definitions.get(kind["name"], {}) if kind["kind"] == "qualifiedIdentifier" else {}
         if definition.get("kind") == "alias":
             return self._exact(definition["type"], value)
@@ -233,9 +241,16 @@ class TestApi:
 
     def _read(self):
         """File every record after the starting cursor, resuming after the last one seen."""
-        failures = 0
+        failures, connected = 0, False
         while not self._stop.is_set():
             try:
+                newest = self.client.cursor() if connected else None
+                if newest is not None and newest < self._last_seq:
+                    self.__reader_ended(ConnectionError(
+                        f"the GDS was restarted with another database (its newest record is {newest}, "
+                        f"the last one received was {self._last_seq})"))
+                    return
+                connected = True
                 self._stream = self.client.stream(list(KINDS), after_seq=self._last_seq)
                 for record in self._stream:
                     failures = 0
@@ -254,11 +269,14 @@ class TestApi:
             except Exception as error:  # noqa: BLE001 - reported to the test thread
                 failures += 1
                 if failures > 20:
-                    self._reader_error = error
-                    with self._changed:
-                        self._changed.notify_all()
+                    self.__reader_ended(error)
                     return
             self._stop.wait(0.1)
+
+    def __reader_ended(self, error):
+        self._reader_error = error
+        with self._changed:
+            self._changed.notify_all()
 
     def _alive(self):
         if self._reader_error is not None:
@@ -684,6 +702,7 @@ class TestApi:
     def __search(self, name, history, start, timeout, accept, result):
         """Feed `accept` the history from `start`, then new arrivals, until it returns True or time runs out."""
         with self._changed:
+            self._alive()
             current = [] if start == self.NOW else history._from(start)
             seen = len(history.arrivals)
         if accept(current, True):
@@ -724,14 +743,25 @@ class TestApi:
         return self.__search("Item search", history, start, timeout, accept, lambda: found[0] if found else None)
 
     def find_history_sequence(self, seq_preds: Sequence[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> List[Any]:
-        """The items satisfying the predicates in order, other items allowed in between."""
-        found, waiting = [], list(seq_preds)
+        """The items satisfying the predicates in the order of the history, other items allowed in between."""
+        found, waiting, searched = [], list(seq_preds), []
         self.__log(f"Beginning a sequence search of {len(waiting)} items.")
 
         def accept(items, _first):
+            if history.by_time:
+                if isinstance(start, Time):
+                    items = [item for item in items if item.get_time() >= start]
+                items = sorted(items, key=History.time_key)
+                if items and searched and History.time_key(items[0]) < History.time_key(searched[-1]):
+                    # An item of an earlier flight time arrived late: search again, in the order of the history.
+                    items = sorted(searched + items, key=History.time_key)
+                    searched.clear()
+                    found.clear()
+                    waiting[:] = seq_preds
             for item in items:
                 if not waiting:
                     break
+                searched.append(item)
                 if waiting[0](item):
                     self.__log(f"Sequence search found the next item: {item}")
                     found.append(item)

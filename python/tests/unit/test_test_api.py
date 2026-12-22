@@ -1,4 +1,5 @@
 """`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
+import math
 import os
 import subprocess
 import sys
@@ -50,6 +51,25 @@ def test_64_bit_integers_are_numbers(gds, api):
     event = api.assert_event("a.b.Stored", [predicates.greater_than(2**63), "12"], timeout=5)
     assert event.get_args() == [2**64 - 1, "12"]
     assert api.assert_telemetry("a.b.Usage", timeout=5).get_val() == {"name": "34", "sizes": [1, 2], "pair": [3, 4]}
+
+
+def test_non_finite_floats_are_numbers(gds, api):
+    """The API writes them as text; a comparison with that text holds for no number, so a negated one would pass."""
+    gds.channel("a.b.Ratio", "Infinity")
+    gds.event("a.b.Ratios", {"ratios": ["-Infinity", "NaN", 1.5], "name": "Infinity"})
+    assert api.assert_telemetry("a.b.Ratio", predicates.greater_than(100.0), timeout=5).get_val() == math.inf
+    with pytest.raises(AssertionError):
+        api.assert_telemetry("a.b.Ratio", predicates.not_equal_to(math.inf))
+    ratios, name = api.assert_event("a.b.Ratios", timeout=5).get_args()
+    assert (ratios[0], math.isnan(ratios[1]), ratios[2], name) == (-math.inf, True, 1.5, "Infinity")
+
+
+def test_the_arguments_of_a_sent_command_are_numbers(gds, api):
+    usage = {"name": "34", "sizes": ["1", "2"], "pair": ["3", "18446744073709551615"]}
+    gds.publish("fprime.command", "a.b.STORE", {"args": {"usage": usage, "ratio": "-Infinity"}})
+    history = api.get_command_test_history()
+    assert api.find_history_item(predicates.always_true(), history, timeout=5) is not None
+    assert history[0].get_args() == [{"name": "34", "sizes": [1, 2], "pair": [3, 2**64 - 1]}, -math.inf]
 
 
 def test_send_and_assert_command_checks_dispatch_events_and_completion(gds, api):
@@ -122,6 +142,43 @@ def test_telemetry_awaits_and_asserts(gds, api):
     assert api.await_telemetry_sequence(["Mode", "Mode"], start=0, timeout=0.2) == api.telemetry_history.retrieve()[1:2]
     with pytest.raises(KeyError, match="Nothing, wasn't in the dictionary"):
         api.await_telemetry("Nothing")
+
+
+def test_an_awaited_sequence_is_in_flight_time_order(gds, api):
+    """`Svc::TlmChan` sends the channels of a cycle in no order of time: an await answers as the history does."""
+    history = api.get_telemetry_subhistory()
+    for order, start in ((["Count", "Mode"], 0), (["Mode", "Count"], api.NOW)):
+        history.clear()
+
+        def publish():
+            gds.channel("a.b.Mode", "IDLE", seconds=80)
+            gds.channel("a.b.Count", 1, seconds=70)
+
+        later(api, publish)
+        found = api.await_telemetry_sequence(order, history, start, timeout=0.5)
+        assert len(found) == (2 if order[0] == "Count" else 1)
+        api.await_telemetry_count(2, None, history, start=0, timeout=5)
+        assert found == api.await_telemetry_sequence(order, history, start=0, timeout=0)
+
+
+def test_an_awaited_sequence_has_nothing_before_its_start_time(gds, api):
+    gds.channel("a.b.Count", 1, seconds=80)
+    start = api.await_telemetry("a.b.Count", start=0, timeout=5).get_time()
+    later(api, gds.channel, "a.b.Mode", "IDLE", 70)
+    assert len(api.await_telemetry_sequence(["Mode", "Count"], start=start, timeout=0.5)) == 0
+    assert api.telemetry_history.size() == 2
+
+
+def test_a_gds_restarted_with_an_empty_database_is_reported(gds, api):
+    for code in (1, 2, 3):
+        gds.event("a.b.Done", {"code": code})
+    api.assert_event_count(3, "a.b.Done", timeout=5)
+    gds.restart()
+    with pytest.raises(ConnectionError, match="restarted with another database"):
+        api.await_event("a.b.Done", timeout=5)
+    gds.event("a.b.Done", {"code": 4})
+    with pytest.raises(ConnectionError):
+        api.assert_event_count(0, "a.b.Done", start=3)
 
 
 def test_histories_clear_and_report_new_items(gds, api):

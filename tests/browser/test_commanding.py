@@ -102,6 +102,40 @@ def test_numbers_typed_key_by_key_are_sent_with_the_bytes_of_the_value(page, gds
     assert raw is None, raw and raw.hex()
 
 
+def test_a_command_string_for_the_command_shown_fills_the_form_it_is_sent_from(page, gds):
+    """With no message under the form, the inputs stayed empty and Send Command sent the values of the line."""
+    choose(page, TEST_CMD)
+    for line in (f"{TEST_CMD}, 41, 4.5, 42", f"{TEST_CMD}, 43, 5.5, 44"):
+        page.fill("#command-string", line)
+        page.press("#command-string", "Enter")
+        for name, text in zip(("arg1", "arg2", "arg3"), line.split(", ")[1:]):
+            expect(page.locator(f'[data-arg="{name}"]')).to_have_value(text)
+        expect(page.locator("#command-string")).to_have_value(line)
+        page.click("#command-clear")
+        expect(page.locator('[data-arg="arg1"]')).to_have_value("")
+
+
+def test_the_command_string_shows_the_numbers_that_are_sent(page, gds):
+    """`0x10` and `1_000` are numbers for the GDS: the line showed `0` and `1` while 16 and 1000 were sent."""
+    send_test_command(page)
+    for arg1, arg3, sent in (("0x10", "1_00", (16, 100)), ("1_000", "0X10", (1000, 16)), ("-0b101", "+0o17", (-5, 15))):
+        line = f"{TEST_CMD}, {arg1}, 2.5, {arg3}"
+        shown, raw = typed(page, gds, {"arg1": arg1, "arg2": "2.5", "arg3": arg3})
+        assert page.input_value("#command-string") == line
+        assert raw is not None and raw.endswith(struct.pack(">ifB", sent[0], 2.5, sent[1])), raw and raw.hex()
+        # The same line typed and entered: it fills the form and stays as typed.
+        page.click("#command-clear")
+        page.fill("#command-string", line)
+        page.press("#command-string", "Enter")
+        expect(page.locator('[data-arg="arg1"]')).to_have_value(arg1)
+        expect(page.locator('[data-arg="arg3"]')).to_have_value(arg3)
+        expect(page.locator("#command-string")).to_have_value(line)
+        before = last_command(gds)["seq"]
+        page.click("#command-send")
+        wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
+        assert base64.b64decode(last_command(gds)["raw"]).endswith(struct.pack(">ifB", sent[0], 2.5, sent[1]))
+
+
 def test_a_boolean_nobody_touched_is_not_sent_and_an_array_keeps_its_elements(page, gds):
     # The frames the Python GDS page sent to Ref for the same steps; the command packet is inside.
     untouched = "20440425001000c0000018000005002003000000000000000a6e6f66696c652e62696efff9be"
