@@ -41,3 +41,22 @@ def test_a_product_ref_downlinks_is_listed_decoded_filtered_and_downloaded(page,
         products.locator("a.export").click()
     exported = json.load(open(download.value.path()))
     assert download.value.suggested_filename.endswith(product.replace(".fdp", ".json")) and len(exported["Records"]) == count
+
+
+def test_a_second_click_on_the_product_shown_closes_it_from_the_mouse_and_the_keyboard(page, gds):
+    gds.downlink_data_product()
+    show(page, "data-products")
+    products = page.locator("data-products-tab")
+    row = products.locator("#products-table tbody tr").first
+    panel = products.locator(".panel")
+    row.click()
+    expect(products.locator("table.records")).to_be_visible(timeout=30000)
+    row.click()
+    expect(panel).to_have_count(0)
+    expect(row).not_to_have_class("choice selected")
+    # The button of the row, from the keyboard: Enter opens the product, Enter again closes it.
+    row.locator("button.choose").focus()
+    page.keyboard.press("Enter")
+    expect(products.locator("table.records")).to_be_visible(timeout=30000)
+    page.keyboard.press("Enter")
+    expect(panel).to_have_count(0)
