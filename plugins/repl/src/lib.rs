@@ -262,7 +262,7 @@ struct Session {
 impl Session {
     /// Reads the dictionary of the GDS at `--url`; `name` is the subcommand, for the client name.
     fn open(name: &str, args: &ArgMatches, env: &CliEnv) -> Result<Session> {
-        let api = Client::for_cli(args, env, &format!("groundkit-{name}-{}", std::process::id()))?;
+        let api = Client::for_cli(args, env, &format!("fprime-gk-{name}-{}", std::process::id()))?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
         let dictionary = runtime.block_on(async {
             api.check_version().await?;
