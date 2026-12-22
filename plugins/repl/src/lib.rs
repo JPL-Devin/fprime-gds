@@ -12,12 +12,12 @@ mod tui;
 
 use base64::Engine;
 use complete::Names;
+use filter::Filter;
 use groundkit_client::{Client, ClientError, StreamMessage};
 use groundkit_core::clap::ArgMatches;
 use groundkit_core::kinds::{self, EventBody};
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result};
-use filter::Filter;
 use line::Line;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

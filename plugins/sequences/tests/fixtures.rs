@@ -56,7 +56,8 @@ fn damaged_sequences_never_panic() {
     let mut inputs: Vec<_> = std::fs::read_dir(fixtures().join("input")).unwrap().map(|e| e.unwrap().path()).collect();
     inputs.sort();
     let (mut compiled, mut rejected) = (0, 0);
-    let mut check = |text: &str, all: bool| match groundkit_sequences::compile(text, "damaged.seq", &dict, 0xFFFF, all) {
+    let mut check = |text: &str, all: bool| match groundkit_sequences::compile(text, "damaged.seq", &dict, 0xFFFF, all)
+    {
         Ok(binary) => {
             assert!(binary.len() >= 15);
             compiled += 1;

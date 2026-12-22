@@ -1,10 +1,10 @@
 //! The HTTP and WebSocket API over a core running on the test doubles.
 
+use futures_util::StreamExt;
 use groundkit_core::axum::routing::get;
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::testing::{empty_dictionary, FakeGds};
 use groundkit_core::*;
-use futures_util::StreamExt;
 use std::sync::Arc;
 use tokio_tungstenite::tungstenite::Message;
 

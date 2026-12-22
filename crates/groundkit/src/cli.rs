@@ -86,7 +86,9 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
     let (name, sub) = matches.subcommand().expect("a subcommand is required");
     if let Some(subcommand) = registry.subcommands.iter().find(|s| s.command().get_name() == name) {
         if let Some(option) = not_honoured(&registry, &matches, subcommand.honours()) {
-            groundkit_core::err!("fprime-gk: error: --{option} is an option of `fprime-gk run`; `fprime-gk {name}` cannot honour it");
+            groundkit_core::err!(
+                "fprime-gk: error: --{option} is an option of `fprime-gk run`; `fprime-gk {name}` cannot honour it"
+            );
             return Ok(ExitCode::from(2));
         }
     }

@@ -212,7 +212,10 @@ fn run_decode(args: &ArgMatches, max_bytes: u64) -> std::result::Result<ExitCode
         let output = output.map(str::to_string).or(renamed).unwrap_or_else(|| default_output(bin_file));
         let resolved = resolved(&output);
         if let Some(earlier) = written.get(&resolved) {
-            groundkit_core::err!("Error: skipping {bin_file}: output {} already written from {earlier}", resolved.display());
+            groundkit_core::err!(
+                "Error: skipping {bin_file}: output {} already written from {earlier}",
+                resolved.display()
+            );
             failures += 1;
             continue;
         }

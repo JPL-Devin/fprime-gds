@@ -7,7 +7,9 @@
 pub mod parser;
 pub mod time;
 
-pub use groundkit_core::offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
+pub use groundkit_core::offline::{
+    dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT,
+};
 
 use groundkit_core::axum::extract::State;
 use groundkit_core::axum::http::StatusCode;

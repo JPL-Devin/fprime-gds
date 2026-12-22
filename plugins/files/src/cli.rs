@@ -198,7 +198,10 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         Some(true) => wait_confirmed(api, after, deadline).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
-            groundkit_core::out!("Error: uplink of '{name}' did not complete within {:?} seconds", timeout.as_secs_f64());
+            groundkit_core::out!(
+                "Error: uplink of '{name}' did not complete within {:?} seconds",
+                timeout.as_secs_f64()
+            );
             Ok(ExitCode::FAILURE)
         }
     }
@@ -236,7 +239,9 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
             Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
                 let state = state.as_str();
                 match entry["reason"].as_str() {
-                    Some(reason) => groundkit_core::out!("Uplink of '{name}' {state}: {}", groundkit_core::visible(reason)),
+                    Some(reason) => {
+                        groundkit_core::out!("Uplink of '{name}' {state}: {}", groundkit_core::visible(reason))
+                    }
                     None => groundkit_core::out!("Uplink of '{name}' {state}"),
                 }
                 return Ok(Some(false));

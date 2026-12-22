@@ -1,10 +1,10 @@
 //! The public API of a running GDS (`/api/v1`), as the command-line tools use it: requests, the record
 //! stream, and errors that say whether the GDS was reached and what it answered.
 
+use futures_util::StreamExt;
 use groundkit_core::clap::{Arg, ArgMatches};
 use groundkit_core::serde_json::{self, Value};
 use groundkit_core::{CliEnv, Dictionary};
-use futures_util::StreamExt;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -67,7 +67,8 @@ pub fn url_arg() -> Arg {
 
 /// Runs `future` to its end on a runtime of this thread: the body of a subcommand, which is not asynchronous.
 pub fn block_on<F: std::future::Future>(future: F) -> groundkit_core::Result<F::Output> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(groundkit_core::Error::Io)?;
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(groundkit_core::Error::Io)?;
     Ok(runtime.block_on(future))
 }
 

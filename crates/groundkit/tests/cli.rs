@@ -188,7 +188,8 @@ fn merge_dictionary_takes_its_prefixes_and_each_flag_from_the_command_line() {
     for (options, names) in cases {
         let output = dir.join("merged.json");
         let _ = std::fs::remove_file(&output);
-        let (status, _, stderr) = fprime_gk(&[&["merge-dictionary", "--output", "merged.json"], options].concat(), &dir);
+        let (status, _, stderr) =
+            fprime_gk(&[&["merge-dictionary", "--output", "merged.json"], options].concat(), &dir);
         if names.is_empty() {
             assert!(status.status.code() == Some(1) && !output.exists(), "{options:?}: {stderr}");
             continue;

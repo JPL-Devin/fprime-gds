@@ -47,7 +47,8 @@ async fn compile_gives_the_binary_of_seqgen_or_its_message() {
     let (status, answer) = post(format!("{api}/compile"), json!({"name": "page.seq", "text": SEQUENCE})).await;
     assert_eq!(status, 200, "{answer}");
     let binary =
-        groundkit_sequences::compile(SEQUENCE, "page.seq", &dictionary(), groundkit_sequences::TIMEBASE_ANY, true).unwrap();
+        groundkit_sequences::compile(SEQUENCE, "page.seq", &dictionary(), groundkit_sequences::TIMEBASE_ANY, true)
+            .unwrap();
     let hex: String = binary.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!((&answer["hex"], &answer["size"]), (&json!(hex), &json!(binary.len())));
     let output = answer["output"].as_str().unwrap();
