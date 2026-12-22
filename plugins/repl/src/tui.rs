@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(fold("ab漢字漢字c", 5), ["ab漢", "字漢", "字c"]);
         assert_eq!(fold("漢", 1), ["漢"]);
         assert_eq!(fold("", 4), [""]);
-        assert_eq!(columns("fprime-gk> 漢字x", 7, 4), ("字x".to_string(), 8));
+        assert_eq!(columns("fprime-gk> 漢字x", 12, 4), ("字x".to_string(), 13));
         let mut panes = Panes::default();
         panes.sample(&json!({"body": {"name": "A.b.漢字", "display_text": "é\u{1b}[2J"}}));
         panes.sample(&json!({"body": {"name": "A.b.Count", "display_text": "7"}}));
