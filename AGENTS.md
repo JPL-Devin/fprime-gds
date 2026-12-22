@@ -15,7 +15,7 @@ curl -s http://127.0.0.1:5000/api/v1/status                   # ready when link.
 
 For flight software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; it connects to
 `127.0.0.1:50000`. `fprime-gk check` prints what would start and starts nothing. SIGINT or SIGTERM stops the GDS
-and the flight software it started. The run is in `logs/<start time>/` (`gds.db`, text logs).
+and the flight software it started.
 
 | Task | Command |
 |---|---|
@@ -42,7 +42,28 @@ What to rely on:
 - **Errors of the API** are `{"error": {"code", "message"}}`, codes in [docs/api.md](docs/api.md#errors).
   409 `run_changed` means the GDS was restarted: read `/status` again.
 
-Over HTTP ([docs/api.md](docs/api.md)):
+## What a run leaves on disk
+
+Each `fprime-gk run` makes one directory, `logs/<start time>/` (`--logs <directory>` moves it):
+
+| Path | Content | Read it with |
+|---|---|---|
+| `gds.db` | Every record of the run (SQLite): events, channels, commands and their outcomes, file transfers | The API or the command line of the GDS that owns it. Earlier runs are readable only when one database is kept across runs (`--database <file>`): `GET /runs`, then `GET /records?run=<n>` |
+| `raw.log` | The bytes received from and sent to the link | Any text tool |
+| `app.log` | Output of the flight software started with `--deployment` or `--app`; look here when it crashed or asserted | Any text tool |
+| `files/downlink/` | Downlinked files, data products (`.fdp`) among them; `.partial/` holds those in progress | `fprime-gk files`, `fprime-gk dp decode` |
+| `files/uplink/` | Copies of the files uploaded | |
+
+- There are no event, channel or command log files: those logs are made from the records on request
+  (`GET /api/v1/logs`, `GET /api/v1/logs/<name>`). `fprime-gk events --json --history --no-follow` is the
+  same content, structured.
+- The GDS writes its own messages to its terminal (stderr), not to a file: redirect them when starting it.
+- Do not write to `gds.db` or open it while its GDS runs; ask the GDS. A stored run is read-only.
+- Details: [docs/user-guide.md](docs/user-guide.md#logs-and-files-of-a-run).
+
+## Over HTTP
+
+See ([docs/api.md](docs/api.md)):
 
 ```sh
 curl -s -X POST http://127.0.0.1:5000/api/v1/commands -H 'content-type: application/json' \
