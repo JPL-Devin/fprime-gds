@@ -1,6 +1,6 @@
 # F Prime GroundKit: guide for AI agents
 
-`fprime-gk` is a ground data system for F Prime flight software: one process that holds the link, stores every
+`fprime-gk` commands, monitors and tests F Prime flight software: one process that holds the link, stores every
 record, and serves an HTTP/WebSocket API, a web page and the command-line tools. This file is a router; the
 details are in the documents it links.
 
