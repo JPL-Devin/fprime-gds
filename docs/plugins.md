@@ -1,30 +1,30 @@
 # Writing plugins
 
-A project adapts `fgds` by building its own binary: the stock plugins, minus those it does not want, plus its
+A project adapts `fprime-gk` by building its own binary: the stock plugins, minus those it does not want, plus its
 own. Nothing is loaded at run time. This page follows [`examples/custom-gds`](../examples/custom-gds), a
 project binary of about 300 lines that the checks build and run. The code blocks of this page are taken from
-it. The traits are in [`crates/fgds-core/src/plugin.rs`](../crates/fgds-core/src/plugin.rs); the place of each
+it. The traits are in [`crates/groundkit-core/src/plugin.rs`](../crates/groundkit-core/src/plugin.rs); the place of each
 in the data path is in [architecture.md](architecture.md).
 
-A plugin starts with `use fgds::core::prelude::*;`. The prelude
-([`crates/fgds-core/src/lib.rs`](../crates/fgds-core/src/lib.rs)) is the plugin interface: the traits, what
+A plugin starts with `use groundkit::core::prelude::*;`. The prelude
+([`crates/groundkit-core/src/lib.rs`](../crates/groundkit-core/src/lib.rs)) is the plugin interface: the traits, what
 they take and give, records and their kinds, and the third-party crates they are written with. Whatever else
-`fgds-core` exports serves the stock binary and may change without notice, `fgds::core::testing` excepted
+`groundkit-core` exports serves the stock binary and may change without notice, `groundkit::core::testing` excepted
 ([What is stable](#what-is-stable)).
 
 ## A project binary
 
-The project depends on `fgds` and composes its plugins in a function (`examples/custom-gds/src/lib.rs`):
+The project depends on `fprime-gk` and composes its plugins in a function (`examples/custom-gds/src/lib.rs`):
 
 ```toml
 # Cargo.toml
 [dependencies]
-fgds = { path = "../fprime-gds/crates/fgds" }
+fprime-gk = { path = "../fprime-gds/crates/groundkit" }
 ```
 
 ```rust
-pub fn gds() -> fgds::GdsBuilder {
-    fgds::Gds::builder()
+pub fn gds() -> groundkit::GdsBuilder {
+    groundkit::Gds::builder()
         .with_defaults()
         .without("channels")
         // charts needs the channel records: the GDS refuses to start with one and not the other.
@@ -38,9 +38,9 @@ pub fn gds() -> fgds::GdsBuilder {
 
 `main` is `custom_gds::gds().run()`. `with_defaults()` is every stock plugin, `without(name)` omits one by the
 name of its manifest, `with(plugin)` adds one. `replace(name, plugin)` puts a plugin in the place of a stock one, and `override_decoder(decoder)` replaces
-the stock decoder that has the same match rule. The binary has the command line of `fgds`: `run`, `check`, and
-the subcommands of its plugins. `fgds::core` re-exports `fgds-core` and the third-party crates that appear in
-its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project depends on `fgds` alone.
+the stock decoder that has the same match rule. The binary has the command line of `fprime-gk`: `run`, `check`, and
+the subcommands of its plugins. `groundkit::core` re-exports `groundkit-core` and the third-party crates that appear in
+its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project depends on `fprime-gk` alone.
 
 ```
 cargo run -p custom-gds --bin custom-gds -- check --dictionary tests/data/dictionary.json
@@ -106,7 +106,7 @@ A decoder says which packets it takes and turns one packet into records (`Camera
 impl Decoder for CameraDecoder {
     /// Any packet of the camera's application identifier, whatever its first bytes are.
     fn matches(&self) -> PacketMatch {
-        PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
+        PacketMatch { packet_type: None, meta: vec![(groundkit_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
     /// Packet: exposure number (32 bits), temperature in tenths of a degree (16 bits, signed).
@@ -123,7 +123,7 @@ impl Decoder for CameraDecoder {
         let temperature = f64::from(i16::from_be_bytes([high, low])) / 10.0;
         Ok(vec![NewRecord {
             id: Some(exposure),
-            raw: fgds::core::bytes::Bytes::copy_from_slice(packet),
+            raw: groundkit::core::bytes::Bytes::copy_from_slice(packet),
             ..NewRecord::new(CAMERA, json!({"temperature": temperature}))
         }])
     }
@@ -242,7 +242,7 @@ and ends with its default export, which names that element: the last line of
 - Put values in the page as text (`textContent`, Lit templates), never as HTML.
 - For a table, use `<gds-table>`: give it `name`, `columns` and `rows` and it brings the filter, sorting, paging,
   column choice and CSV export of every other tab. Its properties are described at the top of
-  [`crates/fgds-shell/ui/table.js`](../crates/fgds-shell/ui/table.js).
+  [`crates/groundkit-shell/ui/table.js`](../crates/groundkit-shell/ui/table.js).
 - Use the variables of `/ui/shell.css` for colours (`var(--text)`, `var(--panel)`, `var(--border)`,
   `var(--accent)`, `var(--bad)`, `var(--good)`), so the tab follows the light and the dark theme.
 - Add `live: true` to the default export when the tab only makes sense on the live GDS; the shell then shows
@@ -400,8 +400,8 @@ reg.add_storage("memory", Arc::new(MemoryStorage::default()))
 a storage runs as its own test:
 
 ```rust
-use fgds_core::testing::conformance::storage_conformance;
-use fgds_core::MemoryStorage;
+use groundkit_core::testing::conformance::storage_conformance;
+use groundkit_core::MemoryStorage;
 // ...
 #[tokio::test]
 async fn memory_storage_conforms() {
@@ -419,18 +419,18 @@ the `stored: false` delivery and the gap records are in the pipeline: a storage 
 `Subcommand` gives a `clap::Command` and runs it with `CliEnv`: the merged configuration, the registry, the
 dictionary on demand, and a client of a running GDS for the tools that need one. `custom-gds kinds` is an
 offline example; `plugins/online` holds the ones that talk to a running GDS, with the client of
-`crates/fgds-client` (`url_arg`, `Client::for_cli`, `block_on`).
+`crates/groundkit-client` (`url_arg`, `Client::for_cli`, `block_on`).
 
 ## Testing a plugin
 
-`fgds::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix
+`groundkit::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix
 framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`):
 
 ```rust
 use custom_gds::{NotesPlugin, NOTE};
-use fgds::core::serde_json::json;
-use fgds::core::testing::{empty_dictionary, FakeGds};
-use fgds::core::NewRecord;
+use groundkit::core::serde_json::json;
+use groundkit::core::testing::{empty_dictionary, FakeGds};
+use groundkit::core::NewRecord;
 
 #[tokio::test]
 async fn a_note_is_stored() {
@@ -466,11 +466,11 @@ The version is 0.1.0. Until 1.0:
   may appear, none changes meaning or disappears. A client ignores what it does not know.
 - The body of a stock record kind is described by its `KindSpec` (`GET /api/v1/kinds`) and follows the same
   rule.
-- The prelude of `fgds-core` (`fgds::core::prelude`), `Gds::builder`, the `gds` object of the page and the
+- The prelude of `groundkit-core` (`groundkit::core::prelude`), `Gds::builder`, the `gds` object of the page and the
   `gds-widget-<name>` convention may change between minor versions. Each change is listed in
   [CHANGELOG.md](../CHANGELOG.md) with what a plugin has to change. The prelude re-exports `axum`, `clap`,
   `bytes`, `serde_json` and `async_trait`: a new major version of one of them is such a change.
 - The names of the stock plugins, adapters, framing profiles and storages are kept; they are what a
   configuration file and `without("...")` name.
-- Everything else is not an interface and may change without notice: what `fgds-core` exports outside the
-  prelude, `fgds::core::testing` beyond the members above, and the internal modules of the stock plugins.
+- Everything else is not an interface and may change without notice: what `groundkit-core` exports outside the
+  prelude, `groundkit::core::testing` beyond the members above, and the internal modules of the stock plugins.

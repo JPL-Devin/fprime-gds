@@ -1,11 +1,11 @@
-"""A started `fgds` on free ports with its own output directory, and a `Ref` connected to it."""
+"""A started `fprime-gk` on free ports with its own output directory, and a `Ref` connected to it."""
 import contextlib
 import os
 import subprocess
 import urllib.error
 import urllib.request
 
-from fgds_client import Client
+from fprime_groundkit import Client
 
 from .process import free_port, start, stop, wait_for
 from .wire import Proxy
@@ -14,11 +14,11 @@ CHANNEL, EVENT, COMMAND = "fprime.channel", "fprime.event", "fprime.command"
 
 
 class Gds:
-    """`fgds run` with the output of this check in `out`; `client` is the Python client of its API."""
+    """`fprime-gk run` with the output of this check in `out`; `client` is the Python client of its API."""
 
-    def __init__(self, fgds, out, *options, dictionary=None, link_host="127.0.0.1", link_port=None, cwd=None, wait=True, **popen):
+    def __init__(self, fprime_gk, out, *options, dictionary=None, link_host="127.0.0.1", link_port=None, cwd=None, wait=True, **popen):
         os.makedirs(out, exist_ok=True)
-        self.binary, self.out, self.log = str(fgds), str(out), f"{out}/fgds.log"
+        self.binary, self.out, self.log = str(fprime_gk), str(out), f"{out}/fprime-gk.log"
         self.http, self.link_port = free_port(), link_port or free_port()
         self.url = f"http://127.0.0.1:{self.http}"
         self.command = [self.binary, "run", "--bind", f"127.0.0.1:{self.http}"]
@@ -38,10 +38,10 @@ class Gds:
         """Start the process (again, after `kill` or `stop`), with the same command."""
         self.process = start(self.command, self.log, cwd=self.cwd, **self.popen)
         if wait:
-            wait_for("fgds to answer", self.answers)
+            wait_for("fprime-gk to answer", self.answers)
 
     def answers(self):
-        assert self.process.poll() is None, f"fgds ended with {self.process.returncode}:\n{self.log_text()[-2000:]}"
+        assert self.process.poll() is None, f"fprime-gk ended with {self.process.returncode}:\n{self.log_text()[-2000:]}"
         return self.client.version()
 
     def log_text(self):
@@ -72,7 +72,7 @@ class Gds:
             return error.code, error.read(), error.headers
 
     def cli(self, *arguments, check=True, timeout=120, **options):
-        """`fgds <subcommand> --url <this GDS> ...`, run in the output directory."""
+        """`fprime-gk <subcommand> --url <this GDS> ...`, run in the output directory."""
         command = [self.binary, arguments[0], "--url", self.url, *map(str, arguments[1:])]
         done = subprocess.run(command, capture_output=True, text=True, cwd=self.out, timeout=timeout, **options)
         assert not check or done.returncode == 0, f"{' '.join(command)}: {done.stdout}{done.stderr}"
@@ -122,12 +122,12 @@ def start_ref(ref_bin, gds, out=None, proxied=False):
 
 
 @contextlib.contextmanager
-def flight(fgds, ref_bin, dictionary, out, *options, proxied=False, ref_dir=None):
+def flight(fprime_gk, ref_bin, dictionary, out, *options, proxied=False, ref_dir=None):
     """A `Gds` with `Ref` connected and sending telemetry; `gds.ref` is the process, `gds.proxy` the proxy.
 
     Ref runs in `ref_dir` (default: `out`): the files it reads and writes are there.
     """
-    gds = Gds(fgds, out, *options, dictionary=dictionary)
+    gds = Gds(fprime_gk, out, *options, dictionary=dictionary)
     gds.ref_dir = ref_dir or gds.out
     try:
         started = start_ref(ref_bin, gds, gds.ref_dir, proxied=proxied)

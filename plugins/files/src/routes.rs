@@ -1,17 +1,17 @@
 //! Routes under `/api/v1/files`: upload and queue control, downlink list and download.
 
 use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK};
-use fgds_core::axum::body::{Body, HttpBody};
+use groundkit_core::axum::body::{Body, HttpBody};
 use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use fgds_core::axum::extract::{Path, Query, State as Ctx};
-use fgds_core::axum::http::{header, StatusCode};
-use fgds_core::axum::response::{IntoResponse, Response};
-use fgds_core::axum::routing::{get, post};
-use fgds_core::axum::{Extension, Json, Router};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{ApiError, Context, Routes};
+use groundkit_core::axum::extract::{Path, Query, State as Ctx};
+use groundkit_core::axum::http::{header, StatusCode};
+use groundkit_core::axum::response::{IntoResponse, Response};
+use groundkit_core::axum::routing::{get, post};
+use groundkit_core::axum::{Extension, Json, Router};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{ApiError, Context, Routes};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -96,7 +96,7 @@ impl Upload {
         if source.len() > 255 {
             return Err(format!(
                 "the source path \"{}\" is {} bytes long in UTF-8; the file packet carries at most 255",
-                fgds_core::visible(&source),
+                groundkit_core::visible(&source),
                 source.len()
             ));
         }
@@ -115,7 +115,7 @@ impl Upload {
         }
         // Before the file is staged or anything is sent: a data packet the framing does not carry.
         fits(self.chunk.unwrap_or(options.chunk))?;
-        let cooldown = self.cooldown.map(|cooldown| fgds_core::options::seconds("cooldown", cooldown));
+        let cooldown = self.cooldown.map(|cooldown| groundkit_core::options::seconds("cooldown", cooldown));
         let cooldown = cooldown.transpose().map_err(|_| "cooldown: a number of seconds, not negative, at most 1e9")?;
         Ok(Transfer {
             name,
@@ -234,7 +234,7 @@ async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> 
 
 /// Resume the queue; refused while the link is not connected (FIL-4).
 async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
-    if ctx.status.link() != fgds_core::LinkState::Connected {
+    if ctx.status.link() != groundkit_core::LinkState::Connected {
         let message = "the link is not connected: the uplink queue stays paused";
         return Err(error(StatusCode::SERVICE_UNAVAILABLE, "link_down", message));
     }
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn an_upload_request_is_a_transfer_or_says_what_is_wrong() {
-        let mut config = fgds_core::PluginConfig::default();
+        let mut config = groundkit_core::PluginConfig::default();
         config.set("directory", "/store");
         let options = crate::Options::read(&config, &None).unwrap();
         let directory = options.uplink_dir().unwrap();

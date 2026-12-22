@@ -18,9 +18,9 @@ HTTP_DATE = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{
 
 
 @pytest.fixture
-def gds(fgds_bin, ref_bin, dictionary, out):
+def gds(groundkit_bin, ref_bin, dictionary, out):
     """A GDS and a Ref for each test: the tables hold the files of that test only."""
-    with with_ref(fgds_bin, ref_bin, dictionary, out) as gds:
+    with with_ref(groundkit_bin, ref_bin, dictionary, out) as gds:
         with open(f"{gds.out}/up.bin", "wb") as file:
             file.write(CONTENT)
         yield gds
@@ -29,7 +29,7 @@ def gds(fgds_bin, ref_bin, dictionary, out):
 @pytest.fixture
 def uplink(page):
     show(page, "uplink")
-    uplink = page.locator("fgds-uplink")
+    uplink = page.locator("groundkit-uplink")
     expect(uplink).to_contain_text("link: connected")
     return uplink
 
@@ -246,7 +246,7 @@ def test_the_files_of_the_queue_begin_one_after_the_other(page, gds, uplink):
 @pytest.fixture
 def downlink(page, gds):
     show(page, "downlink")
-    downlink = page.locator("fgds-downlink")
+    downlink = page.locator("groundkit-downlink")
     gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", "down.bin")
     expect(downlink.locator("tr", has_text="down.bin").first).to_contain_text("finished", timeout=30000)
     return downlink

@@ -1,8 +1,8 @@
 //! The routes of the logs plugin over a core on the test doubles.
 
-use fgds_core::serde_json::{json, Value};
-use fgds_core::testing::{empty_dictionary, FakeGds};
-use fgds_core::{KindSpec, Manifest, NewRecord, Plugin, Registry, Result};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::testing::{empty_dictionary, FakeGds};
+use groundkit_core::{KindSpec, Manifest, NewRecord, Plugin, Registry, Result};
 
 /// A record kind of a plugin: a log of its own.
 struct Notes;
@@ -19,15 +19,15 @@ impl Plugin for Notes {
 
 /// A core with the logs plugin that holds three notes and one unknown packet; the address of its routes.
 async fn serve() -> (FakeGds, String) {
-    let gds = FakeGds::start(&[&fgds_logs::LogsPlugin, &Notes], empty_dictionary()).await.unwrap();
+    let gds = FakeGds::start(&[&groundkit_logs::LogsPlugin, &Notes], empty_dictionary()).await.unwrap();
     for name in ["one", "two", "three"] {
         gds.core.records.publish(NewRecord::new("test.note", json!({"name": name}))).await.unwrap();
     }
     gds.receive(&[0, 99]).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = format!("http://{}/api/v1/logs", listener.local_addr().unwrap());
-    let app = fgds_shell::router(gds.core.clone());
-    tokio::spawn(async move { fgds_core::axum::serve(listener, app).await });
+    let app = groundkit_shell::router(gds.core.clone());
+    tokio::spawn(async move { groundkit_core::axum::serve(listener, app).await });
     (gds, api)
 }
 
@@ -38,7 +38,7 @@ async fn get(url: &str) -> (u16, String) {
 
 /// The names the lines of a JSON answer end with, and its `next`.
 fn names(answer: &str) -> (Vec<String>, Value) {
-    let answer: Value = fgds_core::serde_json::from_str(answer).unwrap();
+    let answer: Value = groundkit_core::serde_json::from_str(answer).unwrap();
     let name = |line: &Value| line["text"].as_str().unwrap().rsplit(' ').next().unwrap().to_string();
     (answer["lines"].as_array().unwrap().iter().map(name).collect(), answer["next"].clone())
 }
@@ -47,7 +47,7 @@ fn names(answer: &str) -> (Vec<String>, Value) {
 async fn there_is_one_log_per_kind_of_a_plugin_and_one_of_the_gds() {
     let (_gds, api) = serve().await;
     let (status, list) = get(&api).await;
-    let list: Value = fgds_core::serde_json::from_str(&list).unwrap();
+    let list: Value = groundkit_core::serde_json::from_str(&list).unwrap();
     let logs: Vec<&str> = list.as_array().unwrap().iter().map(|log| log["name"].as_str().unwrap()).collect();
     assert_eq!((status, logs), (200, vec!["gds", "test.note"]));
     assert_eq!(list[1], json!({"name": "test.note", "description": "Notes of the test", "kinds": ["test.note"]}));
@@ -91,7 +91,7 @@ async fn a_request_that_is_wrong_is_refused_with_what_is_wrong() {
         ("/test.note?format=xml", 400, "unknown format xml"),
     ] {
         let (answered, body) = get(&format!("{api}{request}")).await;
-        let body: Value = fgds_core::serde_json::from_str(&body).unwrap();
+        let body: Value = groundkit_core::serde_json::from_str(&body).unwrap();
         assert_eq!((answered, &body["error"]["message"]), (status, &json!(message)), "{request}");
     }
 }

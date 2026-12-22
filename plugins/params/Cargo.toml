@@ -1,5 +1,5 @@
 [package]
-name = "fgds-params"
+name = "groundkit-params"
 description = "Parameter database tools (the functions of fprime-prm-write and fprime-prm-decode)"
 version.workspace = true
 edition.workspace = true
@@ -11,5 +11,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 

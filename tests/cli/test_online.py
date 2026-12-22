@@ -1,4 +1,4 @@
-"""The subcommands of `fgds` that talk to a running GDS, against Ref: what they print, where, and how they end."""
+"""The subcommands of `fprime-gk` that talk to a running GDS, against Ref: what they print, where, and how they end."""
 import pytest
 
 from lib.gds import COMMAND, EVENT, flight
@@ -9,8 +9,8 @@ CONTENT = bytes(range(256)) * 8
 
 
 @pytest.fixture(scope="module")
-def gds(fgds_bin, ref_bin, dictionary, module_out):
-    with flight(fgds_bin, ref_bin, dictionary, module_out, "--files-directory", f"{module_out}/store") as gds:
+def gds(groundkit_bin, ref_bin, dictionary, module_out):
+    with flight(groundkit_bin, ref_bin, dictionary, module_out, "--files-directory", f"{module_out}/store") as gds:
         yield gds
         assert gds.process.poll() is None and gds.ref.poll() is None
 

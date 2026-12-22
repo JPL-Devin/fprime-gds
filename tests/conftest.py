@@ -42,8 +42,8 @@ def _built(variable, default, how):
 
 
 @pytest.fixture(scope="session")
-def fgds_bin():
-    return _built("FGDS", "target/debug/fgds", "cargo build --workspace")
+def groundkit_bin():
+    return _built("FPRIME_GK", "target/debug/fprime-gk", "cargo build --workspace")
 
 
 @pytest.fixture(scope="session")
@@ -54,7 +54,7 @@ def browser_gds_bin():
 
 @pytest.fixture(scope="session")
 def ref_bin():
-    """Stock `Ref` (CCSDS framing, the default of fgds), built by `scripts/build-ref.sh`."""
+    """Stock `Ref` (CCSDS framing, the default of fprime-gk), built by `scripts/build-ref.sh`."""
     return _built("REF_BIN", f"target/ref-ccsds/{REF}/bin/Ref", "scripts/check.sh ref builds it")
 
 

@@ -1,5 +1,5 @@
 [package]
-name = "fgds-storage-sqlite"
+name = "groundkit-storage-sqlite"
 description = "Storage plugin that keeps every run in one SQLite database"
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 rustix = { workspace = true, features = ["fs"] }
 rusqlite = { workspace = true }
 tokio = { workspace = true }

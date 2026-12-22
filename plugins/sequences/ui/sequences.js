@@ -1,6 +1,6 @@
 // The Sequences tab, after the sequencer of the Python GDS page: write or open a command sequence
 // in an editor that completes commands and arguments from the dictionary and marks the errors of
-// the compiler as the text is written; build its binary (the compiler of `fgds seqgen`), uplink it
+// the compiler as the text is written; build its binary (the compiler of `fprime-gk seqgen`), uplink it
 // through the uplink queue of the files plugin, then run it with the CS_RUN command of the dictionary.
 import { LitElement, html } from "/ui/lit.js";
 import "./codemirror/codemirror.js"; // CodeMirror 5, vendored; it defines `globalThis.CodeMirror`
@@ -285,6 +285,6 @@ class SequencesTab extends LitElement {
   }
 }
 
-customElements.define("fgds-sequences", SequencesTab);
+customElements.define("groundkit-sequences", SequencesTab);
 
-export default { element: "fgds-sequences", live: true };
+export default { element: "groundkit-sequences", live: true };

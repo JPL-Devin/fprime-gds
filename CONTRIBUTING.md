@@ -5,26 +5,26 @@
 Rust 1.89 or newer (`rustup`), and a C compiler for the bundled SQLite.
 
 ```
-cargo build --locked            # target/debug/fgds
-cargo build --locked --release  # target/release/fgds
+cargo build --locked            # target/debug/fprime-gk
+cargo build --locked --release  # target/release/fprime-gk
 ```
 
-The page has no build step: the files under `crates/fgds-shell/ui` and `plugins/*/ui` are embedded in the
+The page has no build step: the files under `crates/groundkit-shell/ui` and `plugins/*/ui` are embedded in the
 binary as they are. After changing one, build again and reload the page.
 
 ## Layout
 
 | Path | Holds |
 |---|---|
-| `crates/fgds-dictionary` | The JSON dictionary, the types, the codec of values |
-| `crates/fgds-core` | Records, pipeline, link, uplink, status, configuration, the plugin traits, the test doubles, and what several plugins share |
-| `crates/fgds-shell` | The HTTP server, the core routes, the page shell and its shared table |
-| `crates/fgds-client` | The client of the HTTP API and of the stream that the command-line tools use |
-| `crates/fgds` | The binary: the builder, the command line, the launcher |
+| `crates/groundkit-dictionary` | The JSON dictionary, the types, the codec of values |
+| `crates/groundkit-core` | Records, pipeline, link, uplink, status, configuration, the plugin traits, the test doubles, and what several plugins share |
+| `crates/groundkit-shell` | The HTTP server, the core routes, the page shell and its shared table |
+| `crates/groundkit-client` | The client of the HTTP API and of the stream that the command-line tools use |
+| `crates/groundkit` | The binary: the builder, the command line, the launcher |
 | `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin |
 | `examples/custom-gds`, `examples/browser-gds` | Project binaries with their own plugins, built and run by the checks |
-| `python/` | `fgds_client`, the Python client and integration-test API |
-| `tests/*` | pytest checks against a running `fgds` |
+| `python/` | `fprime_groundkit`, the Python client and integration-test API |
+| `tests/*` | pytest checks against a running `fprime-gk` |
 | `fixtures/` | Reference inputs and outputs taken from the Python GDS |
 
 [docs/architecture.md](docs/architecture.md) describes how the parts fit.
@@ -91,8 +91,8 @@ Every behaviour has a test, at the lowest level that shows it:
 
 | What changed | Where the test goes |
 |---|---|
-| A function, a codec, a decoder, a route | A Rust test in the crate: `#[cfg(test)]` beside the code, or `tests/` of the crate for its public interface. `fgds_core::testing::FakeGds` runs a core on a scripted link ([docs/plugins.md](docs/plugins.md#testing-a-plugin)) |
-| A storage | `storage_conformance` of `fgds_core::testing::conformance` |
+| A function, a codec, a decoder, a route | A Rust test in the crate: `#[cfg(test)]` beside the code, or `tests/` of the crate for its public interface. `groundkit_core::testing::FakeGds` runs a core on a scripted link ([docs/plugins.md](docs/plugins.md#testing-a-plugin)) |
+| A storage | `storage_conformance` of `groundkit_core::testing::conformance` |
 | A subcommand, or anything that needs the binary or flight software | A `test_*.py` under `tests/<area>/`. `scripts/check.sh` finds it by its name; a test that takes the fixture `ref_bin` runs in the level `ref`, any other in `fast` |
 | The page | `tests/browser/test_<tab>.py` (Playwright) |
 | The Python client | `python/tests` |
@@ -108,16 +108,16 @@ design, to discuss before it is written.
 | Rule | Held by |
 |---|---|
 | The record is the one data model of plugins, storage, API, page and Python | [docs/architecture.md](docs/architecture.md#records) |
-| A record is numbered, stored, then broadcast, in that order; a storage failure is a `gds.storage_gap` record, never a silent loss | `crates/fgds-core/tests/core.rs`, `storage_failure.rs` |
-| Plugins are composed at compile time, one line each in `crates/fgds/src/lib.rs`; nothing is loaded at run time | `examples/custom-gds`, built and run by `scripts/check.sh fast` |
+| A record is numbered, stored, then broadcast, in that order; a storage failure is a `gds.storage_gap` record, never a silent loss | `crates/groundkit-core/tests/core.rs`, `storage_failure.rs` |
+| Plugins are composed at compile time, one line each in `crates/groundkit/src/lib.rs`; nothing is loaded at run time | `examples/custom-gds`, built and run by `scripts/check.sh fast` |
 | A plugin depends on no other plugin | `scripts/check.sh fast` reads the crate graph |
-| Two plugins that register the same name stop the start, with both names | `crates/fgds-core/tests/registry.rs` |
-| A panic of a decoder, a handler or a tab is contained and reported | `crates/fgds-core/tests/core.rs`, `tests/browser/test_plugins.py` |
-| Every storage passes the conformance suite | `crates/fgds-core/src/testing/conformance.rs`, run by each storage crate |
+| Two plugins that register the same name stop the start, with both names | `crates/groundkit-core/tests/registry.rs` |
+| A panic of a decoder, a handler or a tab is contained and reported | `crates/groundkit-core/tests/core.rs`, `tests/browser/test_plugins.py` |
+| Every storage passes the conformance suite | `crates/groundkit-core/src/testing/conformance.rs`, run by each storage crate |
 | No `unsafe`, no clippy warning | `scripts/check.sh fast` |
-| Text from flight, a file or the dictionary is shown as text: `fgds_core::visible` on a terminal, text nodes in the page | `tests/cli/test_visible.py`, `tests/browser/test_commanding.py` |
+| Text from flight, a file or the dictionary is shown as text: `groundkit_core::visible` on a terminal, text nodes in the page | `tests/cli/test_visible.py`, `tests/browser/test_commanding.py` |
 | The page has no build step and loads nothing from another host | `tests/browser/test_shell.py` |
-| The files of `fixtures/` are frozen results of the Python tools. A test that fails against one shows a fault of `fgds`; a fixture changes only when the Python tool it came from changed | [fixtures/README.md](fixtures/README.md) |
+| The files of `fixtures/` are frozen results of the Python tools. A test that fails against one shows a fault of `fprime-gk`; a fixture changes only when the Python tool it came from changed | [fixtures/README.md](fixtures/README.md) |
 | A check uses free ports, writes under `target/check` only and leaves no process | `scripts/check.sh`: its `TMPDIR` is under `target/check`, and its end looks at the tree and at the processes |
 
 ## Style
@@ -130,12 +130,12 @@ design, to discuss before it is written.
 - A dependency is added only when it replaces code that would otherwise be written and maintained here, and it
   must pass `cargo deny check` (`deny.toml`: licences, advisories, sources).
 - JavaScript: plain ES modules, Lit from `/ui/lit.js`, no build step, no inline script or style (the content
-  security policy refuses them). Colours come from the variables of `crates/fgds-shell/ui/shell.css`, so both
+  security policy refuses them). Colours come from the variables of `crates/groundkit-shell/ui/shell.css`, so both
   themes work. Values are put in the page as text. A vendored library is kept once and listed in
   [THIRD_PARTY.md](THIRD_PARTY.md).
 - Documentation: short factual sentences. Every command shown was run; every option named exists.
 
-A change to a trait of `crates/fgds-core/src/plugin.rs`, to the record JSON or to a route of `/api/v1` changes
+A change to a trait of `crates/groundkit-core/src/plugin.rs`, to the record JSON or to a route of `/api/v1` changes
 what projects build on: say so in the change, and add a line to [CHANGELOG.md](CHANGELOG.md).
 
 ## Fixtures

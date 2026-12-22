@@ -1,6 +1,6 @@
-"""`fgds tui` against Ref, typed into through a pseudo-terminal and read as a screen.
+"""`fprime-gk tui` against Ref, typed into through a pseudo-terminal and read as a screen.
 
-  the packet of a typed `CMD_NO_OP` is the packet of `fgds command-send`, and Ref answers it
+  the packet of a typed `CMD_NO_OP` is the packet of `fprime-gk command-send`, and Ref answers it
   the command record and the events of the command are in the events pane
   the channel table holds the latest value of a channel: it changes with the next command
   a refused command puts nothing on the link and says why
@@ -29,8 +29,8 @@ def packets(proxy, scid):
     return [p.hex() for p in wire.uplink_packets(bytes(proxy.uplink), "ccsds", scid)]
 
 
-def test_screen_against_ref(fgds_bin, ref_bin, dictionary, out):
-    with flight(fgds_bin, ref_bin, dictionary, out, proxied=True) as gds:
+def test_screen_against_ref(groundkit_bin, ref_bin, dictionary, out):
+    with flight(groundkit_bin, ref_bin, dictionary, out, proxied=True) as gds:
         session(gds, dictionary)
 
 
@@ -39,7 +39,7 @@ def session(gds, dictionary):
     with open(dictionary) as file:
         last = max(command["name"] for command in json.load(file)["commands"])
 
-    # `fgds command-send` of a no-op; its events are over before the screen starts.
+    # `fprime-gk command-send` of a no-op; its events are over before the screen starts.
     before, start = len(packets(proxy, scid)), gds.client.cursor()
     gds.cli("command-send", NO_OP)
     reference = wait_for("the packet of command-send", lambda: packets(proxy, scid)[before:])
@@ -48,7 +48,7 @@ def session(gds, dictionary):
 
     screen = Screen([gds.binary, "tui", "--url", url], ROWS, COLUMNS)
     try:
-        titles = screen.expect(lambda: all(title in screen.text() for title in (" Events and commands ", " Channels: ", "fgds> ")))
+        titles = screen.expect(lambda: all(title in screen.text() for title in (" Events and commands ", " Channels: ", "fprime-gk> ")))
         require("the three panes are drawn on the alternate screen", titles and screen.modes.get(1049), screen.text())
         sample = screen.expect(lambda: screen.channel("Ref.systemResources.MEMORY_USED"))
         require(f"the channel table fills from the stream: Ref.systemResources.MEMORY_USED is {sample} KB", sample, screen.text())
@@ -56,11 +56,11 @@ def session(gds, dictionary):
         # Tab completes the last part of the name as far as the two commands that have it share.
         before = len(packets(proxy, scid))
         screen.type("cmd CMD_NO\t")
-        completed = screen.expect(lambda: screen.command_line() == f"fgds> cmd {NO_OP}")
+        completed = screen.expect(lambda: screen.command_line() == f"fprime-gk> cmd {NO_OP}")
         require("Tab completes CMD_NO to the name the offers share", completed, screen.text())
         require("and lists the offers over the panes", f"│{NO_OP}_STRING" in screen.text() and OFFERS in screen.text(), screen.text())
         screen.type("\r")
-        record = rf"CMD   {re.escape(NO_OP)} \{{\}} by fgds-tui-\d+: sent, opcode \d+, packet ([0-9a-f]+)"
+        record = rf"CMD   {re.escape(NO_OP)} \{{\}} by fprime-gk-tui-\d+: sent, opcode \d+, packet ([0-9a-f]+)"
         shown = screen.expect(lambda: re.search(record, screen.events()))
         require("the command record is in the events pane", shown, screen.text())
         typed = wait_for("the packet of the typed command", lambda: packets(proxy, scid)[before:])
@@ -70,7 +70,7 @@ def session(gds, dictionary):
                   "EVENT COMMAND CdhCore.cmdDisp.OpCodeCompleted: Opcode 0x")
         answered = screen.expect(lambda: all(event in screen.events() for event in events))
         require("Ref answers: OpCodeDispatched, NoOpReceived and OpCodeCompleted are in the events pane", answered, screen.text())
-        require("the offers are gone and the command line is empty", OFFERS not in screen.text() and screen.command_line() == "fgds>", screen.text())
+        require("the offers are gone and the command line is empty", OFFERS not in screen.text() and screen.command_line() == "fprime-gk>", screen.text())
 
         # The counter is telemetry, a second behind the commands: the first value may not count the command above yet.
         first = screen.expect(lambda: screen.channel(COUNT))
@@ -103,7 +103,7 @@ def session(gds, dictionary):
         listed = screen.expect(lambda: f"{last} (0x" in screen.events())
         require(f"cmds lists the dictionary in the events pane, to its last command {last}", listed, screen.text())
         screen.type("\x1b[5~" * 60)  # Page Up, past the start
-        back = screen.expect(lambda: "lines back" in screen.rows()[0] and f"fgds tui on {url}" in screen.events())
+        back = screen.expect(lambda: "lines back" in screen.rows()[0] and f"fprime-gk tui on {url}" in screen.events())
         require("Page Up goes back to the first line", back, screen.text())
         require("where the record of the first command is", re.search(record, screen.events()), screen.text())
         screen.type("\x1b[6~" * 60)  # Page Down
@@ -132,6 +132,6 @@ def session(gds, dictionary):
 
     # Without a terminal.
     piped = subprocess.run([gds.binary, "tui", "--url", url], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
-    require("fgds tui stops and names fgds repl", piped.returncode != 0 and "needs a terminal" in piped.stderr and not piped.stdout,
+    require("fprime-gk tui stops and names fprime-gk repl", piped.returncode != 0 and "needs a terminal" in piped.stderr and not piped.stdout,
             f"{piped.returncode} {piped.stdout} {piped.stderr}")
 

@@ -11,8 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds = { workspace = true }
-fgds-framing-ccsds = { workspace = true }
+groundkit = { workspace = true }
+groundkit-framing-ccsds = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

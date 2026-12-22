@@ -1,11 +1,11 @@
 use bytes::BytesMut;
-use fgds_core::{Adapter, PluginConfig, Registry};
+use groundkit_core::{Adapter, PluginConfig, Registry};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 fn adapter(name: &str, address: &str) -> Box<dyn Adapter> {
     let mut registry = Registry::new();
-    registry.register(&fgds_comm_tcp::TcpPlugin).unwrap();
+    registry.register(&groundkit_comm_tcp::TcpPlugin).unwrap();
     let mut cfg = PluginConfig::default();
     cfg.set("address", address);
     (registry.adapters[name].1)(&cfg).unwrap()
@@ -73,7 +73,7 @@ async fn a_server_address_that_cannot_be_bound_fails_when_the_adapter_is_built()
     let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = taken.local_addr().unwrap().to_string();
     let mut registry = Registry::new();
-    registry.register(&fgds_comm_tcp::TcpPlugin).unwrap();
+    registry.register(&groundkit_comm_tcp::TcpPlugin).unwrap();
     let build = |address: &str| {
         let mut cfg = PluginConfig::default();
         cfg.set("address", address);
@@ -123,8 +123,8 @@ async fn only_what_is_sent_is_written_to_the_peer() {
 
 #[test]
 fn the_default_address_is_local() {
-    use fgds_core::Plugin;
-    let manifest = fgds_comm_tcp::TcpPlugin.manifest();
+    use groundkit_core::Plugin;
+    let manifest = groundkit_comm_tcp::TcpPlugin.manifest();
     let names: Vec<_> = manifest.options.iter().map(|o| (o.name, o.default)).collect();
     assert_eq!(names, [("address", Some("127.0.0.1:50000"))]);
 }

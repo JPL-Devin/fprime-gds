@@ -9,7 +9,7 @@ from pages import show
 def test_a_product_ref_downlinks_is_listed_decoded_filtered_and_downloaded(page, gds):
     """The directory of downlinked files is the watched directory of the data products."""
     show(page, "downlink")
-    downlink = page.locator("fgds-downlink")
+    downlink = page.locator("groundkit-downlink")
     product = gds.downlink_data_product()
     expect(downlink.locator("tr", has_text=product).first).to_contain_text("finished", timeout=30000)
     show(page, "data-products")

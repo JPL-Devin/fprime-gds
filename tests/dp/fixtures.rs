@@ -2,10 +2,10 @@
 //! product and every mode recorded there, the library gives what `fprime-dp` gave.
 //! The command line itself is checked by `test_dp_cli.py`.
 
-use fgds_core::serde_json::{self, Value};
-use fgds_data_products::decode::{decode, DecodeOptions, DpError};
-use fgds_data_products::validate::{validate, HeaderSize, Invalid};
-use fgds_data_products::DpDictionary;
+use groundkit_core::serde_json::{self, Value};
+use groundkit_data_products::decode::{decode, DecodeOptions, DpError};
+use groundkit_data_products::validate::{validate, HeaderSize, Invalid};
+use groundkit_data_products::DpDictionary;
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {
@@ -89,7 +89,7 @@ fn values(python: &Value) -> Value {
     }
 }
 
-/// A document of `fprime-dp` as `fgds dp decode` writes it, without the names of the record types.
+/// A document of `fprime-dp` as `fprime-gk dp decode` writes it, without the names of the record types.
 fn document(python: &Value) -> Value {
     let records = python["Records"].as_array().unwrap().iter().map(|record| {
         let mut definition = record["Record"].clone();

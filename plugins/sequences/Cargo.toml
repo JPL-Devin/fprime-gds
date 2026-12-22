@@ -1,5 +1,5 @@
 [package]
-name = "fgds-sequences"
+name = "groundkit-sequences"
 description = "Compiler for classic CmdSequencer sequence files "
 version.workspace = true
 edition.workspace = true
@@ -11,10 +11,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 time = { workspace = true }
 
 [dev-dependencies]
-fgds-shell = { workspace = true }
+groundkit-shell = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true }

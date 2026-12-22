@@ -1,5 +1,5 @@
 [package]
-name = "fgds-comm-tcp"
+name = "groundkit-comm-tcp"
 description = "TCP client and TCP server link adapters"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 tracing = { workspace = true }
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
 tokio = { workspace = true }

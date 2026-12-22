@@ -1,8 +1,8 @@
 //! PRM-1: `fixtures/vectors/params.json`, the results of `fprime-prm-write` and
 //! `fprime-prm-decode`; and no panic on damaged files (MNT-6).
 
-use fgds_core::serde_json::{self, Value};
-use fgds_params::{to_csv, to_json, to_seq, to_text, ParamDictionary};
+use groundkit_core::serde_json::{self, Value};
+use groundkit_params::{to_csv, to_json, to_seq, to_text, ParamDictionary};
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {
@@ -147,7 +147,7 @@ fn damaged_files_never_panic() {
     let (dict, file) = every_type();
     let dat = dict.to_dat(&dict.select(&file, true).unwrap()).unwrap();
     let with_checksum = |data: &[u8]| {
-        let mut out = (!fgds_core::crc32(data)).to_be_bytes().to_vec();
+        let mut out = (!groundkit_core::crc32(data)).to_be_bytes().to_vec();
         out.extend_from_slice(data);
         out
     };

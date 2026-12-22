@@ -4,23 +4,23 @@ use crate::filter::found;
 use crate::line::List;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use fgds_core::dictionary::{Param, Type};
-use fgds_core::kinds::{self, ChannelBody, CommandBody, EventBody};
-use fgds_core::serde_json::Value;
-use fgds_core::Dictionary;
+use groundkit_core::dictionary::{Param, Type};
+use groundkit_core::kinds::{self, ChannelBody, CommandBody, EventBody};
+use groundkit_core::serde_json::Value;
+use groundkit_core::Dictionary;
 
-/// `text` as a terminal may be given it. Everything `fgds repl` and `fgds tui` print that comes
+/// `text` as a terminal may be given it. Everything `fprime-gk repl` and `fprime-gk tui` print that comes
 /// from flight, from the dictionary or from what the operator typed goes through here, once.
 ///
-/// It is `fgds_core::visible`, the rule of every text output of fgds: C0 and DEL as `\x1b`, `\r`,
+/// It is `groundkit_core::visible`, the rule of every text output of fprime-gk: C0 and DEL as `\x1b`, `\r`,
 /// `\n`, `\t`, a backslash doubled, and C1, the separators of lines, the marks of text direction
 /// and the characters of no width as `\u{9b}`. Other valid text is unchanged.
 pub fn visible(text: &str) -> String {
-    fgds_core::visible(text).into_owned()
+    groundkit_core::visible(text).into_owned()
 }
 
 pub fn flight_time(record: &Value) -> String {
-    fgds_core::flight_time_text(&record["flight_time"]).0
+    groundkit_core::flight_time_text(&record["flight_time"]).0
 }
 
 /// Whether `c` may enter a line being typed: it is shown as it is. A backslash is, and is doubled
@@ -57,7 +57,7 @@ pub fn command(record: &Value) -> String {
     let outcome = match body.outcome.as_deref().unwrap_or_default() {
         "sent" => {
             let packet =
-                fgds_core::hex(&STANDARD.decode(record["raw"].as_str().unwrap_or_default()).unwrap_or_default());
+                groundkit_core::hex(&STANDARD.decode(record["raw"].as_str().unwrap_or_default()).unwrap_or_default());
             format!("sent, opcode {}, packet {packet}", body.opcode)
         }
         other => format!("{other}: {}", body.reason.as_deref().unwrap_or_default()),
@@ -168,7 +168,7 @@ without * or ? is looked for anywhere in the name. Quote an argument that holds 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     #[test]
     fn what_a_terminal_would_obey_is_shown_not_written() {

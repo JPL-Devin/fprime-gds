@@ -1,4 +1,4 @@
-"""`fgds tui` on a pseudo-terminal against a stand-in for the GDS (`lib/fake_gds.py`): what
+"""`fprime-gk tui` on a pseudo-terminal against a stand-in for the GDS (`lib/fake_gds.py`): what
 stock Ref and a healthy GDS do not do.
 
   text of flight with escape sequences is visible text in both panes; wide characters keep the panes and the cursor in place
@@ -28,10 +28,10 @@ SHOWN = "a\\x1b]0;TITLE\\x07b\\x1b[2Jc\\u{9b}31md\\r\\ne\\\\f\\u{202e}g"
 LOST, BACK, OTHER = "trying again until the GDS answers", "the GDS answers again", "the GDS has another dictionary"
 
 
-def start(fgds_bin, fake, rows=ROWS, columns=COLUMNS):
-    screen = Screen([fgds_bin, "tui", "--url", fake.url], rows, columns)
+def start(groundkit_bin, fake, rows=ROWS, columns=COLUMNS):
+    screen = Screen([groundkit_bin, "tui", "--url", fake.url], rows, columns)
     wait_for("the stream of the screen", lambda: fake.streams)
-    screen.expect(lambda: "fgds>" in screen.text(), 10.0)
+    screen.expect(lambda: "fprime-gk>" in screen.text(), 10.0)
     return screen
 
 
@@ -50,11 +50,11 @@ def restored(screen):
                 and after[:4] == screen.before[:4])
 
 
-def test_an_error_before_the_screen_shows_no_control(fgds_bin, out):
+def test_an_error_before_the_screen_shows_no_control(groundkit_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     fake.fail = {"/version": (500, HOSTILE)}
     master, slave = pty.openpty()
-    tui = subprocess.Popen([fgds_bin, "tui", "--url", fake.url], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+    tui = subprocess.Popen([groundkit_bin, "tui", "--url", fake.url], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
     process.adopt(tui)
     os.close(slave)
     code, seen = tui.wait(30), b""
@@ -70,10 +70,10 @@ def test_an_error_before_the_screen_shows_no_control(fgds_bin, out):
     fake.stop()
 
 
-def test_flight_text_and_wide_characters(fgds_bin, out, monkeypatch):
+def test_flight_text_and_wide_characters(groundkit_bin, out, monkeypatch):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     monkeypatch.delenv("NO_COLOR")
-    screen = start(fgds_bin, fake)
+    screen = start(groundkit_bin, fake)
     try:
         fake.emit(fake_gds.event(f"A.b.{HOSTILE}", HOSTILE, "WARNING_HI"))
         fake.emit(fake_gds.channel("A.x\x1b[2J", "v\x1b]0;T\x07"))
@@ -95,8 +95,8 @@ def test_flight_text_and_wide_characters(fgds_bin, out, monkeypatch):
         rows = {row.split()[0]: "".join(row).index(row.split()[1]) + sum(row.count(c) for c in "漢字") for row in screen.channels() if "units" in row}
         require("the values of the channel table are in one column, after a wide name too", rows["A.b.漢字"] == rows["A.b.Plain"], f"{rows} {screen.text()}")
         screen.type("cmd 漢字🚀x")
-        screen.expect(lambda: screen.command_line() == "fgds> cmd 漢字🚀x")
-        column = 1 + len("fgds> cmd ") + 6 + 1
+        screen.expect(lambda: screen.command_line() == "fprime-gk> cmd 漢字🚀x")
+        column = 1 + len("fprime-gk> cmd ") + 6 + 1
         require(f"the cursor is after the typed wide characters, at column {column}", (screen.row, screen.column) == (ROWS - 2, column),
                 f"{screen.row} {screen.column} {screen.command_line()!r}")
         screen.type("\x1b[D\x1b[D")  # Left, twice: before the rocket
@@ -110,10 +110,10 @@ def test_flight_text_and_wide_characters(fgds_bin, out, monkeypatch):
         fake.stop()
 
 
-def test_one_line_is_asked_at_a_time(fgds_bin, out):
+def test_one_line_is_asked_at_a_time(groundkit_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.ONE", "A.b.TWO", "A.b.THREE"))
     fake.delay = 4.0
-    screen = start(fgds_bin, fake)
+    screen = start(groundkit_bin, fake)
     try:
         screen.type("cmd A.b.ONE\rcmd A.b.TWO\rcmd A.b.THREE\rmute channels\r")
         refusal = "not sent: the GDS has not answered `cmd A.b.ONE`; type the line again after its answer"
@@ -123,7 +123,7 @@ def test_one_line_is_asked_at_a_time(fgds_bin, out):
         require("a line that asks the GDS nothing is answered meanwhile", "muted: channels" in screen.events(), screen.text())
         require("the command pane says what is waited for", "waiting for the GDS to answer `cmd A.b.ONE`" in screen.text(), screen.text())
         screen.type("typed meanwhile")
-        drawn = screen.expect(lambda: screen.command_line() == "fgds> typed meanwhile", 2.0)
+        drawn = screen.expect(lambda: screen.command_line() == "fprime-gk> typed meanwhile", 2.0)
         require("and the screen is drawn while waiting", drawn and len(fake.posts) == 1 and "ONE {} by" not in screen.events(), screen.text())
         answered = screen.expect(lambda: "CMD   A.b.ONE {} by" in screen.events())
         require("the answer of the first is shown", answered and "waiting for the GDS" not in screen.text(), screen.text())
@@ -136,17 +136,17 @@ def test_one_line_is_asked_at_a_time(fgds_bin, out):
         code = ended(screen)
         require("leaving does not wait for the answer", code == 0 and time.monotonic() - began < 2.0, f"{code} {time.monotonic() - began}")
         require("puts the terminal back", restored(screen), f"{screen.modes}")
-        said = "fgds tui: left before the GDS answered `cmd A.b.TWO`: it was posted and may have been sent"
+        said = "fprime-gk tui: left before the GDS answered `cmd A.b.TWO`: it was posted and may have been sent"
         require("and says which line was not answered", said in screen.seen.replace("\r\n", "\n"), repr(screen.seen[-600:]))
         require("nothing is posted after leaving", [body["name"] for _, body in fake.posts] == ["A.b.ONE", "A.b.TWO"], f"{fake.posts}")
     finally:
         fake.stop()
 
 
-def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out):
+def test_a_gds_that_stops_and_starts_again_with_another_dictionary(groundkit_bin, out):
     port = free_port()
     fake = fake_gds.Fake(port, fake_gds.dictionary("A.b.GO"))
-    screen = start(fgds_bin, fake)
+    screen = start(groundkit_bin, fake)
     try:
         fake.stop()
         require("the GDS stops: the events pane says so", screen.expect(lambda: LOST in screen.events()), screen.text())
@@ -161,7 +161,7 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out
         fake.emit(fake_gds.channel("A.b.Count", "7"))
         require("its channel samples fill the table", screen.expect(lambda: screen.channel("A.b.Count") == "7"), screen.text())
         screen.type("cmd NE\t")
-        require("Tab completes from the new dictionary", screen.expect(lambda: screen.command_line() == "fgds> cmd Other.x.NEW"), screen.text())
+        require("Tab completes from the new dictionary", screen.expect(lambda: screen.command_line() == "fprime-gk> cmd Other.x.NEW"), screen.text())
         screen.type("\r")
         sent = screen.expect(lambda: "CMD   Other.x.NEW {} by" in screen.events())
         require("and a command reaches the new GDS", sent and fake.posts == [("/commands", {"name": "Other.x.NEW", "args": []})], f"{fake.posts} {screen.text()}")
@@ -173,23 +173,23 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(fgds_bin, out
         fake.stop()
 
 
-def test_signals_and_terminals_of_a_few_cells(fgds_bin, out):
+def test_signals_and_terminals_of_a_few_cells(groundkit_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     try:
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGINT, signal.SIGALRM, signal.SIGUSR1, signal.SIGUSR2):
-            screen = start(fgds_bin, fake)
+            screen = start(groundkit_bin, fake)
             screen.type("half a li")
-            screen.expect(lambda: screen.command_line() == "fgds> half a li")
+            screen.expect(lambda: screen.command_line() == "fprime-gk> half a li")
             before = termios.tcgetattr(screen.master)
             require(f"{number.name}: the screen is the alternate one and the terminal is raw", screen.modes.get(1049) and not before[3] & termios.ICANON)
             screen.process.send_signal(number)
             code = ended(screen)
-            require(f"{number.name}: fgds tui ends with exit code {128 + number}", code == 128 + number, f"{code}")
+            require(f"{number.name}: fprime-gk tui ends with exit code {128 + number}", code == 128 + number, f"{code}")
             require(f"{number.name}: on the main screen, cursor shown, line mode with echo, as it was", restored(screen), f"{screen.modes}")
 
         # Terminals of a few cells.
         for rows, columns in ((1, 1), (2, 5), (4, 12), (8, 30)):
-            screen = start(fgds_bin, fake, rows=rows, columns=columns)
+            screen = start(groundkit_bin, fake, rows=rows, columns=columns)
             fake.emit(fake_gds.event("A.b.Wide", "漢字" * 20))
             fake.emit(fake_gds.channel("A.b.Count", "7"))
             screen.type("cmd GO\t\thelp 漢字漢字漢字漢字漢字漢字漢字\r\x1b[5~\x1b[6~\x1b[1;3A")

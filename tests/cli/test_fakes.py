@@ -1,4 +1,4 @@
-"""The two stand-ins for the GDS (`lib/fake_gds.py`, `python/tests/unit/fake_gds.py`) against `fgds`: what a
+"""The two stand-ins for the GDS (`lib/fake_gds.py`, `python/tests/unit/fake_gds.py`) against `fprime-gk`: what a
 stand-in answers has the keys and the types of the answer of the real one, so a change of the API that a
 stand-in does not follow fails here and not nowhere.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from fgds_client import ApiError, Client
+from fprime_groundkit import ApiError, Client
 from lib import fake_gds
 from lib.gds import COMMAND, Gds
 from lib.process import free_port, wait_for
@@ -41,11 +41,11 @@ def shape(value):
 def differences(fake, real, where=""):
     """Where the shape `fake` is not a part of the shape `real`. An empty list or a null says nothing of its type."""
     if isinstance(fake, dict) and isinstance(real, dict):
-        missing = [f"{where}.{key}: not in the answer of fgds" for key in fake if key not in real]
+        missing = [f"{where}.{key}: not in the answer of fprime-gk" for key in fake if key not in real]
         return missing + [d for key in fake if key in real for d in differences(fake[key], real[key], f"{where}.{key}")]
     if isinstance(fake, list) and isinstance(real, list):
         return differences(fake[0], real[0], f"{where}[]") if fake and real else []
-    return [] if fake == real or "NoneType" in (fake, real) else [f"{where}: {fake}, fgds answers {real}"]
+    return [] if fake == real or "NoneType" in (fake, real) else [f"{where}: {fake}, fprime-gk answers {real}"]
 
 
 def answers(client, command, streaming=lambda: True):
@@ -75,8 +75,8 @@ def answers(client, command, streaming=lambda: True):
 
 
 @pytest.fixture(scope="module")
-def real(fgds_bin, module_out):
-    gds = Gds(fgds_bin, module_out, "--framing", "fprime", dictionary=ROOT / "tests/data/dictionary.json")
+def real(groundkit_bin, module_out):
+    gds = Gds(groundkit_bin, module_out, "--framing", "fprime", dictionary=ROOT / "tests/data/dictionary.json")
     # A command is sent on a link that is up: this end of it reads nothing.
     link = socket.create_connection(("127.0.0.1", gds.link_port))
     try:
@@ -96,7 +96,7 @@ def up(gds):
         return None
 
 
-def test_the_stand_in_of_the_terminal_checks_answers_as_fgds_does(real):
+def test_the_stand_in_of_the_terminal_checks_answers_as_groundkit_does(real):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     try:
         client = Client(fake.url, name="check", check_version=False)
@@ -109,7 +109,7 @@ def test_the_stand_in_of_the_terminal_checks_answers_as_fgds_does(real):
     assert not differences(seen, real), "\n".join(differences(seen, real))
 
 
-def test_the_stand_in_of_the_python_client_answers_as_fgds_does(real):
+def test_the_stand_in_of_the_python_client_answers_as_groundkit_does(real):
     spec = importlib.util.spec_from_file_location("python_fake_gds", ROOT / "python/tests/unit/fake_gds.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

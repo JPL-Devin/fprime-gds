@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fgds-dictionary", "crates/fgds-core", "crates/fgds-client", "crates/fgds-shell", "crates/fgds", "plugins/*", "examples/*"]
+members = ["crates/groundkit-dictionary", "crates/groundkit-core", "crates/groundkit-client", "crates/groundkit-shell", "crates/groundkit", "plugins/*", "examples/*"]
 # The Ref built by scripts/build-ref.sh under target/ holds a Cargo package of its own.
 exclude = ["target"]
 
@@ -49,30 +49,30 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 unicode-width = "0.2"
 
-fgds-dictionary = { path = "crates/fgds-dictionary" }
-fgds-core = { path = "crates/fgds-core" }
-fgds-shell = { path = "crates/fgds-shell" }
-fgds-client = { path = "crates/fgds-client" }
-fgds = { path = "crates/fgds" }
+groundkit-dictionary = { path = "crates/groundkit-dictionary" }
+groundkit-core = { path = "crates/groundkit-core" }
+groundkit-shell = { path = "crates/groundkit-shell" }
+groundkit-client = { path = "crates/groundkit-client" }
+groundkit = { path = "crates/groundkit" }
 
-fgds-advanced = { path = "plugins/advanced" }
-fgds-channels = { path = "plugins/channels" }
-fgds-charts = { path = "plugins/charts" }
-fgds-comm-tcp = { path = "plugins/comm-tcp" }
-fgds-comm-uart = { path = "plugins/comm-uart" }
-fgds-comm-udp = { path = "plugins/comm-udp" }
-fgds-commands = { path = "plugins/commands" }
-fgds-dashboard = { path = "plugins/dashboard" }
-fgds-data-products = { path = "plugins/data-products" }
-fgds-dictionary-tab = { path = "plugins/dictionary-tab" }
-fgds-events = { path = "plugins/events" }
-fgds-files = { path = "plugins/files" }
-fgds-framing-ccsds = { path = "plugins/framing-ccsds" }
-fgds-framing-fprime = { path = "plugins/framing-fprime" }
-fgds-logs = { path = "plugins/logs" }
-fgds-online = { path = "plugins/online" }
-fgds-params = { path = "plugins/params" }
-fgds-repl = { path = "plugins/repl" }
-fgds-sequences = { path = "plugins/sequences" }
-fgds-storage-memory = { path = "plugins/storage-memory" }
-fgds-storage-sqlite = { path = "plugins/storage-sqlite" }
+groundkit-advanced = { path = "plugins/advanced" }
+groundkit-channels = { path = "plugins/channels" }
+groundkit-charts = { path = "plugins/charts" }
+groundkit-comm-tcp = { path = "plugins/comm-tcp" }
+groundkit-comm-uart = { path = "plugins/comm-uart" }
+groundkit-comm-udp = { path = "plugins/comm-udp" }
+groundkit-commands = { path = "plugins/commands" }
+groundkit-dashboard = { path = "plugins/dashboard" }
+groundkit-data-products = { path = "plugins/data-products" }
+groundkit-dictionary-tab = { path = "plugins/dictionary-tab" }
+groundkit-events = { path = "plugins/events" }
+groundkit-files = { path = "plugins/files" }
+groundkit-framing-ccsds = { path = "plugins/framing-ccsds" }
+groundkit-framing-fprime = { path = "plugins/framing-fprime" }
+groundkit-logs = { path = "plugins/logs" }
+groundkit-online = { path = "plugins/online" }
+groundkit-params = { path = "plugins/params" }
+groundkit-repl = { path = "plugins/repl" }
+groundkit-sequences = { path = "plugins/sequences" }
+groundkit-storage-memory = { path = "plugins/storage-memory" }
+groundkit-storage-sqlite = { path = "plugins/storage-sqlite" }

@@ -20,9 +20,9 @@ def with_ref(binary, ref_bin, dictionary, out, *options):
 
 
 @pytest.fixture(scope="module")
-def gds(fgds_bin, ref_bin, dictionary, module_out):
+def gds(groundkit_bin, ref_bin, dictionary, module_out):
     """One GDS and one Ref for the tests of a file."""
-    with with_ref(fgds_bin, ref_bin, dictionary, module_out) as gds:
+    with with_ref(groundkit_bin, ref_bin, dictionary, module_out) as gds:
         yield gds
 
 

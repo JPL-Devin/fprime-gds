@@ -1,6 +1,6 @@
 """A stand-in for the GDS, for what the real one does not do on request: answer late, stop and
 start again with another dictionary, send text with control characters. It speaks the part of
-the API `fgds repl` and `fgds tui` use.
+the API `fprime-gk repl` and `fprime-gk tui` use.
 """
 import base64
 import hashlib
@@ -126,7 +126,7 @@ class Fake:
                         return self.answer({"seq": str(fake.seq + 1)})
                     record = fake.emit({"kind": "fprime.command", "raw": "",
                                         "body": {"name": body["name"], "args": named(body["args"]), "opcode": 16, "outcome": "sent",
-                                                 "client": self.headers.get("x-fgds-client", "?")}})
+                                                 "client": self.headers.get("x-groundkit-client", "?")}})
                     return self.answer({"seq": record["seq"]})
                 self.answer({})
 

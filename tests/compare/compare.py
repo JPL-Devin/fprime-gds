@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compare fgds with the Python GDS (MNT-11). See README.md.
+"""Compare fprime-gk with the Python GDS (MNT-11). See README.md.
 
-Usage: compare.py --fgds <binary> --dictionary <json> --python <fprime venv python> --out <dir>
+Usage: compare.py --fprime-gk <binary> --dictionary <json> --python <fprime venv python> --out <dir>
                   [--ref <Ref binary> --framing ccsds|fprime]
 
 With --ref, two comparisons against a running Ref built with the given framing:
   live       each GDS drives its own run of Ref; what the scenario determines must be equal.
-  replay     the bytes Ref sent in the fgds run are decoded by both; the output must be identical.
+  replay     the bytes Ref sent in the fprime-gk run are decoded by both; the output must be identical.
 Without --ref:
   synthetic  every event and channel of the dictionary, built by the Python encoders with boundary
              values, decoded by both; the output must be identical.
@@ -28,7 +28,7 @@ OPCODE = re.compile(r"Opcode 0x[0-9a-f]+")
 SCENARIO_CHANNELS = "Ref.typeDemo."
 
 parser = argparse.ArgumentParser()
-for option in ("fgds", "dictionary", "python", "out"):
+for option in ("fprime-gk", "dictionary", "python", "out"):
     parser.add_argument(f"--{option}", required=True)
 parser.add_argument("--ref")
 parser.add_argument("--framing", choices=["ccsds", "fprime"], default="ccsds")
@@ -56,7 +56,7 @@ def check(what, python, rust):
         if len(pairs) > 1:
             names = sorted({pair[0].get("name", "") for pair in different if isinstance(pair[0], dict)})
             print(f"    {len(different)} of {len(pairs)} items differ" + (f", of {len(names)} names: {', '.join(names)[:400]}" if names else ""))
-        print(f"    python: {json.dumps(different[0][0])[:600]}\n    fgds:   {json.dumps(different[0][1])[:600]}")
+        print(f"    python: {json.dumps(different[0][0])[:600]}\n    fprime-gk:   {json.dumps(different[0][1])[:600]}")
 
 
 def only(items, *keys):
@@ -81,14 +81,14 @@ def decoded(what, python, rust):
 
 def replay(capture, framing, name):
     side("python_gds.py", args.python, "replay", "--framing", framing, "--capture", capture, "--out", f"{args.out}/python/{name}.json")
-    side("rust_gds.py", sys.executable, "replay", "--framing", framing, "--fgds", args.fgds, "--capture", capture,
+    side("rust_gds.py", sys.executable, "replay", "--framing", framing, "--fprime-gk", args.fprime_gk, "--capture", capture,
          "--log-dir", f"{args.out}/rust", "--out", f"{args.out}/rust/{name}.json")
     return load(f"{args.out}/python/{name}.json"), load(f"{args.out}/rust/{name}.json")
 
 
 def live():
     print(f"live ({args.framing} framing): the scenario against Ref, once with each GDS")
-    for script, python, binary in (("python_gds.py", args.python, []), ("rust_gds.py", sys.executable, ["--fgds", args.fgds])):
+    for script, python, binary in (("python_gds.py", args.python, []), ("rust_gds.py", sys.executable, ["--fprime-gk", args.fprime_gk])):
         out = f"{args.out}/{'rust' if binary else 'python'}"
         side(script, python, "live", "--framing", args.framing, "--ref", args.ref, "--out", out, *binary)
     python, rust = load(f"{args.out}/python/live.json"), load(f"{args.out}/rust/live.json")
@@ -123,7 +123,7 @@ def live():
     names = [sorted({c["name"] for c in run["channels"]}) for run in (python, rust)]
     check(f"the set of {len(names[0])} channels received", *names)
 
-    print(f"replay ({args.framing} framing): the bytes Ref sent in the fgds run, through both decoders")
+    print(f"replay ({args.framing} framing): the bytes Ref sent in the fprime-gk run, through both decoders")
     capture = f"{args.out}/rust/downlink-whole.bin"
     with open(capture, "wb") as file:
         file.write(scenario.whole_frames(open(f"{args.out}/rust/downlink.bin", "rb").read(), args.framing,
@@ -135,7 +135,7 @@ def synthetic():
     print("synthetic: every event and channel of the dictionary with boundary values, through both decoders")
     capture = f"{args.out}/synthetic.bin"
     side("python_gds.py", args.python, "synthetic", "--capture", capture, "--out", f"{args.out}/python/synthetic.json")
-    side("rust_gds.py", sys.executable, "replay", "--framing", "fprime", "--fgds", args.fgds, "--capture", capture,
+    side("rust_gds.py", sys.executable, "replay", "--framing", "fprime", "--fprime-gk", args.fprime_gk, "--capture", capture,
          "--log-dir", f"{args.out}/rust", "--out", f"{args.out}/rust/synthetic.json")
     python, rust = load(f"{args.out}/python/synthetic.json"), load(f"{args.out}/rust/synthetic.json")
     decoded("synthetic", python, rust)

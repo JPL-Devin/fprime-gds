@@ -1,6 +1,6 @@
-use fgds_core::testing::conformance::{persistence_conformance, storage_conformance_with};
-use fgds_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
-use fgds_storage_sqlite::SqliteStorage;
+use groundkit_core::testing::conformance::{persistence_conformance, storage_conformance_with};
+use groundkit_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
+use groundkit_storage_sqlite::SqliteStorage;
 use std::sync::Arc;
 
 fn make() -> Arc<dyn Storage> {
@@ -18,14 +18,14 @@ fn record(seq: u64, run: u32) -> Record {
         run,
         ground_time: Timestamp(seq as i64),
         kind: "t.sample".into(),
-        flight_time: Some(fgds_core::FlightTime { base: 2, context: 1, seconds: u32::MAX, microseconds: 999_999 }),
+        flight_time: Some(groundkit_core::FlightTime { base: 2, context: 1, seconds: u32::MAX, microseconds: 999_999 }),
         id: Some(u32::MAX),
         entity: Some("e".into()),
         stored: true,
-        raw: fgds_core::bytes::Bytes::from_static(&[0, 255]),
-        meta: fgds_core::PacketMeta::default()
-            .with("vc", fgds_core::MetaValue::U64(u64::MAX))
-            .with("station", fgds_core::MetaValue::Text("x".into())),
+        raw: groundkit_core::bytes::Bytes::from_static(&[0, 255]),
+        meta: groundkit_core::PacketMeta::default()
+            .with("vc", groundkit_core::MetaValue::U64(u64::MAX))
+            .with("station", groundkit_core::MetaValue::Text("x".into())),
         body: serde_json::json!({"big": "18446744073709551615", "nested": {"list": [1, 2.5, null, "é", 12.040816307067871, 1e-320, 0.1]}}),
     }
 }

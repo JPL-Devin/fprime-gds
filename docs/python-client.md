@@ -1,6 +1,6 @@
 # Python client and integration-test API
 
-`python/fgds_client` scripts a running `fgds` over its HTTP and WebSocket API. It needs only the Python
+`python/fprime_groundkit` scripts a running `fprime-gk` over its HTTP and WebSocket API. It needs only the Python
 standard library (Python 3.12 or newer, the version the checks run), not the Rust build and not the Python GDS.
 
 ```sh
@@ -9,10 +9,10 @@ pip install ./python            # adds pytest only for the fixture: pip install 
 
 | Module | Holds |
 | --- | --- |
-| `fgds_client.Client` | The API as methods: records, stream, commands, dictionary, file uplink and downlink, data products |
-| `fgds_client.TestApi` | The integration-test API: histories, `send_and_*`, `await_*`, `assert_*`, test log |
-| `fgds_client.predicates` | The predicates of the Python GDS, under the same names |
-| `fgds_client.pytest_plugin` | The fixtures `fgds_api` and `fprime_test_api` |
+| `fprime_groundkit.Client` | The API as methods: records, stream, commands, dictionary, file uplink and downlink, data products |
+| `fprime_groundkit.TestApi` | The integration-test API: histories, `send_and_*`, `await_*`, `assert_*`, test log |
+| `fprime_groundkit.predicates` | The predicates of the Python GDS, under the same names |
+| `fprime_groundkit.pytest_plugin` | The fixtures `groundkit_api` and `fprime_test_api` |
 
 The package is typed (`py.typed`). Predicates run in the client, on the records it received: the server never
 evaluates code of a test.
@@ -20,7 +20,7 @@ evaluates code of a test.
 ## A script
 
 ```python
-from fgds_client import TestApi
+from fprime_groundkit import TestApi
 
 with TestApi("http://127.0.0.1:5000", logpath="logs") as api:
     api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
@@ -30,26 +30,26 @@ with TestApi("http://127.0.0.1:5000", logpath="logs") as api:
 
 ## pytest
 
-Installing the package registers the plugin. A test asks for `fgds_api`, or for `fprime_test_api`, which is the
+Installing the package registers the plugin. A test asks for `groundkit_api`, or for `fprime_test_api`, which is the
 same object under the name the Python GDS uses.
 
 ```sh
-pytest --fgds-url http://127.0.0.1:5000 --dictionary <dictionary.json> --deployment-config int_config.json
+pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --deployment-config int_config.json
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--fgds-url` | Address of the running `fgds`. Default: `$FGDS_URL`, then `http://127.0.0.1:5000` |
-| `--fgds-logs` | Directory of the test log (`test-<time>.log`). Default: no log |
+| `--groundkit-url` | Address of the running `fprime-gk`. Default: `$GROUNDKIT_URL`, then `http://127.0.0.1:5000` |
+| `--groundkit-logs` | Directory of the test log (`test-<time>.log`). Default: no log |
 | `--dictionary` | Path that `fprime_test_api.dictionaries.dictionary_path` reports. Default: a copy fetched from the server |
 | `--deployment-config` | The JSON file `get_mnemonic`, `get_deployment` and `load_config_file` read |
 
 Where the Python GDS is installed in the same environment, both plugins declare `fprime_test_api`: start pytest
-with `-p no:fprime_test_api` so that the fixture is the one of `fgds_client`. `uplink_sequence` runs
-`fgds seqgen`: `fgds` must be on the path, or `$FGDS` name the binary.
+with `-p no:fprime_test_api` so that the fixture is the one of `fprime_groundkit`. `uplink_sequence` runs
+`fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
 Test files written for the Python GDS import `fprime_gds.common.testing_fw.predicates` and
-`fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fgds_client`,
+`fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fprime_groundkit`,
 so those files run unchanged, with or without the Python GDS installed.
 
 ## Compared with `IntegrationTestAPI`
@@ -78,10 +78,10 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 
 **Supported with a difference**
 
-| Python GDS | `fgds_client` | Difference |
+| Python GDS | `fprime_groundkit` | Difference |
 | --- | --- | --- |
-| `IntegrationTestAPI(pipeline, deployment_config, logpath, fsw_order)` | `TestApi(client_or_url, logpath, dictionary_path, deployment_config)` | There is no pipeline in the test process: the API reads a running `fgds`. Tests that take the fixture are not affected |
-| fixture `fprime_test_api` | `fgds_api`, also registered as `fprime_test_api` | |
+| `IntegrationTestAPI(pipeline, deployment_config, logpath, fsw_order)` | `TestApi(client_or_url, logpath, dictionary_path, deployment_config)` | There is no pipeline in the test process: the API reads a running `fprime-gk`. Tests that take the fixture are not affected |
+| fixture `fprime_test_api` | `groundkit_api`, also registered as `fprime_test_api` | |
 | `fsw_order` of the constructor | `fsw_order` of `get_event_subhistory` and `get_telemetry_subhistory` | The three histories are always in flight-time order; `history.arrivals` gives the order of arrival |
 | Test log as `.xlsx`, with colours | Text log, one line a message; `color` is accepted and ignored | A log that `grep` and a diff read, and no `openpyxl` |
 | `send_command` returns nothing | Returns the answer of the GDS (`seq`, `entity`) | Arguments may be given as values, not only as text |
@@ -89,7 +89,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `pipeline.down_store`, `pipeline.dictionaries` | Same names | `down_store` is a path on the machine of the GDS |
 | Time-outs by `SIGALRM` | A condition variable | Works in any thread and on Windows; a search ends as soon as the record arrives |
 | A link that stops goes unnoticed until the time-out | A search raises `ConnectionError` when the stream of records cannot be read any more | |
-| `uplink_file(packets=...)` | `packets` raises `NotImplementedError` | `fgds` sends every packet of a file; dropping packets on purpose belongs in a fake flight software |
+| `uplink_file(packets=...)` | `packets` raises `NotImplementedError` | `fprime-gk` sends every packet of a file; dropping packets on purpose belongs in a fake flight software |
 
 **Added**
 
@@ -105,24 +105,24 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | --- | --- |
 | `data_callback` of the API and of the histories | The hook by which the pipeline fed the histories; here one reader thread does it. A test that wants every record registers a subhistory |
 | `TimeoutException` | Internal to the `SIGALRM` time-out |
-| `pipeline.client_socket` and the rest of `pipeline` | Tests used it to write raw bytes to the ZeroMQ bus of the Python GDS; `fgds` has no such bus. `fgds send-raw` sends raw bytes |
-| `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes ([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md)). Use `await_data_product`, or `fgds dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
+| `pipeline.client_socket` and the rest of `pipeline` | Tests used it to write raw bytes to the ZeroMQ bus of the Python GDS; `fprime-gk` has no such bus. `fprime-gk send-raw` sends raw bytes |
+| `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes ([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md)). Use `await_data_product`, or `fprime-gk dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
 
 Values differ from the Python GDS in one way: an array or a struct is a `list` or a `dict`, not a wrapper
 object. 64-bit integers, which the API writes as text, are `int` in events and telemetry.
 
 ## Verified against flight software
 
-`fgds` and the flight software were started, then pytest with `-p no:fprime_test_api -p fgds_client.pytest_plugin`.
+`fprime-gk` and the flight software were started, then pytest with `-p no:fprime_test_api -p fprime_groundkit.pytest_plugin`.
 
 | Suite | Result | Edits |
 | --- | --- | --- |
 | fprime `TestDeploymentsProject/Ref/test/int`, stock `Ref` (run by `tests/cli/test_ref_integration.py` in `scripts/check.sh ref`) | pass; the count and what is skipped are in [tests/cli/README.md](../tests/cli/README.md) | none |
-| fprime-python-reference `test/int`, its `ReferenceDeployment` (`fgds run --comm tcp-client`) | 4 of 4 pass | none |
+| fprime-python-reference `test/int`, its `ReferenceDeployment` (`fprime-gk run --comm tcp-client`) | 4 of 4 pass | none |
 | fprime `TestDeploymentsProject/Ref/DpDemo/test/int`, stock `Ref`, pytest started in the directory of `Ref` | `test_dp_send` and `test_dp_delete` pass; `test_dp_decode` needs the edit | one, below |
 
 The edit of `test_dp_decode`: the Python decoder wants the dictionaries of the Python GDS, which its pipeline
-loaded as a side effect. With `fgds` the test loads them itself:
+loaded as a side effect. With `fprime-gk` the test loads them itself:
 
 ```python
 from fprime_gds.common.models.dictionaries import Dictionaries

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Compare the sequence compiler of fgds with the Python compiler on generated sequences.
+"""Compare the sequence compiler of fprime-gk with the Python compiler on generated sequences.
 
 Each sequence is compiled by the function `seqgen.generateSequence` of the Python GDS (not by the command
 `fprime-seqgen`, which reads the dictionary through the loaders of the whole GDS and so refuses
-dictionaries the function accepts) and by `fgds seqgen`.
+dictionaries the function accepts) and by `fprime-gk seqgen`.
 Both must accept it with the same bytes, or both must reject it; the wording of a rejection is each
-tool's own. fgds is stricter on purpose in three places: a statement with a wrong number of arguments
+tool's own. fprime-gk is stricter on purpose in three places: a statement with a wrong number of arguments
 (set aside, the rest compared), a day the year does not have, a float literal beyond a double. It keeps
 every microsecond of a time tag, where the Python compiler loses one for some values.
 
-    python differential.py --fgds target/debug/fgds --fixtures fixtures --out DIR
+    python differential.py --fprime-gk target/debug/fprime-gk --fixtures fixtures --out DIR
 
 Run with the Python of the F Prime virtual environment (fprime_gds installed).
 """
@@ -251,10 +251,10 @@ def python_result(source, dictionary, cont):
     return "binary", (output.read_bytes(), printed.getvalue())
 
 
-def fgds_result(fgds, source, dictionary, cont):
+def groundkit_result(fprime_gk, source, dictionary, cont):
     output = source.with_suffix(".rs.bin")
     output.unlink(missing_ok=True)
-    command = [fgds, "seqgen", str(source), str(output), "--dictionary", str(dictionary)] + (["--all-errors"] if cont else [])
+    command = [fprime_gk, "seqgen", str(source), str(output), "--dictionary", str(dictionary)] + (["--all-errors"] if cont else [])
     done = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if done.returncode == 0:
         return "binary", (output.read_bytes(), done.stdout)
@@ -263,7 +263,7 @@ def fgds_result(fgds, source, dictionary, cont):
     return "error", VISIBLE.sub(shown, done.stdout.rstrip("\n"))
 
 
-# fgds prints a text with its control characters and backslashes made visible (`fgds_core::visible`);
+# fprime-gk prints a text with its control characters and backslashes made visible (`groundkit_core::visible`);
 # the messages are compared with those of the Python compiler after the reverse.
 VISIBLE = re.compile(r"\\(\\|n|r|t|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\})")
 
@@ -274,7 +274,7 @@ def shown(found):
 
 
 COUNT = re.compile(r"^(?:Parsing error: )?[^\n]*?:(\d+): \S+ takes \d+ arguments, \d+ given$", re.M)
-# What fgds refuses on purpose and the Python compiler writes: a day the year does not have, a float
+# What fprime-gk refuses on purpose and the Python compiler writes: a day the year does not have, a float
 # literal beyond a double (written as infinity); a number with a fraction for an integer (cut to its
 # whole part); two values written without a blank between them (`214748R3648`).
 STRICTER = re.compile(r": the day of year \d+ is 1 to 36[56]|: \S+ is not a number \(F\d+\)"
@@ -283,7 +283,7 @@ FRACTION = re.compile(r"^[RA]\S*\.\d", re.M)
 
 
 def agree(kind, expected, got_kind, got, text):
-    """Whether fgds decides as the Python compiler: the same bytes, or both refuse (the wording is each tool's own)."""
+    """Whether fprime-gk decides as the Python compiler: the same bytes, or both refuse (the wording is each tool's own)."""
     if kind == "binary" and got_kind == "error":
         return bool(STRICTER.search(got)) and "stricter"
     if kind != "binary" or got_kind != "binary":
@@ -296,7 +296,7 @@ def agree(kind, expected, got_kind, got, text):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fgds", required=True)
+    parser.add_argument("--fprime-gk", required=True)
     parser.add_argument("--fixtures", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--count", type=int, default=3000)
@@ -312,8 +312,8 @@ def main():
         source.write_text(text, newline="")
         cont = index % 3 == 2
         kind, expected = python_result(source, dictionary, cont)
-        got_kind, got = fgds_result(args.fgds, source, dictionary, cont)
-        # fgds refuses a statement with a wrong number of arguments, which the Python compiler
+        got_kind, got = groundkit_result(args.fprime_gk, source, dictionary, cont)
+        # fprime-gk refuses a statement with a wrong number of arguments, which the Python compiler
         # writes (arguments beyond the command's ignored, missing ones left out of the packet). Such statements
         # are counted, replaced by a comment, and the rest of the sequence is compared.
         while got_kind == "error" and (named := COUNT.findall(got)):
@@ -325,20 +325,20 @@ def main():
             text = "\n".join(rows)
             source.write_text(text, newline="")
             kind, expected = python_result(source, dictionary, cont)
-            got_kind, got = fgds_result(args.fgds, source, dictionary, cont)
+            got_kind, got = groundkit_result(args.fprime_gk, source, dictionary, cont)
         same = agree(kind, expected, got_kind, got, text)
         counts[same if isinstance(same, str) else kind] += 1
         if not same:
             failures.append(index)
             kept = args.out / f"failure{index}.seq"
             kept.write_text(text, newline="")
-            print(f"DIFFERENT {kept} (all errors: {cont})\n  python {kind}: {expected!r}\n  fgds   {got_kind}: {got!r}")
+            print(f"DIFFERENT {kept} (all errors: {cont})\n  python {kind}: {expected!r}\n  fprime-gk   {got_kind}: {got!r}")
     refused = counts.pop("count")
     total = sum(counts.values())
     print(f"  {total} sequences: {counts['binary']} compiled to the same bytes, {counts['error']} rejected by both, "
-          f"{counts['crash']} that crash the Python compiler rejected, {counts['stricter']} refused by fgds only (a day the year "
+          f"{counts['crash']} that crash the Python compiler rejected, {counts['stricter']} refused by fprime-gk only (a day the year "
           f"does not have, a float beyond a double, a fraction for an integer, two values run together), {counts['exact']} with a microsecond the Python compiler loses; "
-          f"{len(failures)} different; {refused} statements with a wrong number of arguments refused by fgds only and set aside")
+          f"{len(failures)} different; {refused} statements with a wrong number of arguments refused by fprime-gk only and set aside")
     return 1 if failures else 0
 
 

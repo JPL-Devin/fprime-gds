@@ -1,10 +1,10 @@
-//! `fgds repl`: the prompt on a terminal, and the stream alone without one. Everything `fgds tui`
+//! `fprime-gk repl`: the prompt on a terminal, and the stream alone without one. Everything `fprime-gk tui`
 //! does not use is here: the line editor (rustyline), what it may take, and printing above it.
 
 use crate::{loaded, reload, restore_on_signal, show, stream, view, Current, Follower, Item, Session, PROMPT};
-use fgds_client::Client;
-use fgds_core::clap::{ArgMatches, Command};
-use fgds_core::{CliEnv, Error, Result, Subcommand};
+use groundkit_client::Client;
+use groundkit_core::clap::{ArgMatches, Command};
+use groundkit_core::{CliEnv, Error, Result, Subcommand};
 use rustyline::error::ReadlineError;
 use rustyline::history::DefaultHistory;
 use rustyline::{Cmd, ColorMode, CompletionType, Config, Editor, KeyEvent};
@@ -198,7 +198,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     let shown = Shown::default();
     editor.bind_sequence(rustyline::Event::Any, rustyline::EventHandler::Conditional(Box::new(Typed::default())));
     editor.set_helper(Some(Helper { dictionary: session.dictionary.clone(), shown: shown.clone() }));
-    let history = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".fgds_history"));
+    let history = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".fprime_gk_history"));
     if let Some(history) = &history {
         let _ = editor.load_history(history);
         // A file written by something else: only lines that are shown as they are can be recalled.
@@ -206,7 +206,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
         let _ = editor.clear_history();
         kept.iter().for_each(|line| drop(editor.add_history_entry(line.as_str())));
     }
-    println!("fgds repl on {}: `help` lists what can be typed, `quit` leaves.", show::visible(session.api.base()));
+    println!("fprime-gk repl on {}: `help` lists what can be typed, `quit` leaves.", show::visible(session.api.base()));
     // Ctrl-C is a key of the editor here, not a signal: SIGINT comes from another process.
     let modes = rustix::termios::tcgetattr(std::io::stdin()).ok();
     let restore = |modes: &rustix::termios::Termios| {
@@ -226,7 +226,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     let (api, follower) = session.follower();
     let above = shown.clone();
     std::thread::spawn(move || {
-        let _ = fgds_client::block_on(stream_lines(api, follower, colour, |line| print_above(&above, &line)));
+        let _ = groundkit_client::block_on(stream_lines(api, follower, colour, |line| print_above(&above, &line)));
     });
     let ended = loop {
         *screen(&shown) = Screen { state: Row::Typed, ..Default::default() };
@@ -263,7 +263,7 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
     ended
 }
 
-/// `fgds repl`.
+/// `fprime-gk repl`.
 pub struct Repl;
 
 impl Subcommand for Repl {
@@ -274,11 +274,11 @@ impl Subcommand for Repl {
                 "Type `help` at the prompt. When the standard input is not a terminal, nothing is read: \
                  events, channel samples and commands are printed until interrupted.",
             )
-            .arg(fgds_client::url_arg())
+            .arg(groundkit_client::url_arg())
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        // The error is printed by `fgds`, through `fgds_core::visible`.
+        // The error is printed by `fprime-gk`, through `groundkit_core::visible`.
         repl(args, env)
     }
 }
@@ -293,7 +293,7 @@ fn repl(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let (api, follower) = session.follower();
         let print = |line: String| {
             let mut out = std::io::stdout().lock();
-            // A closed pipe (`fgds repl | head`) ends the command, it is not an error.
+            // A closed pipe (`fprime-gk repl | head`) ends the command, it is not an error.
             if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
                 std::process::exit(0);
             }
@@ -301,7 +301,7 @@ fn repl(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         session.runtime.block_on(async {
             tokio::select! {
                 () = stream_lines(api, follower, colour, print) => {}
-                () = fgds_core::interrupt() => {}
+                () = groundkit_core::interrupt() => {}
             }
         });
         Ok(ExitCode::SUCCESS)

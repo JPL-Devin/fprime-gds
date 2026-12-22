@@ -1,26 +1,26 @@
 //! The routes of the commands plugin over a core on the test doubles.
 
-use fgds_core::serde_json::{json, Value};
-use fgds_core::testing::{FakeGds, LengthFraming};
-use fgds_core::Dictionary;
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::testing::{FakeGds, LengthFraming};
+use groundkit_core::Dictionary;
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 
 /// A core with the commands plugin, served on a free port: the GDS and the address of its routes.
 async fn serve() -> (FakeGds, String) {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    let gds = FakeGds::start(&[&fgds_commands::CommandsPlugin], dictionary).await.unwrap();
+    let gds = FakeGds::start(&[&groundkit_commands::CommandsPlugin], dictionary).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = format!("http://{}/api/v1/commands", listener.local_addr().unwrap());
-    let app = fgds_shell::router(gds.core.clone());
-    tokio::spawn(async move { fgds_core::axum::serve(listener, app).await });
+    let app = groundkit_shell::router(gds.core.clone());
+    tokio::spawn(async move { groundkit_core::axum::serve(listener, app).await });
     (gds, api)
 }
 
 async fn post(url: &str, client: Option<&str>, body: Value) -> (u16, Value) {
     let mut request = reqwest::Client::new().post(url).json(&body);
     if let Some(client) = client {
-        request = request.header("x-fgds-client", client);
+        request = request.header("x-groundkit-client", client);
     }
     let response = request.send().await.unwrap();
     (response.status().as_u16(), response.json().await.unwrap())

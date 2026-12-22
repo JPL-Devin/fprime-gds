@@ -8,14 +8,14 @@ First version.
 
 ### GDS
 
-- `fgds run`: one process holding the flight link, the storage, the HTTP API and the page.
+- `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
 - The link and the page listen on this machine only by default.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - `--replay` serves the runs of a database without a link.
-- Configuration file `fgds.toml`; `fgds check` prints what would start.
+- Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 
 ### Page
@@ -33,9 +33,9 @@ First version.
 
 ### Tools
 
-- `fgds command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
-- `fgds repl` and `fgds tui`.
-- `fgds seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+- `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
+- `fprime-gk repl` and `fprime-gk tui`.
+- `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 
 ### Interfaces
 
@@ -51,18 +51,18 @@ First version.
 - Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
   canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
   429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
-- A request with the header `x-fgds-run` that names a run that is no longer the live one answers 409
+- A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
   records (`gds.records.subscribe` and `gds.session` are gone).
-- The packages of the stock plugins are named `fgds-<name>`; every dependency is declared in
-  `[workspace.dependencies]`. `fgds_core::hex`, `unhex` and `seconds`; `fgds-client` has `url_arg`,
+- The packages of the stock plugins are named `groundkit-<name>`; every dependency is declared in
+  `[workspace.dependencies]`. `groundkit_core::hex`, `unhex` and `seconds`; `groundkit-client` has `url_arg`,
   `Client::for_cli`, `block_on` and `Client::dictionary`.
-- `fgds_client` needs Python 3.12 or newer.
+- `fprime_groundkit` needs Python 3.12 or newer.
 - `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
 - The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
   a request whose header or body stops arriving for 30 s is ended.
-- `fgds` and `fgds_client` name the API versions (`GET /api`) of a GDS that does not serve theirs.
+- `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
@@ -70,7 +70,7 @@ First version.
   stored run stays on it, read only, when the GDS is restarted.
 - `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.
 - The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are no longer in
-  the prelude. They are in `fgds_core::options`, which is not part of the plugin interface.
-- Python client `fgds_client`, with the integration-test API and the `fprime_test_api` fixture.
+  the prelude. They are in `groundkit_core::options`, which is not part of the plugin interface.
+- Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

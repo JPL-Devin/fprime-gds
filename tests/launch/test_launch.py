@@ -1,4 +1,4 @@
-"""`fgds run --deployment <build artefact directory>`: one command starts the GDS and the flight
+"""`fprime-gk run --deployment <build artefact directory>`: one command starts the GDS and the flight
 application, everything the run writes is in its run directory, and Ctrl-C stops both."""
 import os
 import signal
@@ -9,13 +9,13 @@ from lib.process import wait_for
 CONTENT = bytes(range(256)) * 8
 
 
-def test_one_command_starts_and_stops_the_gds_and_the_application(fgds_bin, ref_bin, out):
+def test_one_command_starts_and_stops_the_gds_and_the_application(groundkit_bin, ref_bin, out):
     # <deployment>/bin/Ref
     deployment = os.path.dirname(os.path.dirname(ref_bin))
     with open(f"{out}/down-source.bin", "wb") as file:
         file.write(CONTENT)
     # With the default action for SIGINT, whatever this check itself was started with.
-    gds = Gds(fgds_bin, out, "--deployment", deployment, "--logs", "logs",
+    gds = Gds(groundkit_bin, out, "--deployment", deployment, "--logs", "logs",
               preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 
     def applications():
@@ -45,7 +45,7 @@ def test_one_command_starts_and_stops_the_gds_and_the_application(fgds_bin, ref_
         with open(f"{run}/files/downlink/down.bin", "rb") as file:
             assert file.read() == CONTENT
         # The application runs where the GDS was started and keeps its own files there (DpCat).
-        assert set(os.listdir(out)) == {"down-source.bin", "fgds.log", "logs", "DpCat"}
+        assert set(os.listdir(out)) == {"down-source.bin", "fprime-gk.log", "logs", "DpCat"}
         assert {"app.log", "files", "gds.db", "raw.log"} <= set(os.listdir(run))
 
         storage = gds.client.status()["storage"]

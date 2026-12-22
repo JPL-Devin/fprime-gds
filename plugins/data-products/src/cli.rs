@@ -1,12 +1,12 @@
-//! `fgds dp decode` and `fgds dp validate`: the command line of `fprime-dp`, with the
+//! `fprime-gk dp decode` and `fprime-gk dp validate`: the command line of `fprime-dp`, with the
 //! same output, messages and exit codes.
 
 use crate::decode::{decode, DecodeOptions, DpError, DEFAULT_MAX_BYTES};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid, MIN_PRODUCT};
 use crate::{io_error, OPTION_MAX_BYTES, PLUGIN};
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::{CliEnv, Result, Subcommand};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::{CliEnv, Result, Subcommand};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,7 +26,7 @@ impl Subcommand for DpCommand {
                 'B',
                 "Directory of data product binary files; every *.fdp file in it is decoded to <binFilename>.json",
             ))
-            .group(fgds_core::clap::ArgGroup::new("input").args(["bin-file", "bin-dir"]).required(true))
+            .group(groundkit_core::clap::ArgGroup::new("input").args(["bin-file", "bin-dir"]).required(true))
             .arg(value("dictionary", 'd', "Path to F Prime JSON Dictionary").required(true))
             .arg(
                 value(
@@ -49,7 +49,7 @@ impl Subcommand for DpCommand {
             .arg(value("dictionary", 'd', "Path to F Prime JSON Dictionary"))
             .arg(
                 value("header-size", 's', "Use the provided value as the header size for the data product")
-                    .value_parser(fgds_core::clap::value_parser!(i64))
+                    .value_parser(groundkit_core::clap::value_parser!(i64))
                     .allow_negative_numbers(true),
             )
             .arg(flag("guess-size", 'g', "Guess at the header size"))
@@ -72,8 +72,8 @@ impl Subcommand for DpCommand {
             Some(("decode", args)) => run_decode(args, max_bytes.unwrap_or(DEFAULT_MAX_BYTES)),
             Some(("validate", args)) => {
                 let given = args.value_source("data-products-max-bytes");
-                if given == Some(fgds_core::clap::parser::ValueSource::CommandLine) {
-                    fgds_core::err!("fgds: error: --data-products-max-bytes is an option of `fgds dp decode`; `fgds dp validate` cannot honour it");
+                if given == Some(groundkit_core::clap::parser::ValueSource::CommandLine) {
+                    groundkit_core::err!("fprime-gk: error: --data-products-max-bytes is an option of `fprime-gk dp decode`; `fprime-gk dp validate` cannot honour it");
                     return Ok(ExitCode::from(2));
                 }
                 run_validate(args)
@@ -83,7 +83,7 @@ impl Subcommand for DpCommand {
         Ok(match outcome {
             Ok(code) => code,
             Err(Stop::Failure(message)) => {
-                fgds_core::err!("{message}");
+                groundkit_core::err!("{message}");
                 ExitCode::FAILURE
             }
         })
@@ -124,13 +124,13 @@ fn renamed_output(dict: &DpDictionary, bin_file: &str) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let stem = path.file_stem()?.to_str()?;
     let Some((start, end, digits)) = container_id_in(stem) else {
-        fgds_core::err!("Warning: {name} does not match Dp_<id>_<sec>_<usec> naming, keeping file name");
+        groundkit_core::err!("Warning: {name} does not match Dp_<id>_<sec>_<usec> naming, keeping file name");
         return None;
     };
     let id = digits.trim_start_matches('0');
     let number: Option<u64> = if id.is_empty() { Some(0) } else { id.parse().ok() };
     let Some(container) = number.and_then(|id| dict.containers.get(&id)) else {
-        fgds_core::err!(
+        groundkit_core::err!(
             "Warning: container id {} ({name}) not found in dictionary, keeping file name",
             if id.is_empty() { "0" } else { id }
         );
@@ -152,7 +152,7 @@ fn decode_file(
     output: &str,
     options: DecodeOptions,
 ) -> std::result::Result<bool, String> {
-    fgds_core::out!("Decoding {bin_file}...");
+    groundkit_core::out!("Decoding {bin_file}...");
     let run = || {
         let size = std::fs::metadata(bin_file).map_err(|e| DpError::Unexpected(io_error(&e, bin_file)))?.len();
         if size > options.max_bytes {
@@ -160,20 +160,20 @@ fn decode_file(
         }
         let data = std::fs::read(bin_file).map_err(|e| DpError::Unexpected(io_error(&e, bin_file)))?;
         let decoded = decode(dict, &data, options)?;
-        std::fs::write(output, fgds_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default())
+        std::fs::write(output, groundkit_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default())
             .map_err(|e| DpError::Unexpected(io_error(&e, output)))
     };
     match run() {
         Ok(()) => {
-            fgds_core::out!("Decoding complete: {output}");
+            groundkit_core::out!("Decoding complete: {output}");
             Ok(true)
         }
         Err(DpError::Product(message)) => {
-            fgds_core::err!("Error: {message}");
+            groundkit_core::err!("Error: {message}");
             Ok(false)
         }
         Err(DpError::Unexpected(message)) => {
-            fgds_core::err!("Unexpected error: {message}");
+            groundkit_core::err!("Unexpected error: {message}");
             Err(message)
         }
     }
@@ -212,7 +212,7 @@ fn run_decode(args: &ArgMatches, max_bytes: u64) -> std::result::Result<ExitCode
         let output = output.map(str::to_string).or(renamed).unwrap_or_else(|| default_output(bin_file));
         let resolved = resolved(&output);
         if let Some(earlier) = written.get(&resolved) {
-            fgds_core::err!("Error: skipping {bin_file}: output {} already written from {earlier}", resolved.display());
+            groundkit_core::err!("Error: skipping {bin_file}: output {} already written from {earlier}", resolved.display());
             failures += 1;
             continue;
         }
@@ -220,13 +220,13 @@ fn run_decode(args: &ArgMatches, max_bytes: u64) -> std::result::Result<ExitCode
             Ok(true) => drop(written.insert(resolved, bin_file)),
             Ok(false) => failures += 1,
             Err(message) => {
-                fgds_core::err!("Error: failed to decode {bin_file}: {message}");
+                groundkit_core::err!("Error: failed to decode {bin_file}: {message}");
                 failures += 1;
             }
         }
     }
     if bin_dir.is_some() {
-        fgds_core::out!("Decoded {}/{} data products", bin_files.len() - failures, bin_files.len());
+        groundkit_core::out!("Decoded {}/{} data products", bin_files.len() - failures, bin_files.len());
     }
     Ok(if failures > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }
@@ -248,11 +248,11 @@ fn run_validate(args: &ArgMatches) -> std::result::Result<ExitCode, Stop> {
     };
     let validation = validate(&data, header_size);
     if args.get_flag("verbose") {
-        validation.verbose.iter().for_each(|line| fgds_core::out!("{line}"));
+        validation.verbose.iter().for_each(|line| groundkit_core::out!("{line}"));
     }
     match validation.result {
         Ok(()) => {
-            fgds_core::out!("Validation OK!");
+            groundkit_core::out!("Validation OK!");
             Ok(ExitCode::SUCCESS)
         }
         Err(Invalid::Failed(message)) => Err(Stop::Failure(message)),

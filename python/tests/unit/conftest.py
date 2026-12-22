@@ -1,7 +1,7 @@
 import pytest
 
 from fake_gds import FakeGds
-from fgds_client import TestApi
+from fprime_groundkit import TestApi
 
 
 @pytest.fixture

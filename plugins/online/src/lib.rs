@@ -7,11 +7,11 @@ mod items;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use fgds_client::{block_on, url_arg, Client};
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::kinds;
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result, Subcommand};
+use groundkit_client::{block_on, url_arg, Client};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::kinds;
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result, Subcommand};
 use items::{Filter, Item};
 use std::io::Write;
 use std::process::ExitCode;
@@ -41,7 +41,7 @@ impl Plugin for OnlinePlugin {
 
 /// What was asked for is not done: why, on standard error.
 fn not_done(what: &str, missing: impl std::fmt::Display) -> ExitCode {
-    fgds_core::err!("nothing was {what}: {missing}");
+    groundkit_core::err!("nothing was {what}: {missing}");
     ExitCode::FAILURE
 }
 
@@ -53,7 +53,7 @@ fn filter_args() -> [Arg; 4] {
             .value_name("ID")
             .num_args(1..)
             .action(ArgAction::Append)
-            .value_parser(fgds_core::clap::value_parser!(u32))
+            .value_parser(groundkit_core::clap::value_parser!(u32))
             .help("Only items with one of these identifiers"),
         Arg::new("components")
             .short('c')
@@ -72,12 +72,12 @@ fn filter_args() -> [Arg; 4] {
 }
 
 fn api(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
-    Client::for_cli(args, env, "fgds-cli")
+    Client::for_cli(args, env, "fprime-gk-cli")
 }
 
 fn print(item: &Item, json: bool) {
     let mut out = std::io::stdout().lock();
-    // A closed pipe (`fgds events | head`) ends the command, it is not an error.
+    // A closed pipe (`fprime-gk events | head`) ends the command, it is not an error.
     if writeln!(out, "{}", item.printed(json)).and_then(|()| out.flush()).is_err() {
         std::process::exit(0);
     }
@@ -98,7 +98,7 @@ async fn dictionary_of(api: &Client, given: Option<Dictionary>) -> Result<Dictio
     Ok(api.dictionary().await?)
 }
 
-/// `fgds events` and `fgds channels`.
+/// `fprime-gk events` and `fprime-gk channels`.
 struct Records {
     name: &'static str,
     what: &'static str,
@@ -136,7 +136,7 @@ impl Subcommand for Records {
                     .short('t')
                     .long("timeout")
                     .value_name("SECONDS")
-                    .value_parser(fgds_core::clap::value_parser!(f64))
+                    .value_parser(groundkit_core::clap::value_parser!(f64))
                     .allow_negative_numbers(true)
                     .help("Wait at most this long for the next matching item, print it and exit [default: follow until interrupted]"),
             )
@@ -157,7 +157,7 @@ impl Subcommand for Records {
         let json = args.get_flag("json");
         // Zero and below mean no limit.
         let timeout = args.get_one::<f64>("timeout").copied().filter(|t| *t > 0.0);
-        let timeout = timeout.map(|seconds| fgds_core::options::seconds("--timeout", seconds)).transpose()?;
+        let timeout = timeout.map(|seconds| groundkit_core::options::seconds("--timeout", seconds)).transpose()?;
         block_on(async {
             if listing {
                 let dictionary = dictionary_of(&api, given).await?;
@@ -170,7 +170,7 @@ impl Subcommand for Records {
             // The cursor is read before anything else, so nothing falls between the
             // stored records and the live ones (API-6).
             let cursor = api.get("/cursor", &[]).await?;
-            let now = fgds_client::seq(&cursor["seq"])
+            let now = groundkit_client::seq(&cursor["seq"])
                 .ok_or_else(|| Error::Server("the cursor has no sequence number".into()))?;
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
@@ -198,7 +198,7 @@ impl Subcommand for Records {
                 result = follow => result.map(|()| ExitCode::SUCCESS),
                 // Nothing in time is a failure, so that a script can wait for an event.
                 () = limit => Ok(if shown.get() { ExitCode::SUCCESS } else { ExitCode::FAILURE }),
-                () = fgds_core::interrupt() => Ok(ExitCode::SUCCESS),
+                () = groundkit_core::interrupt() => Ok(ExitCode::SUCCESS),
             }
         })?
     }
@@ -212,7 +212,7 @@ fn list_commands(args: &ArgMatches, dictionary: &Dictionary) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `fgds commands`: the same listing as `command-send --list`.
+/// `fprime-gk commands`: the same listing as `command-send --list`.
 struct Commands;
 
 impl Subcommand for Commands {
@@ -236,7 +236,7 @@ impl Subcommand for Commands {
     }
 }
 
-/// `fgds command-send`.
+/// `fprime-gk command-send`.
 struct CommandSend;
 
 impl Subcommand for CommandSend {
@@ -289,10 +289,10 @@ impl Subcommand for CommandSend {
         let arguments: Vec<&String> = args.get_many::<String>("arguments").map(Iterator::collect).unwrap_or_default();
         let dry_run = args.get_flag("dry-run");
         let unknown = |name: &str, commands: &[Item]| {
-            fgds_core::err!("{name} is not a known command");
+            groundkit_core::err!("{name} is not a known command");
             let similar: Vec<String> = items::similar(name, commands).iter().map(|s| format!("'{s}'")).collect();
             if !similar.is_empty() {
-                fgds_core::err!("Similar known commands: [{}]", similar.join(", "));
+                groundkit_core::err!("Similar known commands: [{}]", similar.join(", "));
             }
             ExitCode::FAILURE
         };
@@ -306,7 +306,7 @@ impl Subcommand for CommandSend {
             match api.post("/commands", query, &body).await {
                 Ok(answer) if json && dry_run => println!("{answer}"),
                 Ok(answer) if dry_run => {
-                    fgds_core::out!("{}", api::hex(answer["packet"].as_str().unwrap_or_default())?)
+                    groundkit_core::out!("{}", api::hex(answer["packet"].as_str().unwrap_or_default())?)
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -315,7 +315,7 @@ impl Subcommand for CommandSend {
                     let Some(command) = commands.iter().find(|c| c.name == *name) else {
                         return Ok(unknown(name, &commands));
                     };
-                    fgds_core::err!("{error}");
+                    groundkit_core::err!("{error}");
                     eprint!("{}", command.printed(false));
                     return Ok(ExitCode::FAILURE);
                 }
@@ -330,13 +330,13 @@ impl Subcommand for CommandSend {
 fn hex_bytes(text: &str) -> std::result::Result<Vec<u8>, String> {
     let digits: String =
         text.split_whitespace().map(|group| group.trim_start_matches("0x").trim_start_matches("0X")).collect();
-    fgds_core::unhex(&digits).map_err(|wrong| match wrong {
+    groundkit_core::unhex(&digits).map_err(|wrong| match wrong {
         Some(other) => format!("{other:?} is not a hexadecimal digit"),
         None => format!("{} hexadecimal digits are not a whole number of bytes", digits.len()),
     })
 }
 
-/// `fgds send-raw`: bytes sent as one packet, framed and nothing else.
+/// `fprime-gk send-raw`: bytes sent as one packet, framed and nothing else.
 struct SendRaw;
 
 impl Subcommand for SendRaw {
@@ -351,7 +351,7 @@ impl Subcommand for SendRaw {
                     .help("Print the bytes in hexadecimal before they are sent"),
             )
             .arg(Arg::new("bin-path").long("bin-path").value_name("PATH").help("File holding the bytes to send"))
-            .group(fgds_core::clap::ArgGroup::new("bytes").args(["bin-path", "hex-string"]).required(true))
+            .group(groundkit_core::clap::ArgGroup::new("bytes").args(["bin-path", "hex-string"]).required(true))
             .arg(
                 Arg::new("hex-string")
                     .long("hex-string")
@@ -380,10 +380,10 @@ impl Subcommand for SendRaw {
         block_on(async {
             api.check_version().await?;
             if let Some(path) = args.get_one::<String>("bin-path") {
-                fgds_core::out!("Read {} bytes from {path}", data.len());
+                groundkit_core::out!("Read {} bytes from {path}", data.len());
             }
             if args.get_flag("verbose") {
-                fgds_core::out!("Sending {} bytes of raw data: {}", data.len(), fgds_core::hex(&data));
+                groundkit_core::out!("Sending {} bytes of raw data: {}", data.len(), groundkit_core::hex(&data));
             }
             api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await?;
             Ok(ExitCode::SUCCESS)

@@ -1,11 +1,11 @@
-//! `fgds files`: the file routes of a running GDS from the command line.
+//! `fprime-gk files`: the file routes of a running GDS from the command line.
 
 use crate::TransferState;
-use fgds_client::{block_on, url_arg, Client, ClientError};
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::kinds::{self, EventBody};
-use fgds_core::serde_json::Value;
-use fgds_core::{CliEnv, Error, Result, Subcommand};
+use groundkit_client::{block_on, url_arg, Client, ClientError};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::kinds::{self, EventBody};
+use groundkit_core::serde_json::Value;
+use groundkit_core::{CliEnv, Error, Result, Subcommand};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -46,18 +46,18 @@ impl Subcommand for Files {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        block_on(run(args, &Client::for_cli(args, env, "fgds-cli")?))?
+        block_on(run(args, &Client::for_cli(args, env, "fprime-gk-cli")?))?
     }
 }
 
-/// The waiting options of `fgds file-uplink`.
+/// The waiting options of `fprime-gk file-uplink`.
 fn wait_args() -> [Arg; 2] {
     [
         Arg::new("timeout")
             .short('t')
             .long("timeout")
             .value_name("SECONDS")
-            .value_parser(fgds_core::clap::value_parser!(f64))
+            .value_parser(groundkit_core::clap::value_parser!(f64))
             .default_value("60")
             .help("Maximum time to wait for the uplink to complete"),
         Arg::new("no-wait")
@@ -67,7 +67,7 @@ fn wait_args() -> [Arg; 2] {
     ]
 }
 
-/// `fgds file-uplink`: `files upload` with the destination as second argument.
+/// `fprime-gk file-uplink`: `files upload` with the destination as second argument.
 pub(crate) struct FileUplink;
 
 impl Subcommand for FileUplink {
@@ -82,14 +82,14 @@ impl Subcommand for FileUplink {
                 Arg::new("file-uplink-chunk-size")
                     .long("file-uplink-chunk-size")
                     .value_name("BYTES")
-                    .value_parser(fgds_core::clap::value_parser!(u16).range(1..))
+                    .value_parser(groundkit_core::clap::value_parser!(u16).range(1..))
                     .help("Bytes of file data per packet of this uplink [default: the one of the running GDS]"),
             )
             .arg(
                 Arg::new("file-uplink-cooldown")
                     .long("file-uplink-cooldown")
                     .value_name("SECONDS")
-                    .value_parser(fgds_core::clap::value_parser!(f64))
+                    .value_parser(groundkit_core::clap::value_parser!(f64))
                     .help("Seconds between two packets of this uplink [default: the one of the running GDS]"),
             )
     }
@@ -99,7 +99,7 @@ impl Subcommand for FileUplink {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        block_on(upload(args, &Client::for_cli(args, env, "fgds-cli")?))?
+        block_on(upload(args, &Client::for_cli(args, env, "fprime-gk-cli")?))?
     }
 }
 
@@ -111,7 +111,7 @@ fn refusal(error: ClientError) -> Result<String> {
     }
 }
 
-/// Flight events that end the wait of `fgds file-uplink` with a failure.
+/// Flight events that end the wait of `fprime-gk file-uplink` with a failure.
 const FLIGHT_FAILURES: [&str; 7] = [
     "FileOpenError",
     "FileWriteError",
@@ -122,7 +122,7 @@ const FLIGHT_FAILURES: [&str; 7] = [
     "InvalidReceiveMode",
 ];
 
-/// A file to queue, as `fgds file-uplink` was asked.
+/// A file to queue, as `fprime-gk file-uplink` was asked.
 #[derive(Debug, PartialEq)]
 struct Request {
     /// Only the name goes to the GDS: the source path of the start packet is that name in its uplink directory.
@@ -150,25 +150,25 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
         query.push(("chunk", chunk.to_string()));
     }
     if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
-        if let Err(Error::Config(wrong)) = fgds_core::options::seconds("--file-uplink-cooldown", *cooldown) {
+        if let Err(Error::Config(wrong)) = groundkit_core::options::seconds("--file-uplink-cooldown", *cooldown) {
             return Ok(Err(format!("Error starting file uplink: {wrong}")));
         }
         query.push(("cooldown", cooldown.to_string()));
     }
     let seconds = args.try_get_one::<f64>("timeout").ok().flatten().copied().unwrap_or(60.0);
-    match fgds_core::options::seconds("--timeout", seconds) {
+    match groundkit_core::options::seconds("--timeout", seconds) {
         Ok(timeout) => Ok(Ok(Request { name, content, query, timeout })),
         Err(wrong) => Ok(Err(format!("Error: {wrong}"))),
     }
 }
 
-/// `fgds file-uplink`: queue the file, wait until every packet is
+/// `fprime-gk file-uplink`: queue the file, wait until every packet is
 /// sent, then for the event of the flight software that confirms or refuses the file.
 async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let Request { name, content, query, timeout } = match request(args)? {
         Ok(request) => request,
         Err(refused) => {
-            fgds_core::out!("{refused}");
+            groundkit_core::out!("{refused}");
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -181,15 +181,15 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let json = match api.post_bytes("/files/uplink", &query, content).await {
         Ok(json) => json,
         Err(error) => {
-            fgds_core::out!("Error starting file uplink: {}", refusal(error)?);
+            groundkit_core::out!("Error starting file uplink: {}", refusal(error)?);
             return Ok(ExitCode::FAILURE);
         }
     };
     // The path that is sent.
     let shown = json["destination"].as_str().unwrap_or_default();
-    fgds_core::out!("Queued '{}' for uplink to '{shown}'", text(args, "file"));
+    groundkit_core::out!("Queued '{}' for uplink to '{shown}'", text(args, "file"));
     if let Some(notice) = json["notice"].as_str() {
-        fgds_core::out!("Note: {notice}");
+        groundkit_core::out!("Note: {notice}");
     }
     if args.get_flag("no-wait") {
         return Ok(ExitCode::SUCCESS);
@@ -198,7 +198,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         Some(true) => wait_confirmed(api, after, deadline).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
-            fgds_core::out!("Error: uplink of '{name}' did not complete within {:?} seconds", timeout.as_secs_f64());
+            groundkit_core::out!("Error: uplink of '{name}' did not complete within {:?} seconds", timeout.as_secs_f64());
             Ok(ExitCode::FAILURE)
         }
     }
@@ -211,18 +211,18 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
     while tokio::time::Instant::now() < deadline {
         let queue = api.get("/files/uplink", &[]).await?;
         let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id) else {
-            fgds_core::out!("Error: '{name}' is no longer tracked by the uplinker");
+            groundkit_core::out!("Error: '{name}' is no longer tracked by the uplinker");
             return Ok(Some(false));
         };
         let percent = entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1);
         // A state this command line does not know is waited out like one that has not ended.
         match entry["state"].as_str().unwrap_or_default().parse::<TransferState>().ok() {
             Some(TransferState::Transferring) if last != Some(percent) => {
-                fgds_core::out!("Uplinking '{name}': {percent}%");
+                groundkit_core::out!("Uplinking '{name}': {percent}%");
                 last = Some(percent);
             }
             Some(TransferState::Finished) => {
-                fgds_core::out!(
+                groundkit_core::out!(
                     "All uplink packets sent for '{name}' to '{}'",
                     entry["destination"].as_str().unwrap_or("-")
                 );
@@ -230,14 +230,14 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
             }
             // Every packet is sent and the flight software said nothing about the file.
             Some(TransferState::Sent) => {
-                fgds_core::out!("Error: no 'FileReceived' event received for '{name}'; uplink unconfirmed");
+                groundkit_core::out!("Error: no 'FileReceived' event received for '{name}'; uplink unconfirmed");
                 return Ok(Some(false));
             }
             Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
                 let state = state.as_str();
                 match entry["reason"].as_str() {
-                    Some(reason) => fgds_core::out!("Uplink of '{name}' {state}: {}", fgds_core::visible(reason)),
-                    None => fgds_core::out!("Uplink of '{name}' {state}"),
+                    Some(reason) => groundkit_core::out!("Uplink of '{name}' {state}: {}", groundkit_core::visible(reason)),
+                    None => groundkit_core::out!("Uplink of '{name}' {state}"),
                 }
                 return Ok(Some(false));
             }
@@ -259,13 +259,13 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
     loop {
         let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
         for record in page["records"].as_array().into_iter().flatten() {
-            let line = || fgds_core::visible(&fgds_core::event_line(record)).into_owned();
+            let line = || groundkit_core::visible(&groundkit_core::event_line(record)).into_owned();
             if ends(record, &["FileReceived"]) {
-                fgds_core::out!("Flight software confirmed receipt: {}", line());
+                groundkit_core::out!("Flight software confirmed receipt: {}", line());
                 return Ok(ExitCode::SUCCESS);
             }
             if ends(record, &FLIGHT_FAILURES) {
-                fgds_core::out!("Uplink failed on the flight side: {}", line());
+                groundkit_core::out!("Uplink failed on the flight side: {}", line());
                 return Ok(ExitCode::FAILURE);
             }
             after = record["seq"].as_str().unwrap_or(&after).to_string();
@@ -276,7 +276,7 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
             None => tokio::time::sleep(Duration::from_millis(100)).await,
         }
     }
-    fgds_core::out!("Error: no 'FileReceived' event received before the timeout; uplink unconfirmed");
+    groundkit_core::out!("Error: no 'FileReceived' event received before the timeout; uplink unconfirmed");
     Ok(ExitCode::FAILURE)
 }
 
@@ -286,7 +286,7 @@ fn save(args: &ArgMatches, body: &[u8]) -> Result<ExitCode> {
     let default = crate::base_name(text(args, "name")).map_err(Error::Invalid)?;
     let output = args.get_one::<String>("output").map_or(default, String::as_str);
     std::fs::write(output, body).map_err(|e| Error::Invalid(format!("{output}: {e}")))?;
-    fgds_core::out!("{output}: {} bytes", body.len());
+    groundkit_core::out!("{output}: {} bytes", body.len());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -328,14 +328,14 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let json = match answer {
         Ok(json) => json,
         Err(error) => {
-            fgds_core::err!("error: {}", refusal(error)?);
+            groundkit_core::err!("error: {}", refusal(error)?);
             return Ok(ExitCode::FAILURE);
         }
     };
     let rows = |list: &Value| {
         for t in list.as_array().into_iter().flatten() {
             let reason = t["reason"].as_str().map(|r| format!(" ({r})")).unwrap_or_default();
-            fgds_core::out!(
+            groundkit_core::out!(
                 "{}  {}  {}/{} bytes  {} -> {}  {}{reason}",
                 t["id"].as_str().unwrap_or("-"),
                 t["state"].as_str().unwrap_or("-"),
@@ -351,12 +351,12 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         "list" => {
             rows(&json["transfers"]);
             for file in json["files"].as_array().into_iter().flatten() {
-                fgds_core::out!("{}  {} bytes", file["name"].as_str().unwrap_or("-"), file["size"]);
+                groundkit_core::out!("{}  {} bytes", file["name"].as_str().unwrap_or("-"), file["size"]);
             }
         }
         _ => {
             let paused = if json["paused"] == true { "paused" } else { "running" };
-            fgds_core::out!("queue: {paused}, link: {}", json["link"].as_str().unwrap_or("-"));
+            groundkit_core::out!("queue: {paused}, link: {}", json["link"].as_str().unwrap_or("-"));
             rows(&json["files"]);
         }
     }

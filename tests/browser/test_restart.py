@@ -7,8 +7,8 @@ from pages import NO_OP, choose, events_named, flown, open_page, show
 
 
 @pytest.fixture(scope="module")
-def gds(fgds_bin, ref_bin, dictionary, module_out):
-    with with_ref(fgds_bin, ref_bin, dictionary, module_out, "--database", f"{module_out}/operator.db") as gds:
+def gds(groundkit_bin, ref_bin, dictionary, module_out):
+    with with_ref(groundkit_bin, ref_bin, dictionary, module_out, "--database", f"{module_out}/operator.db") as gds:
         yield gds
 
 
@@ -95,7 +95,7 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
     live = gds.client.status()["run"]
     sent = len(flown(gds))
     # What the page would do in the instant between a restart and its next request: name the run before.
-    page.route("**/api/v1/commands", lambda route: route.continue_(headers={**route.request.headers, "x-fgds-run": str(live - 1)}))
+    page.route("**/api/v1/commands", lambda route: route.continue_(headers={**route.request.headers, "x-groundkit-run": str(live - 1)}))
     choose(page, NO_OP)
     page.click("#command-send")
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
@@ -105,12 +105,12 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
 def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_queued(page, gds):
     """The file goes through `gds.api` as a command does: with the run the page takes for the live one."""
     seen = []
-    page.on("request", lambda request: seen.append(request.headers.get("x-fgds-run")) if "/files/uplink?" in request.url else None)
+    page.on("request", lambda request: seen.append(request.headers.get("x-groundkit-run")) if "/files/uplink?" in request.url else None)
     live = gds.client.status()["run"]
     queued = len(gds.client.get("/files/uplink")["files"])
-    page.route("**/api/v1/files/uplink?*", lambda route: route.continue_(headers={**route.request.headers, "x-fgds-run": str(live - 1)}))
+    page.route("**/api/v1/files/uplink?*", lambda route: route.continue_(headers={**route.request.headers, "x-groundkit-run": str(live - 1)}))
     show(page, "uplink")
-    uplink = page.locator("fgds-uplink")
+    uplink = page.locator("groundkit-uplink")
     uplink.locator("#files").set_input_files({"name": "late.bin", "mimeType": "application/octet-stream", "buffer": b"late"})
     uplink.get_by_role("button", name="Begin Uplink").click()
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)

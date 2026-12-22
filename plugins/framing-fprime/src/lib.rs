@@ -3,8 +3,8 @@
 //! All fields are 32-bit big-endian.
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use fgds_core::Dictionary;
-use fgds_core::{
+use groundkit_core::Dictionary;
+use groundkit_core::{
     Deframe, Deframed, Error, Frame, FramingLayer, Manifest, OptionSpec, PacketMeta, PeerInfo, Plugin, PluginConfig,
     Registry, Result,
 };
@@ -108,7 +108,7 @@ impl Frame for FprimeFraming {
         out.put_slice(&START);
         out.put_u32(packet.len() as u32);
         out.put_slice(packet);
-        let checksum = fgds_core::crc32(&out[start..]);
+        let checksum = groundkit_core::crc32(&out[start..]);
         out.put_u32(checksum);
         Ok(())
     }
@@ -145,7 +145,7 @@ impl Deframe for FprimeFraming {
             if input.len() < total {
                 break;
             }
-            let expected = fgds_core::crc32(&input[..HEADER + length]).to_be_bytes();
+            let expected = groundkit_core::crc32(&input[..HEADER + length]).to_be_bytes();
             if input[HEADER + length..total] != expected {
                 flush(&mut junk, out, "no start word");
                 junk.extend_from_slice(&input.split_to(1));

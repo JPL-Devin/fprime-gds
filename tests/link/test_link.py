@@ -1,4 +1,4 @@
-"""No byte of a connection is lost by `fgds`, from its first one, and a killed GDS listens again at once.
+"""No byte of a connection is lost by `fprime-gk`, from its first one, and a killed GDS listens again at once.
 
 Ref sometimes prints its two version events and does not write them to the socket (README.md): the
 check compares with the bytes Ref wrote, not with what Ref printed.
@@ -34,9 +34,9 @@ def event_ids(stream, frame_size):
 
 
 @pytest.mark.parametrize("start", range(8))
-def test_raw_log_and_events_are_the_bytes_ref_wrote(fgds_bin, ref_bin, dictionary, out, start):
+def test_raw_log_and_events_are_the_bytes_ref_wrote(groundkit_bin, ref_bin, dictionary, out, start):
     frame_size = wire.tm_frame_size(dictionary)
-    gds = Gds(fgds_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary)
     try:
         ref, proxy = start_ref(ref_bin, gds, proxied=True)
         wait_for("three frames from Ref", lambda: len(proxy.downlink) >= 3 * frame_size)
@@ -59,16 +59,16 @@ def test_raw_log_and_events_are_the_bytes_ref_wrote(fgds_bin, ref_bin, dictionar
         gds.stop()
 
 
-def test_killed_gds_listens_on_the_same_port_again_at_once(fgds_bin, ref_bin, dictionary, out):
+def test_killed_gds_listens_on_the_same_port_again_at_once(groundkit_bin, ref_bin, dictionary, out):
     # On every interface, as a GDS that takes flight software from another machine.
-    gds = Gds(fgds_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary, link_host="0.0.0.0")
+    gds = Gds(groundkit_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary, link_host="0.0.0.0")
     ref = start_ref(ref_bin, gds)
     try:
         gds.wait_for_telemetry()
         gds.kill()
         began = time.monotonic()
         gds.start()
-        before = len(wait_for("fgds again", lambda: gds.records(CHANNEL, after_seq=0), 5))
+        before = len(wait_for("fprime-gk again", lambda: gds.records(CHANNEL, after_seq=0), 5))
 
         def again():
             gds.answers()

@@ -15,7 +15,7 @@ from lib.process import free_port, start, steady as settle, stop, wait_for  # no
 from lib.wire import Proxy, packets, spacecraft_id, tc_frames, uplink_packets, whole_frames  # noqa: E402, F401
 
 # Sent in this order, GAP seconds apart; then the run lasts SETTLE seconds more.
-# Arguments are JSON values, as fgds takes them; `text` gives the form the Python GDS takes.
+# Arguments are JSON values, as fprime-gk takes them; `text` gives the form the Python GDS takes.
 COMMANDS = [
     ("CdhCore.cmdDisp.CMD_NO_OP", []),
     ("CdhCore.cmdDisp.CMD_NO_OP_STRING", ["hello"]),

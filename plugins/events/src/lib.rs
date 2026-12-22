@@ -1,14 +1,14 @@
 //! F Prime events: the decoder of event packets (kind `fprime.event`) and the route that
 //! lists the event definitions of the dictionary.
 
-use fgds_core::axum::extract::State;
-use fgds_core::axum::routing::get;
-use fgds_core::axum::{Json, Router};
-use fgds_core::dictionary::Reader;
-use fgds_core::kinds::{self, EventBody};
-use fgds_core::serde_json::{json, Map, Value};
-use fgds_core::UiBundle;
-use fgds_core::{
+use groundkit_core::axum::extract::State;
+use groundkit_core::axum::routing::get;
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::dictionary::Reader;
+use groundkit_core::kinds::{self, EventBody};
+use groundkit_core::serde_json::{json, Map, Value};
+use groundkit_core::UiBundle;
+use groundkit_core::{
     Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
     PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
@@ -68,9 +68,9 @@ impl Decoder for EventDecoder {
 
     /// Packet: packet type, then per event: identifier, time tag, arguments in declaration order.
     fn decode(&self, packet: &[u8], _: &PacketMeta, dict: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {
-        let error = |e: fgds_core::dictionary::TypeError| DecodeError(e.0);
+        let error = |e: groundkit_core::dictionary::TypeError| DecodeError(e.0);
         let bits = |name: &str, default| match dict.types.get(name) {
-            Some(fgds_core::dictionary::Type::Int { bits, .. }) => *bits,
+            Some(groundkit_core::dictionary::Type::Int { bits, .. }) => *bits,
             _ => default,
         };
         let mut r = Reader::new(packet);
@@ -96,14 +96,14 @@ impl Decoder for EventDecoder {
             let (id, time, event, args) = match header {
                 Ok(item) => item,
                 // The events before the malformed one are kept.
-                Err(e) => return fgds_core::keep_decoded(records, &packet[start..], e),
+                Err(e) => return groundkit_core::keep_decoded(records, &packet[start..], e),
             };
             let values: Vec<_> = event.params.iter().map(|p| (&p.ty, &args[&p.name])).collect();
             let display_text = dict.format(&event.format, &values);
             records.push(NewRecord {
                 id: Some(id),
                 // The event's own bytes: event identifier, time tag, arguments.
-                raw: fgds_core::bytes::Bytes::copy_from_slice(&packet[start..packet.len() - r.remaining()]),
+                raw: groundkit_core::bytes::Bytes::copy_from_slice(&packet[start..packet.len() - r.remaining()]),
                 flight_time: Some(FlightTime {
                     base: time.base,
                     context: time.context,

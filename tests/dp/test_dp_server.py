@@ -21,11 +21,11 @@ def sha256(content):
 
 
 @pytest.fixture(scope="module")
-def gds(fgds_bin, module_out):
+def gds(groundkit_bin, module_out):
     cwd = scratch(module_out, "server")
     watched = os.path.join(cwd, "watched")
     os.makedirs(watched)
-    gds = Gds(fgds_bin, cwd, "--data-products-dir", watched, "--data-products-settle-ms", "300",
+    gds = Gds(groundkit_bin, cwd, "--data-products-dir", watched, "--data-products-settle-ms", "300",
               dictionary=DATA / "dictionary_ref.json")
     gds.watched = watched
     yield gds
@@ -122,20 +122,20 @@ def test_a_removed_or_changed_file_is_missing_and_not_read(gds, listed):
     wait_for("the changed file to be indexed again", lambda: products(gds)[whole]["missing"] and len(products(gds)) == 5)
 
 
-def test_a_product_of_a_stored_run_is_decoded_before_the_live_run_indexed_it(fgds_bin, module_out):
+def test_a_product_of_a_stored_run_is_decoded_before_the_live_run_indexed_it(groundkit_bin, module_out):
     """After a restart on the same database the index of the new run has not read the file yet."""
     cwd = scratch(module_out, "stored")
     watched, product = os.path.join(cwd, "watched"), sha256(WHOLE.read_bytes())
     os.makedirs(watched)
     shutil.copy(WHOLE, f"{watched}/whole.fdp")
     options = ("--database", f"{cwd}/gds.db", "--data-products-dir", watched, "--data-products-settle-ms")
-    first = Gds(fgds_bin, cwd, *options, "300", dictionary=DATA / "dictionary_ref.json")
+    first = Gds(groundkit_bin, cwd, *options, "300", dictionary=DATA / "dictionary_ref.json")
     try:
         wait_for("the product", lambda: product in products(first))
     finally:
         first.stop()
     # A file is indexed once it has not changed for an hour: never, in this run.
-    second = Gds(fgds_bin, cwd, *options, "3600000", dictionary=DATA / "dictionary_ref.json")
+    second = Gds(groundkit_bin, cwd, *options, "3600000", dictionary=DATA / "dictionary_ref.json")
     try:
         assert products(second) == {}
         status, body, _ = second.fetch(f"/api/v1/data-products/{product}")

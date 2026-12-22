@@ -1,9 +1,9 @@
 //! The routes of the files plugin over a core on the test doubles: the test is the flight side.
 //! What needs flight software that answers (receipts, a link that is lost) is in `tests/files`.
 
-use fgds_core::serde_json::{json, Value};
-use fgds_core::testing::{empty_dictionary, FakeGds};
-use fgds_core::{KindSpec, Manifest, Plugin, PluginConfig, Registry};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::testing::{empty_dictionary, FakeGds};
+use groundkit_core::{KindSpec, Manifest, Plugin, PluginConfig, Registry};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ impl Plugin for EventKind {
     fn manifest(&self) -> Manifest {
         Manifest { name: "events", version: "1", ..Default::default() }
     }
-    fn register(&self, reg: &mut Registry) -> fgds_core::Result<()> {
+    fn register(&self, reg: &mut Registry) -> groundkit_core::Result<()> {
         reg.add_kind(KindSpec::new("fprime.event", "an event"))
     }
 }
@@ -38,7 +38,7 @@ impl Drop for Server {
 impl Server {
     /// A core with the files plugin, its files in a directory of this test, served on a free port.
     async fn start(test: &str, options: &[(&str, &str)]) -> Server {
-        let store = std::env::temp_dir().join(format!("fgds-files-{test}-{}", std::process::id()));
+        let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&store);
         let mut files = PluginConfig::default();
         for (name, value) in options {
@@ -46,13 +46,13 @@ impl Server {
         }
         let mut config = FakeGds::config();
         config.plugins.insert("files".into(), files);
-        let plugin = fgds_files::FilesPlugin { directory: Some(store.clone()) };
+        let plugin = groundkit_files::FilesPlugin { directory: Some(store.clone()) };
         let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
-        gds.wait_for_link(fgds_core::LinkState::Connected).await;
+        gds.wait_for_link(groundkit_core::LinkState::Connected).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}/api/v1/files", listener.local_addr().unwrap());
-        let app = fgds_shell::router(gds.core.clone());
-        tokio::spawn(async move { fgds_core::axum::serve(listener, app).await });
+        let app = groundkit_shell::router(gds.core.clone());
+        tokio::spawn(async move { groundkit_core::axum::serve(listener, app).await });
         Server { gds, api, http: reqwest::Client::new(), store }
     }
 
@@ -459,7 +459,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
     }
 
     // A download of a path outside the directory, or of a link, is refused; the file itself is an attachment.
-    for path in ["/downlink/..%2F..%2Fgds.db", "/downlink/%2Fetc%2Fpasswd", "/downlink/..", "/downlink/nothing"] {
+    for path in ["/downlink/..%2F..%2Groundkit.db", "/downlink/%2Fetc%2Fpasswd", "/downlink/..", "/downlink/nothing"] {
         assert_eq!(server.get(path).await.0, 404, "{path}");
     }
     std::os::unix::fs::symlink("/etc/passwd", downlink.join("link.bin")).unwrap();

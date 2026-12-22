@@ -1,14 +1,14 @@
 //! F Prime telemetry: the decoders of channel packets and of telemetry packets (both
 //! produce kind `channel`, one record per sample) and the channel definitions route.
 
-use fgds_core::axum::extract::State;
-use fgds_core::axum::routing::get;
-use fgds_core::axum::{Json, Router};
-use fgds_core::dictionary::{Channel, Reader, Type, TypeError};
-use fgds_core::kinds::{self, ChannelBody};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::UiBundle;
-use fgds_core::{
+use groundkit_core::axum::extract::State;
+use groundkit_core::axum::routing::get;
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::dictionary::{Channel, Reader, Type, TypeError};
+use groundkit_core::kinds::{self, ChannelBody};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::UiBundle;
+use groundkit_core::{
     Context, DecodeError, Decoder, Dictionary, FieldSpec, FieldType, FlightTime, KindSpec, Manifest, NewRecord,
     PacketMatch, PacketMeta, PacketType, Plugin, Registry, Result, Routes,
 };
@@ -114,11 +114,11 @@ impl Decoder for ChannelDecoder {
             let mut record = match item {
                 Ok(record) => record,
                 // The samples before the malformed one are kept.
-                Err(e) => return fgds_core::keep_decoded(records, &packet[start..], e),
+                Err(e) => return groundkit_core::keep_decoded(records, &packet[start..], e),
             };
             let end = packet.len() - r.remaining();
             // The sample's own bytes: channel identifier, time tag, value.
-            record.raw = fgds_core::bytes::Bytes::copy_from_slice(&packet[start..end]);
+            record.raw = groundkit_core::bytes::Bytes::copy_from_slice(&packet[start..end]);
             records.push(record);
             if r.remaining() == 0 {
                 return Ok(records);

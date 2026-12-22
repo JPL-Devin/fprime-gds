@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use bytes::{BufMut, BytesMut};
-use fgds_core::{
+use groundkit_core::{
     Adapter, Error, LinkReader, LinkWriter, Manifest, OptionSpec, PeerInfo, Plugin, PluginConfig, Registry, Result,
 };
 use rustix::fs::OFlags;

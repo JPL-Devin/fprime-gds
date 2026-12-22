@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The file packets `fgds` sends to Ref and the files that go both ways, compared with the Python GDS.
+"""The file packets `fprime-gk` sends to Ref and the files that go both ways, compared with the Python GDS.
 
 The same three files are uplinked, one file and one data product are downlinked, with each ground system and
-a fresh Ref. The Python uplinker is given the files in the uplink directory of fgds, so the packets must be
+a fresh Ref. The Python uplinker is given the files in the uplink directory of fprime-gk, so the packets must be
 equal whole. Runs in the virtual environment of F Prime (the Python GDS is imported). See README.md.
 """
 import argparse
@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "python"))
 import scenario  # noqa: E402
-from fgds_client import Client  # noqa: E402
+from fprime_groundkit import Client  # noqa: E402
 
 UPLINKS = [("up.bin", 100_001), ("one.bin", 1), ("empty.bin", 0)]
 DOWN_SIZE = 70_003
@@ -89,7 +89,7 @@ def python_side(args, out, staging, attempts=5):
 
     `FileUplinker.send` (fprime_gds/common/files/uplinker.py) hands the packet to the encoder and only then
     sets the handshake it expects; the handshake of a start packet (sent from the queue thread) can return
-    in between, is ignored, nothing more is sent and the file ends as TIMEOUT after 20 s. No fgds process is
+    in between, is ignored, nothing more is sent and the file ends as TIMEOUT after 20 s. No fprime-gk process is
     part of this.
     """
     for attempt in range(1, attempts + 1):
@@ -175,21 +175,21 @@ def python_once(args, out, staging):
                         pass
 
 
-# ---------------------------------------------------------------- fgds
+# ---------------------------------------------------------------- fprime-gk
 
 def rust_side(args, out, store):
     prepare(out)
     http, link = scenario.free_port(), scenario.free_port()
     url = f"http://127.0.0.1:{http}"
     gds = scenario.start(
-        [args.fgds, "run", "--framing", args.framing, "--logs", f"{out}/logs", "--dictionary", args.dictionary,
+        [args.fprime_gk, "run", "--framing", args.framing, "--logs", f"{out}/logs", "--dictionary", args.dictionary,
          "--bind", f"127.0.0.1:{http}", "--comm-tcp-address", f"127.0.0.1:{link}", "--files-directory", store],
-        f"{out}/fgds.log",
+        f"{out}/fprime-gk.log",
     )
     ref = None
     try:
         client = Client(url, check_version=False)
-        scenario.wait_for("fgds", client.version)
+        scenario.wait_for("fprime-gk", client.version)
         proxy = scenario.Proxy(link)
         ref = scenario.start_ref(args.ref, proxy, out)
         scenario.wait_for("telemetry", lambda: list(client.records("fprime.channel", limit=1)))
@@ -202,7 +202,7 @@ def rust_side(args, out, store):
         for name, size in UPLINKS:
             with open(f"{out}/local/{name}", "wb") as file:
                 file.write(content(name, size))
-            subprocess.run([args.fgds, "file-uplink", "--url", url, f"local/{name}", name], check=True, cwd=out, timeout=120)
+            subprocess.run([args.fprime_gk, "file-uplink", "--url", url, f"local/{name}", name], check=True, cwd=out, timeout=120)
         after = client.cursor()
         client.send_command("FileHandling.fileDownlink.SendFile", ["down-source.bin", "down.bin"])
         client.send_command("DataProducts.dpCat.BUILD_CATALOG", [])
@@ -222,7 +222,7 @@ def rust_side(args, out, store):
 
 def main():
     parser = argparse.ArgumentParser()
-    for name in ("fgds", "ref", "dictionary", "out"):
+    for name in ("fprime-gk", "ref", "dictionary", "out"):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--framing", choices=["ccsds", "fprime"], default="ccsds", help="the framing Ref was built with")
     args = parser.parse_args()

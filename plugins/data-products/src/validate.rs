@@ -2,7 +2,7 @@
 //! header size comes from the dictionary, from the caller, or is guessed.
 
 use crate::decode::CHECKSUM_LEN;
-use fgds_core::crc32;
+use groundkit_core::crc32;
 
 /// Sizes of the smallest and largest header worth guessing, and of the default
 /// configuration, which is tried first.

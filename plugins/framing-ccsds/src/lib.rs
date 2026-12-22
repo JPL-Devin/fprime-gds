@@ -18,11 +18,11 @@
 pub mod stage;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use fgds_core::{
+use groundkit_core::{
     Deframe, Deframed, Error, Frame, FramingLayer, Manifest, MetaValue, OptionSpec, PacketMeta, PeerInfo, Plugin,
     PluginConfig, Registry, Result,
 };
-use fgds_dictionary::{Dictionary, Type};
+use groundkit_dictionary::{Dictionary, Type};
 use stage::{Apids, SpaceDataLink, SpacePacket, SpacePacketSplitter, Stage};
 use std::sync::Arc;
 
@@ -268,11 +268,11 @@ mod tests {
     fn finding_the_largest_packet_takes_no_sequence_count() {
         let counts = stage::SequenceCounts::default();
         let packets = SpacePacketLayer { stream: false, apids: Apids::default(), counts: counts.clone() };
-        let dictionary = fgds_core::testing::empty_dictionary();
+        let dictionary = groundkit_core::testing::empty_dictionary();
         let frames = SpaceDataLinkLayer::new(&PluginConfig::default(), &dictionary).unwrap();
         let layers: Vec<Arc<dyn FramingLayer>> = vec![Arc::new(frames), Arc::new(packets)];
         // The TC frame carries at most 1016 bytes after its header; the space packet header takes 6.
-        assert_eq!(fgds_core::max_packet(&layers), Some(1010));
+        assert_eq!(groundkit_core::max_packet(&layers), Some(1010));
         assert!(counts.lock().unwrap().is_empty(), "a trial frame took a sequence count");
     }
 }

@@ -1,4 +1,4 @@
-"""The ground truth of fixtures/dp and how a document of `fgds dp` is compared with it (README.md)."""
+"""The ground truth of fixtures/dp and how a document of `fprime-gk dp` is compared with it (README.md)."""
 import json
 import os
 import shutil
@@ -32,14 +32,14 @@ def values(python):
 
 
 def document(python):
-    """A document of fprime-dp in the shape of `fgds dp decode`, without the names of the record types."""
+    """A document of fprime-dp in the shape of `fprime-gk dp decode`, without the names of the record types."""
     records = [{"Record": {k: v for k, v in record["Record"].items() if not k.startswith("record_type")}, "Data": values(record["Data"])}
                for record in python["Records"]]
     return {"Header": values(python["Header"]), "Records": records}
 
 
 def same_json(ours, theirs):
-    """The same decoded values: `ours` of fgds, `theirs` of fprime-dp; a float that is no number is text in ours."""
+    """The same decoded values: `ours` of fprime-gk, `theirs` of fprime-dp; a float that is no number is text in ours."""
     load = lambda text: json.loads(text, parse_constant=lambda name: name)  # noqa: E731
     ours = load(ours)
     for record in ours["Records"]:

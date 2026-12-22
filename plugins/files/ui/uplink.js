@@ -4,7 +4,7 @@ import { FilesTab, html, columns, rowClass } from "./common.js";
 // A file chosen and not yet sent to the GDS, in the columns of a transfer.
 const staged = (file, destination, packets) => ({ file, destination, packets, source: file.name, state: "NOT STARTED", size: 0, done: 0, staged: true });
 
-class FgdsUplink extends FilesTab {
+class GroundkitUplink extends FilesTab {
   kind = "fprime.file.uplink";
   path = "/files/uplink";
 
@@ -110,6 +110,6 @@ class FgdsUplink extends FilesTab {
   }
 }
 
-customElements.define("fgds-uplink", FgdsUplink);
+customElements.define("groundkit-uplink", GroundkitUplink);
 
-export default { element: "fgds-uplink", live: true };
+export default { element: "groundkit-uplink", live: true };

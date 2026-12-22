@@ -1,7 +1,7 @@
 use bytes::BytesMut;
-use fgds_core::testing::empty_dictionary;
-use fgds_core::{Deframed, Dictionary, FramingLayer, PeerInfo, PluginConfig, Registry};
-use fgds_framing_fprime::FprimeFraming;
+use groundkit_core::testing::empty_dictionary;
+use groundkit_core::{Deframed, Dictionary, FramingLayer, PeerInfo, PluginConfig, Registry};
+use groundkit_framing_fprime::FprimeFraming;
 
 /// The layer as the GDS builds it, with `--framing-fprime-flight-frame-size` when given.
 fn layer(flight_frame_size: Option<&str>, dictionary: &Dictionary) -> FprimeFraming {
@@ -102,7 +102,7 @@ fn an_impossible_length_is_not_waited_for() {
 #[test]
 fn plugin_registers_layer_and_profile() {
     let mut registry = Registry::new();
-    registry.register(&fgds_framing_fprime::FprimeFramingPlugin).unwrap();
+    registry.register(&groundkit_framing_fprime::FprimeFramingPlugin).unwrap();
     assert_eq!(registry.framing_profiles["fprime"], ["fprime"]);
     registry.check().unwrap();
 }
@@ -115,7 +115,7 @@ fn the_largest_packet_is_4095_bytes_in_both_directions() {
     // One byte more would be taken for noise by the receiver: refused when sending.
     let mut out = BytesMut::new();
     let refused = layer(None, &empty_dictionary()).framer().frame(&[7u8; 4096], &Default::default(), &mut out);
-    assert!(matches!(refused, Err(fgds_core::Error::Invalid(_))), "{refused:?}");
+    assert!(matches!(refused, Err(groundkit_core::Error::Invalid(_))), "{refused:?}");
     assert!(out.is_empty());
     // A received length of 4,096 is not a frame.
     let mut input = vec![0xDE, 0xAD, 0xBE, 0xEF, 0, 0, 0x10, 0];
@@ -161,19 +161,19 @@ fn a_flight_frame_size_that_cannot_be_used_is_refused_when_the_layer_is_built() 
 #[test]
 fn the_flight_frame_size_comes_from_the_dictionary_when_it_holds_the_constant() {
     let text = include_str!("../../../tests/data/dictionary.json");
-    let mut json: fgds_core::serde_json::Value = fgds_core::serde_json::from_str(text).unwrap();
-    let stock = fgds_core::Dictionary::parse("dictionary.json", text).unwrap();
+    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(text).unwrap();
+    let stock = groundkit_core::Dictionary::parse("dictionary.json", text).unwrap();
     assert!(layer(None, &stock).limit().unwrap().contains("2048 bytes, frameAccumulatorSize of ComFprime"));
 
-    let constant = fgds_core::serde_json::json!({
+    let constant = groundkit_core::serde_json::json!({
         "kind": "constant", "qualifiedName": "ComFprimeConfig.BuffMgr.frameAccumulatorSize",
         "type": {"name": "U64", "kind": "integer", "size": 64, "signed": false}, "value": 1024
     });
     match json["constants"].as_array_mut() {
         Some(constants) => constants.push(constant),
-        None => json["constants"] = fgds_core::serde_json::json!([constant]),
+        None => json["constants"] = groundkit_core::serde_json::json!([constant]),
     }
-    let dictionary = fgds_core::Dictionary::parse("dictionary.json", &json.to_string()).unwrap();
+    let dictionary = groundkit_core::Dictionary::parse("dictionary.json", &json.to_string()).unwrap();
     let sent = |size: Option<&str>, packet: usize| {
         layer(size, &dictionary).framer().frame(&vec![0; packet], &Default::default(), &mut BytesMut::new()).is_ok()
     };

@@ -1,6 +1,6 @@
 # Coming from fprime-gds
 
-`fgds` does the work of `fprime-gds` and its tools (`fprime-cli`, `fprime-seqgen`, `fprime-prm-write`,
+`fprime-gk` does the work of `fprime-gds` and its tools (`fprime-cli`, `fprime-seqgen`, `fprime-prm-write`,
 `fprime-prm-decode`, `fprime-merge-dictionary`, `fprime-dp`) for the same flight software. It is not a copy.
 This page lists what a user of `fprime-gds` meets.
 
@@ -10,10 +10,10 @@ and the data decoded from the bytes received (events, channels, files, data prod
 
 ## Starting it
 
-One process, `fgds run`, holds the link, the storage, the API and the page. There is no ZeroMQ bus and no
+One process, `fprime-gk run`, holds the link, the storage, the API and the page. There is no ZeroMQ bus and no
 separate communication process.
 
-| `fprime-gds` | `fgds run` |
+| `fprime-gds` | `fprime-gk run` |
 |---|---|
 | `-d`, `--deployment` | `--deployment` |
 | `--dictionary` | `--dictionary` |
@@ -43,20 +43,20 @@ Options that do not exist, with the reason:
 - `--no-clear-history`: the history is stored and every client reads it from where it wants.
 - `--packet-spec`, `--packet-set-name`: packets are read from the JSON dictionary.
 - `--keepalive-interval`: the GDS writes only frames to the link. `fprime-gds` writes a keep-alive text to
-  find out that a peer has left; `fgds` finds it by reading the socket.
+  find out that a peer has left; `fprime-gk` finds it by reading the socket.
 - `--asm`, `--uart-skip-port-check`, `--no-reuse-address`, `--application-arguments`, `--hash-file`,
   `--output-unframed-data`, the `udp-fast` and `tcp-fast` options, the YAMCS options: not built.
 
 ## Tools
 
-| Python | `fgds` |
+| Python | `fprime-gk` |
 |---|---|
-| `fprime-cli command-send`, `events`, `channels`, `file-uplink`, `send-raw` | `fgds command-send`, `events`, `channels`, `file-uplink`, `send-raw`, with `--url` of the running GDS |
-| `fprime-seqgen` | `fgds seqgen` |
-| `fprime-prm-write`, `fprime-prm-decode` | `fgds prm-write`, `fgds prm-decode` |
-| `fprime-merge-dictionary` | `fgds merge-dictionary` |
-| `fprime-dp decode`, `validate` | `fgds dp decode`, `fgds dp validate` |
-| none | `fgds commands`, `fgds repl` ([repl.md](repl.md)), `fgds tui` ([tui.md](tui.md)), `fgds files`, `fgds check` |
+| `fprime-cli command-send`, `events`, `channels`, `file-uplink`, `send-raw` | `fprime-gk command-send`, `events`, `channels`, `file-uplink`, `send-raw`, with `--url` of the running GDS |
+| `fprime-seqgen` | `fprime-gk seqgen` |
+| `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` |
+| `fprime-merge-dictionary` | `fprime-gk merge-dictionary` |
+| `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
+| none | `fprime-gk commands`, `fprime-gk repl` ([repl.md](repl.md)), `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
 
 Stricter than the Python tools:
 
@@ -68,7 +68,7 @@ Stricter than the Python tools:
 
 Output that differs:
 
-- Messages, usage texts and exit codes are those of `fgds`. A refusal is one line, not a traceback.
+- Messages, usage texts and exit codes are those of `fprime-gk`. A refusal is one line, not a traceback.
 - Times are UTC.
 - `events --json` and `channels --json` print the record of the API ([api.md](api.md#records)); the severity
   of an event is its name (`ACTIVITY_HI`).
@@ -104,7 +104,7 @@ Dashboard, Advanced. What differs:
 
 ## Files and logs
 
-| `fprime-gds` | `fgds` |
+| `fprime-gds` | `fprime-gk` |
 |---|---|
 | `<logs>/<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `send.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
 | Text logs as files | Made from the records: the Logs tab, `GET /api/v1/logs/<name>?format=text` |
@@ -112,13 +112,13 @@ Dashboard, Advanced. What differs:
 
 ## Integration tests
 
-Tests written for `IntegrationTestAPI` (fixture `fprime_test_api`) run through `fgds_client`, which reads a
-running `fgds` over its API and needs neither the Rust build nor the Python GDS.
+Tests written for `IntegrationTestAPI` (fixture `fprime_test_api`) run through `fprime_groundkit`, which reads a
+running `fprime-gk` over its API and needs neither the Rust build nor the Python GDS.
 [python-client.md](python-client.md) lists every method as supported, different or dropped, and the suites
 that were run unchanged.
 
 ## Customizing
 
-`fprime-gds` loads Python plugins at start. `fgds` plugins are Rust crates compiled into a project binary:
+`fprime-gds` loads Python plugins at start. `fprime-gk` plugins are Rust crates compiled into a project binary:
 [plugins.md](plugins.md). A project that only needs another framing or another adapter writes that one plugin
 and keeps the rest.

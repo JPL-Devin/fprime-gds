@@ -2,10 +2,10 @@
 //! give a result or an error and never a panic. Inputs are derived from the fixtures
 //! with a fixed generator, so a failure can be reproduced.
 
-use fgds_core::serde_json::{self, Value};
-use fgds_data_products::decode::{decode, read_header, DecodeOptions};
-use fgds_data_products::validate::{validate, HeaderSize};
-use fgds_data_products::{DpDictionary, Index, Options};
+use groundkit_core::serde_json::{self, Value};
+use groundkit_data_products::decode::{decode, read_header, DecodeOptions};
+use groundkit_data_products::validate::{validate, HeaderSize};
+use groundkit_data_products::{DpDictionary, Index, Options};
 use std::path::{Path, PathBuf};
 
 fn data_dir() -> PathBuf {
@@ -168,7 +168,7 @@ fn damaged_dictionaries_never_panic() {
 
 #[test]
 fn the_index_never_panics_on_damaged_files() {
-    let dir = std::env::temp_dir().join(format!("fgds-dp-robustness-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("groundkit-dp-robustness-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut random = Random(42);

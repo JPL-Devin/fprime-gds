@@ -1,4 +1,4 @@
-"""A process on a pseudo-terminal, for the checks of `fgds repl`."""
+"""A process on a pseudo-terminal, for the checks of `fprime-gk repl`."""
 import os
 import pty
 import re

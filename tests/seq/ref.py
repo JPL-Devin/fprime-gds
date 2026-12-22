@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compare the offline tools of fgds with the Python tools on the dictionary of a deployment.
+"""Compare the offline tools of fprime-gk with the Python tools on the dictionary of a deployment.
 
 A sequence with every command of the dictionary, and the parameter database with every
-default of the dictionary, are built by fprime-seqgen / fprime-prm-write and by fgds: the
-files must be the same bytes. The database is decoded by fprime-prm-decode and by fgds in
+default of the dictionary, are built by fprime-seqgen / fprime-prm-write and by fprime-gk: the
+files must be the same bytes. The database is decoded by fprime-prm-decode and by fprime-gk in
 each format, and damaged copies are given to both: both must accept or both must reject.
 
-    python ref.py --fgds FGDS --dictionary DICTIONARY --out DIR      (Python tools on PATH)
+    python ref.py --fprime-gk FPRIME_GK --dictionary DICTIONARY --out DIR      (Python tools on PATH)
 """
 import argparse
 import json
@@ -107,9 +107,9 @@ def sequences(args, dictionary):
         source = args.out / "line.seq"
         source.write_text(line + "\n")
         python = run("fprime-seqgen", source, args.out / "line.py.bin", "--dictionary", args.dictionary)
-        rust = run(args.fgds, "seqgen", source, args.out / "line.rs.bin", "--dictionary", args.dictionary)
+        rust = run(args.fprime_gk, "seqgen", source, args.out / "line.rs.bin", "--dictionary", args.dictionary)
         if (python.returncode == 0) != (rust.returncode == 0):
-            failures.append(f"command line {line!r}: fprime-seqgen exit {python.returncode}, fgds exit {rust.returncode}\n{python.stdout}{rust.stderr}")
+            failures.append(f"command line {line!r}: fprime-seqgen exit {python.returncode}, fprime-gk exit {rust.returncode}\n{python.stdout}{rust.stderr}")
         elif python.returncode == 0:
             if same(f"command line {line!r}", args.out / "line.py.bin", args.out / "line.rs.bin"):
                 accepted.append(line)
@@ -118,9 +118,9 @@ def sequences(args, dictionary):
     source = args.out / "commands.seq"
     source.write_text("\n".join(accepted) + "\n")
     python = run("fprime-seqgen", source, args.out / "commands.py.bin", "--dictionary", args.dictionary, "-t", "2")
-    rust = run(args.fgds, "seqgen", source, args.out / "commands.rs.bin", "--dictionary", args.dictionary, "-t", "2")
+    rust = run(args.fprime_gk, "seqgen", source, args.out / "commands.rs.bin", "--dictionary", args.dictionary, "-t", "2")
     if python.returncode or rust.returncode:
-        failures.append(f"commands.seq: fprime-seqgen exit {python.returncode}, fgds exit {rust.returncode}\n{python.stdout}{rust.stderr}")
+        failures.append(f"commands.seq: fprime-seqgen exit {python.returncode}, fprime-gk exit {rust.returncode}\n{python.stdout}{rust.stderr}")
     else:
         same("commands.seq", args.out / "commands.py.bin", args.out / "commands.rs.bin")
     print(f"  {len(dictionary['commands'])} commands: {len(accepted)} lines compiled to the same bytes, alone and as one "
@@ -167,7 +167,7 @@ def typed(args, dictionary):
     source.write_text(json.dumps(TYPED))
     for form in ("dat", "seq"):
         outputs = []
-        for tool, command in (("py", ["fprime-prm-write"]), ("rs", [args.fgds, "prm-write"])):
+        for tool, command in (("py", ["fprime-prm-write"]), ("rs", [args.fprime_gk, "prm-write"])):
             output = args.out / f"typed.{tool}.{form}"
             done = run(*command, form, source, "--dictionary", args.dictionary, "-o", output)
             said(tool, output, done)
@@ -178,7 +178,7 @@ def typed(args, dictionary):
     # The sequence form of a struct value is not sequence syntax (quoted member names): both
     # compilers must refuse it (the wording is each tool's own).
     compiled = []
-    for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fgds, "seqgen"])):
+    for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fprime_gk, "seqgen"])):
         output = args.out / f"typed.seq.{tool}.bin"
         output.unlink(missing_ok=True)
         done = run(*command, args.out / "typed.py.seq", output, "--dictionary", args.dictionary)
@@ -190,7 +190,7 @@ def typed(args, dictionary):
     # struct as the description of its type).
     for form in ("json",):
         outputs = []
-        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fgds, "prm-decode"])):
+        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fprime_gk, "prm-decode"])):
             output = args.out / f"typed.decoded.{tool}.{form}"
             done = run(*command, args.out / "typed.py.dat", "--dictionary", args.dictionary, "-f", form, "-o", output)
             said(tool, output, done)
@@ -204,14 +204,14 @@ def typed(args, dictionary):
 
 
 def saved(args, python, rust):
-    """`--save`: the Python tool writes the save lines without a time tag, which no compiler takes; fgds
+    """`--save`: the Python tool writes the save lines without a time tag, which no compiler takes; fprime-gk
     writes the same file with the tag, and it compiles."""
     tagged = "\n".join(line if not line or line.startswith((";", "R00:")) else f"R00:00:00 {line}" for line in python.read_text().split("\n"))
     if rust.read_text() != tagged:
         failures.append(f"prm-write seq --save: {rust} is not {python} with a time tag on each save line")
-    done = run(args.fgds, "seqgen", rust, args.out / "params--save.rs.bin", "--dictionary", args.dictionary)
+    done = run(args.fprime_gk, "seqgen", rust, args.out / "params--save.rs.bin", "--dictionary", args.dictionary)
     if done.returncode:
-        failures.append(f"prm-write seq --save: fgds seqgen refuses the file\n{done.stdout}{done.stderr}")
+        failures.append(f"prm-write seq --save: fprime-gk seqgen refuses the file\n{done.stdout}{done.stderr}")
 
 
 def parameters(args, dictionary):
@@ -219,7 +219,7 @@ def parameters(args, dictionary):
     source.write_text("{}")
     for form, options in (("dat", []), ("seq", []), ("seq", ["--save"])):
         outputs = []
-        for tool, command in (("py", ["fprime-prm-write"]), ("rs", [args.fgds, "prm-write"])):
+        for tool, command in (("py", ["fprime-prm-write"]), ("rs", [args.fprime_gk, "prm-write"])):
             output = args.out / f"params{''.join(options)}.{tool}.{form}"
             done = run(*command, form, source, "--dictionary", args.dictionary, "--defaults", *options, "-o", output)
             said(tool, output, done)
@@ -235,13 +235,13 @@ def parameters(args, dictionary):
     if not dat.exists():
         return
     # The sequence the parameter tool writes compiles to the same bytes with both compilers.
-    for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fgds, "seqgen"])):
+    for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fprime_gk, "seqgen"])):
         run(*command, args.out / "params.py.seq", args.out / f"params.seq.{tool}.bin", "--dictionary", args.dictionary)
     same("the parameter sequence, compiled", args.out / "params.seq.py.bin", args.out / "params.seq.rs.bin")
     count = 0
     for form in ("json", "text", "csv"):
         outputs = []
-        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fgds, "prm-decode"])):
+        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fprime_gk, "prm-decode"])):
             output = args.out / f"decoded.{tool}.{form}"
             done = run(*command, dat, "--dictionary", args.dictionary, "-f", form, "-o", output)
             said(tool, output, done)
@@ -252,7 +252,7 @@ def parameters(args, dictionary):
             # Round trip: the decoded file written again is the same database.
             count = sum(len(v) for v in json.loads(outputs[0].read_text()).values())
             again = args.out / "again.dat"
-            run(args.fgds, "prm-write", "dat", outputs[1], "--dictionary", args.dictionary, "-o", again)
+            run(args.fprime_gk, "prm-write", "dat", outputs[1], "--dictionary", args.dictionary, "-o", again)
             same("decode then write", dat, again)
         if form == "json":
             same(f"prm-decode {form}", *outputs, **VALUES.get(form, {}))
@@ -272,7 +272,7 @@ def parameters(args, dictionary):
         bad = args.out / "damaged.dat"
         bad.write_bytes(content)
         results = []
-        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fgds, "prm-decode"])):
+        for tool, command in (("py", ["fprime-prm-decode"]), ("rs", [args.fprime_gk, "prm-decode"])):
             output = args.out / f"damaged.{tool}.json"
             output.unlink(missing_ok=True)
             done = run(*command, bad, "--dictionary", args.dictionary, "-o", output)
@@ -286,17 +286,17 @@ def parameters(args, dictionary):
         elif results[0] != results[1]:
             kept = args.out / f"damaged{index}.dat"
             kept.write_bytes(content)
-            failures.append(f"{kept}: fprime-prm-decode {'accepts' if results[0][0] else 'rejects'}, fgds {'accepts' if results[1][0] else 'rejects'} or the output differs")
+            failures.append(f"{kept}: fprime-prm-decode {'accepts' if results[0][0] else 'rejects'}, fprime-gk {'accepts' if results[1][0] else 'rejects'} or the output differs")
         else:
             agree["accepted" if results[0][0] else "rejected"] += 1
     print(f"  {count} parameters with a default: the same .dat ({len(data)} bytes), sequence, and decoded values; "
           f"{len(damaged)} damaged databases: {agree['rejected']} rejected by both, {agree['accepted']} decoded the same, "
-          f"{agree['string']} with a damaged string length rejected by fgds only")
+          f"{agree['string']} with a damaged string length rejected by fprime-gk only")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fgds", required=True)
+    parser.add_argument("--fprime-gk", required=True)
     parser.add_argument("--dictionary", required=True)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()

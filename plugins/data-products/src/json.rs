@@ -1,6 +1,6 @@
 //! The decoded document for the network API (API-4).
 
-use fgds_core::serde_json::Value;
+use groundkit_core::serde_json::Value;
 
 /// The document with the integers a browser cannot hold exactly as text.
 pub fn for_api(value: &Value) -> Value {
@@ -20,7 +20,7 @@ pub fn for_api(value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     #[test]
     fn large_integers_are_text_for_the_api() {

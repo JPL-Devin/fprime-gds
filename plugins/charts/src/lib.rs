@@ -1,6 +1,6 @@
 //! The Charts tab. It has no route of its own: the tab reads the channel records.
 
-use fgds_core::{Manifest, Plugin, Registry, Result, UiBundle};
+use groundkit_core::{Manifest, Plugin, Registry, Result, UiBundle};
 
 /// Chart.js 4.4.1 (MIT, `chart.umd.js` of the npm package, unchanged) is vendored: nothing is
 /// fetched from elsewhere.
@@ -14,7 +14,7 @@ impl Plugin for ChartsPlugin {
         Manifest {
             name: "charts",
             version: env!("CARGO_PKG_VERSION"),
-            requires_kinds: vec![fgds_core::kinds::CHANNEL],
+            requires_kinds: vec![groundkit_core::kinds::CHANNEL],
             ..Default::default()
         }
     }

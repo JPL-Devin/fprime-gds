@@ -1,4 +1,4 @@
-//! `fgds merge-dictionary`: the function of `fprime-merge-dictionary`.
+//! `fprime-gk merge-dictionary`: the function of `fprime-merge-dictionary`.
 //!
 //! Two deployments joined by a hub are operated with one dictionary. An identifier names an item: entries with the
 //! same identifier are one item, entries sharing a name but not an identifier are both kept under
@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fgds_core::serde_json::{Map, Value};
+use groundkit_core::serde_json::{Map, Value};
 
 const ID_SECTIONS: [(&str, &str); 6] = [
     ("commands", "opcode"),

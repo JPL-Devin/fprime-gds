@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, `cargo-about`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
 | `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the revision of `scripts/fprime.rev` | the tests here that run against the `Ref` deployment, the browser tests included | yes |
-| `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fgds` sends and decodes, compared with the Python GDS | no: nightly and on request |
+| `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fprime-gk` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
 The tests are pytest files (`test_*.py`). A test is in the level of what it asks for: one that takes the
 fixture `ref_bin` is a `ref` test, any other a `fast` test (`conftest.py`). One directory, one file or one
@@ -19,13 +19,13 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 ## What a test gets
 
-- `fgds_bin`, `ref_bin` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime framing): what
+- `groundkit_bin`, `ref_bin` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime framing): what
   `scripts/check.sh` built. `dictionary` is the dictionary of `Ref` kept in `fixtures/dictionary/`, which
   the `ref` level compares with the one it built: a test that asks for no `ref_bin` runs in `fast`.
 - `out`: an empty directory of its own, `target/check/<test file>/<test>`. Everything a test writes goes
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
-- `lib/`: the one harness. `lib.gds.Gds` starts `fgds run` on free ports and holds the Python client of
-  the product (`python/fgds_client`) as `gds.client`; `lib.gds.flight` adds a `Ref`; `lib.process.wait_for`
+- `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
+  the product (`python/fprime_groundkit`) as `gds.client`; `lib.gds.flight` adds a `Ref`; `lib.process.wait_for`
   waits for a condition; `lib.wire` reads frames and packets from the bytes of a link; `lib.terminal` and
   `lib.screen` run a program on a pseudo-terminal; `lib.fake_gds` is a stand-in for the GDS.
 
@@ -36,7 +36,7 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 - Ports come from `lib.process.free_port`; nothing listens on a fixed port.
 - Expected names and counts of `Ref` come from the dictionary in use, not from a literal. Bytes that go to
   the flight software are compared exactly.
-- A route of a plugin is tested in the crate (`plugins/*/tests/`) on the test doubles of `fgds_core::testing`.
+- A route of a plugin is tested in the crate (`plugins/*/tests/`) on the test doubles of `groundkit_core::testing`.
   A test here is for what needs the binary, a browser, or flight software that answers.
 
 ## The F Prime revision
@@ -47,8 +47,8 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 ## The comparison with the Python GDS
 
-The files under `fixtures/` are frozen results of the Python tools: `cargo test` checks `fgds` against them on
+The files under `fixtures/` are frozen results of the Python tools: `cargo test` checks `fprime-gk` against them on
 every push, without the Python GDS. The live comparison (`compare/`, `seq/`) starts the Python GDS of the
-pinned revision and compares it with `fgds` on the same `Ref`. It is kept as a nightly job and not as a gate
+pinned revision and compares it with `fprime-gk` on the same `Ref`. It is kept as a nightly job and not as a gate
 of every push: it takes as long as the two other levels together, it fails when the Python GDS changes, and
 what it protects (the bytes sent to the flight software, the values decoded) is already held by the fixtures.

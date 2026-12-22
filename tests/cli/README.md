@@ -2,12 +2,12 @@
 
 | File | What it checks |
 |---|---|
-| `test_ref_integration.py` | starts `fgds` and `Ref`, runs the `Ref` integration tests of F Prime (the files of `TestDeploymentsProject/Ref/test/int`, unchanged) through the `fprime_test_api` fixture of `fgds_client` |
+| `test_ref_integration.py` | starts `fprime-gk` and `Ref`, runs the `Ref` integration tests of F Prime (the files of `TestDeploymentsProject/Ref/test/int`, unchanged) through the `fprime_test_api` fixture of `fprime_groundkit` |
 | `test_online.py` | the subcommands of `plugins/online` and `file-uplink` against `Ref`: what they print, where, and the exit code |
-| `test_options.py` | `fgds check` and `fgds run` refuse the same plugin option values |
+| `test_options.py` | `fprime-gk check` and `fprime-gk run` refuse the same plugin option values |
 | `test_visible.py` | no text output carries a control character of the data |
 
-`python/tests/unit` (`fgds_client` against a fake GDS, without flight software) is run by `scripts/check.sh fast`.
+`python/tests/unit` (`fprime_groundkit` against a fake GDS, without flight software) is run by `scripts/check.sh fast`.
 
 ## Ref integration tests
 

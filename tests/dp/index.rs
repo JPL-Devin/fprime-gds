@@ -1,8 +1,8 @@
 //! The index of the watched directory (DP-5..8): what is listed, when, and as what.
 
-use fgds_core::serde_json::{json, Value};
-use fgds_core::NewRecord;
-use fgds_data_products::{DpDictionary, Index, Options, KIND};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::NewRecord;
+use groundkit_data_products::{DpDictionary, Index, Options, KIND};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -25,7 +25,7 @@ const SETTLE: Duration = Duration::from_secs(2);
 
 impl Watched {
     fn new(name: &str) -> Watched {
-        let dir = std::env::temp_dir().join(format!("fgds-dp-index-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("groundkit-dp-index-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = Options { dir: Some(dir.clone()), settle: SETTLE, max_bytes: 4096 };
@@ -196,5 +196,5 @@ fn symbolic_links_and_other_files_are_not_indexed() {
 }
 
 fn crc32(data: &[u8]) -> u32 {
-    fgds_core::crc32(data)
+    groundkit_core::crc32(data)
 }

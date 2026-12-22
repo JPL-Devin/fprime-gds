@@ -2,7 +2,7 @@
 //!
 //! - `decode`, `validate`: the decoder and validator, a library usable without a GDS.
 //!   The decoded values are those of `fprime-dp` (`tests/dp/README.md`).
-//! - `fgds dp decode` and `fgds dp validate`: the same command line as `fprime-dp`.
+//! - `fprime-gk dp decode` and `fprime-gk dp validate`: the same command line as `fprime-dp`.
 //! - Kind `fprime.data_product`: one entity per product found in the watched
 //!   directory, with its header fields and validation result.
 //! - Routes under `/api/v1/data-products` and the Data Products tab.
@@ -18,7 +18,7 @@ pub use decode::{decode, DecodeOptions, Decoded, DpError};
 pub use index::{Index, Options, KIND};
 pub use types::DpDictionary;
 
-use fgds_core::{Manifest, OptionSpec, Plugin, Registry, Result, UiBundle};
+use groundkit_core::{Manifest, OptionSpec, Plugin, Registry, Result, UiBundle};
 use std::sync::Arc;
 
 pub const PLUGIN: &str = "data-products";

@@ -1,6 +1,6 @@
 //! What a typed line asks for.
 
-use fgds_core::serde_json::{json, Value};
+use groundkit_core::serde_json::{json, Value};
 
 /// The first words the prompt knows.
 pub const WORDS: &[&str] = &[
@@ -83,7 +83,7 @@ pub fn words(line: &str) -> Result<Vec<String>, String> {
 }
 
 fn hex(text: &str) -> Result<Vec<u8>, String> {
-    match fgds_core::unhex(text) {
+    match groundkit_core::unhex(text) {
         Ok(bytes) if !bytes.is_empty() => Ok(bytes),
         Err(Some(c)) => Err(format!("`{c}` is not a hexadecimal digit")),
         _ => Err("the bytes are pairs of hexadecimal digits".into()),
@@ -141,7 +141,7 @@ pub fn parse(line: &str) -> Result<Line, String> {
 }
 
 /// The `args` of a command request. When every argument is `<parameter>=<value>` they are given
-/// by name, in any order; otherwise they are the values in order, as `fgds command-send` takes them.
+/// by name, in any order; otherwise they are the values in order, as `fprime-gk command-send` takes them.
 pub fn arguments(args: &[String], parameters: &[String]) -> Value {
     let named: Option<Vec<(&str, &str)>> =
         args.iter().map(|arg| arg.split_once('=').filter(|(name, _)| parameters.iter().any(|p| p == name))).collect();

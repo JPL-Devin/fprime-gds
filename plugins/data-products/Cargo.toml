@@ -1,5 +1,5 @@
 [package]
-name = "fgds-data-products"
+name = "groundkit-data-products"
 description = "F Prime data products: decoder and validator, `dp` subcommand, index of a watched directory, routes and tab"
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 tokio = { workspace = true }
 # Content hash and zlib inflation of data products.
 sha2 = { workspace = true }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The fgds side: run the scenario live, or decode captured bytes. Standard library only."""
+"""The fprime-gk side: run the scenario live, or decode captured bytes. Standard library only."""
 import argparse
 import json
 import socket
@@ -10,8 +10,8 @@ import urllib.request
 import scenario
 
 
-class Fgds:
-    """A running `fgds`, reached through its HTTP API."""
+class Groundkit:
+    """A running `fprime-gk`, reached through its HTTP API."""
 
     def __init__(self, binary, dictionary, out, framing):
         http, self.link_port = scenario.free_port(), scenario.free_port()
@@ -19,9 +19,9 @@ class Fgds:
         self.process = scenario.start(
             [binary, "run", "--dictionary", dictionary, "--bind", f"127.0.0.1:{http}", "--logs", f"{out}/logs",
              "--comm-tcp-address", f"127.0.0.1:{self.link_port}", "--framing", framing],
-            f"{out}/fgds.log",
+            f"{out}/fprime-gk.log",
         )
-        scenario.wait_for("fgds", lambda: self.get("/version"))
+        scenario.wait_for("fprime-gk", lambda: self.get("/version"))
         self.shapes = scenario.Shapes(dictionary).dictionary
         self.names = {kind: {item["name"]: [p["name"] for p in item["formalParams"]] for item in self.shapes[kind]}
                       for kind in ("events", "commands")}
@@ -76,12 +76,12 @@ class Fgds:
             for r in self.records("fprime.command") if r["body"].get("outcome", "sent") == "sent"
         ]
         problems = self.records("gds.decode_error") + self.records("gds.unknown_packet") + self.records("raw.discarded")
-        assert not problems, f"fgds could not decode: {problems[:3]}"
+        assert not problems, f"fprime-gk could not decode: {problems[:3]}"
         scenario.save(path, events, channels, commands, **more)
 
 
 def live(args):
-    gds = Fgds(args.fgds, args.dictionary, args.out, args.framing)
+    gds = Groundkit(args.fprime_gk, args.dictionary, args.out, args.framing)
     ref = None
     try:
         proxy = scenario.Proxy(gds.link_port)
@@ -104,7 +104,7 @@ def live(args):
 
 def replay(args):
     capture = open(args.capture, "rb").read()
-    gds = Fgds(args.fgds, args.dictionary, args.log_dir, args.framing)
+    gds = Groundkit(args.fprime_gk, args.dictionary, args.log_dir, args.framing)
     try:
         flight = scenario.wait_for("the link", lambda: socket.create_connection(("127.0.0.1", gds.link_port)))
         flight.sendall(capture)
@@ -116,7 +116,7 @@ def replay(args):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=["live", "replay"])
-parser.add_argument("--fgds", required=True)
+parser.add_argument("--fprime-gk", required=True)
 parser.add_argument("--dictionary", required=True)
 parser.add_argument("--framing", choices=["ccsds", "fprime"], default="ccsds")
 parser.add_argument("--ref")

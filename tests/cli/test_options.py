@@ -1,5 +1,5 @@
-"""Every plugin option of `fgds run`, with values it cannot honour: `fgds check` and `fgds run` refuse each with
-the same message, and `fgds run` has opened nothing. An option that is not in the table fails the check."""
+"""Every plugin option of `fprime-gk run`, with values it cannot honour: `fprime-gk check` and `fprime-gk run` refuse each with
+the same message, and `fprime-gk run` has opened nothing. An option that is not in the table fails the check."""
 import os
 import re
 import subprocess
@@ -37,16 +37,16 @@ VALID = {
     "storage-sqlite-min-free-mb": "0", "comm-udp-recv-address": "0.0.0.0",
     "comm-uart-device": "/dev/ttyUSB7", "comm-uart-baud": "9600", "comm-udp-address": "localhost:50000",
     "comm-udp-recv-port": "50001", "framing-ccsds-scid": "0x44", "framing-ccsds-vcid": "0",
-    "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048", "files-directory": "/tmp/fgds-not-made/files", "files-chunk-size": "997",
+    "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048", "files-directory": "/tmp/groundkit-not-made/files", "files-chunk-size": "997",
     "files-cooldown": "0", "files-timeout": "0.5", "files-max-upload-bytes": "0",
-    "data-products-dir": "/tmp/fgds-not-made/dp", "data-products-settle-ms": "0", "data-products-max-bytes": "0",
+    "data-products-dir": "/tmp/groundkit-not-made/dp", "data-products-settle-ms": "0", "data-products-max-bytes": "0",
 }
 
 
-def test_check_and_run_refuse_the_same_option_values(fgds_bin, dictionary, out):
-    usage = subprocess.run([fgds_bin, "run", "--help"], capture_output=True, text=True, check=True).stdout
+def test_check_and_run_refuse_the_same_option_values(groundkit_bin, dictionary, out):
+    usage = subprocess.run([groundkit_bin, "run", "--help"], capture_output=True, text=True, check=True).stdout
     options = re.findall(r"^\s+--([a-z0-9-]+)", usage, re.M)
-    # The plugin options are those after the options of fgds itself, which end with --bind.
+    # The plugin options are those after the options of fprime-gk itself, which end with --bind.
     plugin = options[options.index("bind") + 1:]
     plugin = [name for name in plugin if name not in ("help", "version")]
     assert sorted(plugin) == sorted(INVALID) == sorted(VALID), \
@@ -55,7 +55,7 @@ def test_check_and_run_refuse_the_same_option_values(fgds_bin, dictionary, out):
     common = ["--dictionary", dictionary, "--bind", f"127.0.0.1:{free_port()}", "--comm-tcp-address", "127.0.0.1:0"]
 
     def run(subcommand, option, value, logs):
-        command = [fgds_bin, subcommand, *(common[:4] if option == "comm-tcp-address" else common), "--logs", logs]
+        command = [groundkit_bin, subcommand, *(common[:4] if option == "comm-tcp-address" else common), "--logs", logs]
         return subprocess.run([*command, f"--{option}={value}"], capture_output=True, text=True, timeout=20)
 
     for option in plugin:
@@ -73,5 +73,5 @@ def test_check_and_run_refuse_the_same_option_values(fgds_bin, dictionary, out):
                                if option.startswith(p + "-")), key=len)
             assert plugin_name in check.stderr and option[len(plugin_name) + 1:].replace("-", " ") in check.stderr.replace("-", " "), \
                 (option, value, check.stderr)
-            assert not os.path.exists(logs), f"fgds run --{option}={value} opened its storage before refusing"
-        assert not os.path.exists("/tmp/fgds-not-made")
+            assert not os.path.exists(logs), f"fprime-gk run --{option}={value} opened its storage before refusing"
+        assert not os.path.exists("/tmp/groundkit-not-made")

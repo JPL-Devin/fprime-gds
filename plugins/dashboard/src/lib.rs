@@ -1,7 +1,7 @@
 //! The Dashboard tab. It has no route of its own: the definition is a file the operator loads into the page,
 //! and the widgets read the records and send commands through the public API (see `docs/dashboard.md`).
 
-use fgds_core::{Manifest, Plugin, Registry, Result, UiBundle};
+use groundkit_core::{Manifest, Plugin, Registry, Result, UiBundle};
 
 const FILES: &[(&str, &[u8])] = &[
     ("dashboard.js", include_bytes!("../ui/dashboard.js")),

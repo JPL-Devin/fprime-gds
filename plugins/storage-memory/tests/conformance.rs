@@ -1,6 +1,6 @@
-use fgds_core::testing::conformance::storage_conformance;
-use fgds_core::MemoryStorage;
-use fgds_core::Registry;
+use groundkit_core::testing::conformance::storage_conformance;
+use groundkit_core::MemoryStorage;
+use groundkit_core::Registry;
 use std::sync::Arc;
 
 #[tokio::test]
@@ -11,13 +11,13 @@ async fn memory_storage_conforms() {
 #[test]
 fn plugin_registers_the_memory_storage() {
     let mut registry = Registry::new();
-    registry.register(&fgds_storage_memory::MemoryStoragePlugin).unwrap();
+    registry.register(&groundkit_storage_memory::MemoryStoragePlugin).unwrap();
     assert!(registry.storages.contains_key("memory"));
 }
 
 #[tokio::test]
 async fn the_oldest_records_are_dropped_beyond_max_records() {
-    use fgds_core::{KindSpec, PluginConfig, Query, Record, Storage, StorageConfig, Timestamp};
+    use groundkit_core::{KindSpec, PluginConfig, Query, Record, Storage, StorageConfig, Timestamp};
     let storage = MemoryStorage::default();
     let mut options = PluginConfig::default();
     options.set("max-records", "3");

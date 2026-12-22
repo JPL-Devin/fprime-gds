@@ -1,4 +1,4 @@
-"""`fgds run` against a running Ref, once per framing: commands through the API, the events and
+"""`fprime-gk run` against a running Ref, once per framing: commands through the API, the events and
 channel samples they cause read back through the record API and the WebSocket stream."""
 import json
 
@@ -13,9 +13,9 @@ DISPATCHED = "CdhCore.cmdDisp.CommandsDispatched"
 
 
 @pytest.fixture(scope="module", params=["ccsds", "fprime"])
-def gds(request, fgds_bin, ref_bin, dictionary, ref_fprime_bin, dictionary_fprime, module_out):
+def gds(request, groundkit_bin, ref_bin, dictionary, ref_fprime_bin, dictionary_fprime, module_out):
     ref, described = (ref_bin, dictionary) if request.param == "ccsds" else (ref_fprime_bin, dictionary_fprime)
-    with flight(fgds_bin, ref, described, f"{module_out}/{request.param}", "--framing", request.param) as gds:
+    with flight(groundkit_bin, ref, described, f"{module_out}/{request.param}", "--framing", request.param) as gds:
         gds.framing, gds.dictionary = request.param, described
         yield gds
         problems = gds.records(["gds.decode_error", "gds.unknown_packet", "raw.discarded"])

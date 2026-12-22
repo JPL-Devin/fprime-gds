@@ -1,11 +1,11 @@
-"""Parts of `fgds_client` that need no running GDS."""
+"""Parts of `fprime_groundkit` that need no running GDS."""
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from fgds_client import ApiError, ChData, Client, EventData, EventSeverity, History, Time, VersionMismatch, predicates
+from fprime_groundkit import ApiError, ChData, Client, EventData, EventSeverity, History, Time, VersionMismatch, predicates
 
 
 def record(seq, kind, identifier, seconds, body):
@@ -98,12 +98,12 @@ def test_history_orders_by_time_and_clears_on_the_client_only():
 
 
 def test_the_api_version_is_the_one_of_the_server():
-    """`fgds_core::API_VERSION` is the one definition; this client states the version it was written for."""
+    """`groundkit_core::API_VERSION` is the one definition; this client states the version it was written for."""
     import pathlib
     import re
 
-    import fgds_client
+    import fprime_groundkit
 
-    source = pathlib.Path(__file__).parents[3] / "crates/fgds-core/src/lib.rs"
+    source = pathlib.Path(__file__).parents[3] / "crates/groundkit-core/src/lib.rs"
     served = re.search(r"pub const API_VERSION: u32 = (\d+);", source.read_text())
-    assert served and int(served.group(1)) == fgds_client.API_VERSION
+    assert served and int(served.group(1)) == fprime_groundkit.API_VERSION

@@ -1,9 +1,9 @@
-//! The test of a plugin on the doubles of `fgds::core::testing`; docs/plugins.md quotes it.
+//! The test of a plugin on the doubles of `groundkit::core::testing`; docs/plugins.md quotes it.
 
 use custom_gds::{NotesPlugin, NOTE};
-use fgds::core::serde_json::json;
-use fgds::core::testing::{empty_dictionary, FakeGds};
-use fgds::core::NewRecord;
+use groundkit::core::serde_json::json;
+use groundkit::core::testing::{empty_dictionary, FakeGds};
+use groundkit::core::NewRecord;
 
 #[tokio::test]
 async fn a_note_is_stored() {

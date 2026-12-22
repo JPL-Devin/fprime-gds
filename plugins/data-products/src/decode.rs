@@ -3,8 +3,8 @@
 //! the same input gives the same document or the same error.
 
 use crate::types::{DpDictionary, RecordDef};
-use fgds_core::dictionary::{exact, Reader, Type};
-use fgds_core::serde_json::{json, Value};
+use groundkit_core::dictionary::{exact, Reader, Type};
+use groundkit_core::serde_json::{json, Value};
 
 /// Length of the CRC-32 that ends the header and the data.
 pub const CHECKSUM_LEN: usize = 4;
@@ -89,7 +89,7 @@ pub fn read_header(dict: &DpDictionary, data: &[u8]) -> Result<Header, DpError> 
         dp_state: json["DpState"].as_str().unwrap_or_default().to_string(),
         data_size: int(&json["DataSize"]),
         checksum: int(&json["Checksum"]) as u32,
-        computed_checksum: fgds_core::crc32(&bytes[..size - CHECKSUM_LEN]),
+        computed_checksum: groundkit_core::crc32(&bytes[..size - CHECKSUM_LEN]),
         json,
     })
 }
@@ -213,7 +213,7 @@ pub struct Decoded {
 }
 
 impl Decoded {
-    /// The document `fgds dp decode` writes.
+    /// The document `fprime-gk dp decode` writes.
     pub fn to_json(&self) -> Value {
         json!({"Header": self.header.json, "Records": self.records})
     }
@@ -248,7 +248,7 @@ pub fn decode(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Resul
         return Err(DpError::Product("End of file reached while processing data product".into()));
     };
     let (body, stored) = (&rest[..size], &rest[size..size + CHECKSUM_LEN]);
-    let (stored, computed) = (u32::from_be_bytes(stored.try_into().expect("four bytes")), fgds_core::crc32(body));
+    let (stored, computed) = (u32::from_be_bytes(stored.try_into().expect("four bytes")), groundkit_core::crc32(body));
     if stored != computed {
         return Err(crc_error("Data", stored, computed));
     }

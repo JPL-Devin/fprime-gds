@@ -1,6 +1,6 @@
 # HTTP and WebSocket API, version 1
 
-A running `fgds` serves its API under `/api/v1`, on the address of `--bind` (default `127.0.0.1:5000`). The
+A running `fprime-gk` serves its API under `/api/v1`, on the address of `--bind` (default `127.0.0.1:5000`). The
 page, the command-line tools and the Python client use nothing else. Bodies are JSON. There is no sign-in:
 whoever reaches the address can read the data and send commands.
 
@@ -134,7 +134,7 @@ a header that does not arrive in that time closes the connection.
 | `GET /logs` | The text logs there are |
 | `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log: `{"lines": [{"seq", "text"}], "next"}` |
 | `GET /data-products` | The data products indexed in this run |
-| `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fgds dp decode`, as its file |
+| `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fprime-gk dp decode`, as its file |
 
 The outcome of a command is not in the answer to `POST /commands`: it arrives as later records of the same
 `entity`. A project binary adds its own routes under `/api/v1/<prefix>` ([plugins.md](plugins.md#a-route)).
@@ -156,7 +156,7 @@ A request that fails answers with its HTTP status and
 | 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
 | 405 | `method_not_allowed` | A route that exists, asked with a method it does not have |
 | 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
-| 409 | `run_changed` | The request names, in the header `x-fgds-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |
+| 409 | `run_changed` | The request names, in the header `x-groundkit-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |
 | 413 | `too_large`, `payload_too_large` | An upload or a body beyond the limit |
 | 415 | `unsupported_media_type` | A body that is not `application/json` where JSON is expected |
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
@@ -174,5 +174,5 @@ fields and the message types it does not know.
 
 ## Python client
 
-[`python/fgds_client`](../python/fgds_client) wraps this API with the standard library alone: `Client` has one
+[`python/fprime_groundkit`](../python/fprime_groundkit) wraps this API with the standard library alone: `Client` has one
 method per route, `TestApi` is the integration-test API built on it. See [python-client.md](python-client.md).

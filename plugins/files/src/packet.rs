@@ -4,8 +4,8 @@
 //! start: file size (U32), source path and destination path (each U8 length, bytes);
 //! data: offset (U32), length (U16), bytes; end: checksum (U32); cancel: nothing.
 
-use fgds_core::dictionary::{Dictionary, Reader, Type};
-use fgds_core::PacketType;
+use groundkit_core::dictionary::{Dictionary, Reader, Type};
+use groundkit_core::PacketType;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FilePacket {
@@ -70,7 +70,7 @@ pub fn encode(descriptor_bytes: usize, seq: u32, packet: &FilePacket) -> Vec<u8>
 
 /// Decode what follows the packet type field. Every byte must be accounted for.
 pub fn decode(body: &[u8]) -> Result<(u32, FilePacket), String> {
-    let short = |e: fgds_core::dictionary::TypeError| format!("truncated file packet: {}", e.0);
+    let short = |e: groundkit_core::dictionary::TypeError| format!("truncated file packet: {}", e.0);
     let mut r = Reader::new(body);
     let kind = r.uint(8).map_err(short)?;
     let seq = r.uint(32).map_err(short)? as u32;

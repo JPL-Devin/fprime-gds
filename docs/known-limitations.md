@@ -1,6 +1,6 @@
 # Known limitations
 
-What `fgds` 0.1.0 does not do. Differences from the Python GDS that are deliberate are in
+What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are deliberate are in
 [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md).
 
 ## Access
@@ -12,7 +12,7 @@ What `fgds` 0.1.0 does not do. Differences from the Python GDS that are delibera
 
 ## Running
 
-- `fgds run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
+- `fprime-gk run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
 - A second Ctrl-C does not shorten the stop.
@@ -41,7 +41,7 @@ What `fgds` 0.1.0 does not do. Differences from the Python GDS that are delibera
 - The YAMCS and XTCE tools of `fprime-gds` (`fprime-yamcs`, `fprime-to-xtce`) and the Fpy sequence tools
   (`fprime-fpyc`, `fprime-fpy-asm`).
 - Project rules checked before a command is sent.
-- A packaged release: `fgds` is built from source, and `fgds_client` is installed from the `python/` directory.
+- A packaged release: `fprime-gk` is built from source, and `fprime_groundkit` is installed from the `python/` directory.
 
 ## Requirements not met
 
@@ -57,7 +57,7 @@ meets in part:
 | LNK-9, MNT-6 | There is no fuzzing target |
 | LNK-15 | No check shows that the UDP adapter keeps to one peer |
 | CLI-4 | There is no bridge (`fprime-comm-bridge`) |
-| CLI-6 | `fgds --version` prints the version of the GDS only |
+| CLI-6 | `fprime-gk --version` prints the version of the GDS only |
 | DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
 | API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
 | SEC-5 | The address of the client is not recorded |

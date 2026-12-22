@@ -1,4 +1,4 @@
-"""The screen a program draws on a pseudo-terminal, for the checks of `fgds tui`."""
+"""The screen a program draws on a pseudo-terminal, for the checks of `fprime-gk tui`."""
 import codecs
 import fcntl
 import os

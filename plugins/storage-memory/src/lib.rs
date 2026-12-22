@@ -1,7 +1,7 @@
 //! Storage plugin `memory`: one run kept in memory, lost at exit. For tests and for runs
 //! that need no history: at most `max-records` records are kept, the oldest dropped.
 
-use fgds_core::{Manifest, MemoryStorage, OptionSpec, Plugin, Registry, Result};
+use groundkit_core::{Manifest, MemoryStorage, OptionSpec, Plugin, Registry, Result};
 use std::sync::Arc;
 
 pub struct MemoryStoragePlugin;

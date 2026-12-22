@@ -13,9 +13,9 @@ pub mod packet;
 mod routes;
 mod uplink;
 
-use fgds_core::bytes::Bytes;
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{
+use groundkit_core::bytes::Bytes;
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{
     Context, DecodeError, Decoder, Dictionary, Error, FieldSpec, FieldType, KindSpec, Manifest, NewRecord, OptionSpec,
     PacketMatch, PacketMeta, PacketType, Plugin, PluginConfig, Registry, Result, UiBundle,
 };
@@ -60,7 +60,7 @@ impl Options {
     fn read(config: &PluginConfig, default_directory: &Option<PathBuf>) -> Result<Options> {
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
         if let Some(text) = config.get("directory") {
-            fgds_core::options::check_directory("directory", &text)?;
+            groundkit_core::options::check_directory("directory", &text)?;
         }
         let chunk = config.parse_optional::<u16>("chunk-size")?.unwrap_or(256);
         if chunk == 0 {
@@ -69,7 +69,7 @@ impl Options {
         // The file packet carries the size in 32 bits.
         let max_upload = config.parse_optional::<u32>("max-upload-bytes")?.unwrap_or(64 * 1024 * 1024);
         let seconds = |name: &str, default: f64| {
-            fgds_core::options::seconds(name, config.parse_optional(name)?.unwrap_or(default))
+            groundkit_core::options::seconds(name, config.parse_optional(name)?.unwrap_or(default))
         };
         let timeout = seconds("timeout", 20.0)?;
         if timeout.is_zero() {
@@ -314,7 +314,7 @@ impl Transfer {
 
     /// The ground time of now, as the record API writes one.
     pub fn now() -> Option<String> {
-        Some(fgds_core::Timestamp::now().to_iso())
+        Some(groundkit_core::Timestamp::now().to_iso())
     }
 
     pub fn ended(&self) -> bool {
@@ -458,7 +458,7 @@ impl Plugin for FilesPlugin {
             name: NAME,
             version: env!("CARGO_PKG_VERSION"),
             // The events of the flight software end an uplink.
-            requires_kinds: vec![fgds_core::kinds::EVENT],
+            requires_kinds: vec![groundkit_core::kinds::EVENT],
             options: vec![
                 option(
                     "directory",
@@ -541,9 +541,9 @@ impl Plugin for FilesPlugin {
 mod tests {
     #[tokio::test]
     async fn without_a_directory_the_files_of_a_run_are_in_its_log_directory() {
-        use fgds_core::testing::{empty_dictionary, FakeGds};
-        let logs = std::env::temp_dir().join(format!("fgds-files-run-{}", std::process::id()));
-        let config = fgds_core::Config { logs: Some(logs.clone()), ..FakeGds::config() };
+        use groundkit_core::testing::{empty_dictionary, FakeGds};
+        let logs = std::env::temp_dir().join(format!("groundkit-files-run-{}", std::process::id()));
+        let config = groundkit_core::Config { logs: Some(logs.clone()), ..FakeGds::config() };
         let gds = FakeGds::start_with(&[], empty_dictionary(), config).await.unwrap();
         let ctx = gds.context("files");
         let run = ctx.run_dir.clone().expect("a plugin is told the log directory of the run");
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     fn options_that_are_no_usable_number_are_refused() {
         let read = |name: &str, value: &str| {
-            let mut config = fgds_core::PluginConfig::default();
+            let mut config = groundkit_core::PluginConfig::default();
             config.set(name, value);
             super::Options::read(&config, &None).map(|options| (options.chunk, options.cooldown, options.timeout))
         };

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import fake_gds
-from fgds_client import ChData, EventSeverity, TestApi, predicates
+from fprime_groundkit import ChData, EventSeverity, TestApi, predicates
 
 PYTHON_DIR = Path(__file__).resolve().parents[2]
 
@@ -208,14 +208,14 @@ def test_file_uplink(gds, api, tmp_path):
         api.uplink_file(source, packets=[0])
 
 
-def test_a_sequence_is_compiled_by_fgds_and_its_binary_is_queued(gds, tmp_path, monkeypatch):
-    """`$FGDS` names the binary; without it, the one `cargo build` made in this tree."""
-    fgds = os.environ.get("FGDS", str(PYTHON_DIR.parent / "target/debug/fgds"))
-    monkeypatch.setenv("FGDS", fgds)
+def test_a_sequence_is_compiled_by_groundkit_and_its_binary_is_queued(gds, tmp_path, monkeypatch):
+    """`$FPRIME_GK` names the binary; without it, the one `cargo build` made in this tree."""
+    fprime_gk = os.environ.get("FPRIME_GK", str(PYTHON_DIR.parent / "target/debug/fprime-gk"))
+    monkeypatch.setenv("FPRIME_GK", fprime_gk)
     dictionary = PYTHON_DIR.parent / "tests/data/dictionary.json"
     (tmp_path / "noop.seq").write_text("R00:00:00 T.c.NO_OP\n")
     (tmp_path / "wrong.seq").write_text("R00:00:00 T.c.NOPE\n")
-    subprocess.run([fgds, "seqgen", tmp_path / "noop.seq", tmp_path / "expected.bin", "--dictionary", dictionary], check=True)
+    subprocess.run([fprime_gk, "seqgen", tmp_path / "noop.seq", tmp_path / "expected.bin", "--dictionary", dictionary], check=True)
     with TestApi(gds.url, logpath=tmp_path, dictionary_path=dictionary) as api:
         assert api.uplink_sequence_and_await_completion(tmp_path / "noop.seq", "/seq/noop.bin", timeout=5)
         assert gds.uploads == {"/seq/noop.bin": (tmp_path / "expected.bin").read_bytes()}
@@ -287,9 +287,9 @@ PLUGIN_TEST = """
 from fprime_gds.common.testing_fw import predicates
 from fprime_gds.common.utils.event_severity import EventSeverity
 
-def test_alias(fprime_test_api, fgds_api):
-    assert fprime_test_api is fgds_api
-    assert fgds_api.translate_event_name("a.b.Done") == 0x101
+def test_alias(fprime_test_api, groundkit_api):
+    assert fprime_test_api is groundkit_api
+    assert groundkit_api.translate_event_name("a.b.Done") == 0x101
     assert predicates.equal_to(EventSeverity.FATAL)(EventSeverity.FATAL)
 """
 
@@ -300,11 +300,11 @@ def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_enviro
     # Set here rather than handed over: a failure to start the program prints the environment it was handed, secrets too.
     monkeypatch.setenv("PYTHONPATH", str(PYTHON_DIR))
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "fgds_client.pytest_plugin", "-p", "no:cacheprovider", "--fgds-logs", "logs"]
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "fprime_groundkit.pytest_plugin", "-p", "no:cacheprovider", "--groundkit-logs", "logs"]
     if by_option:
-        command += ["--fgds-url", gds.url]
+        command += ["--groundkit-url", gds.url]
     else:
-        monkeypatch.setenv("FGDS_URL", gds.url)
+        monkeypatch.setenv("GROUNDKIT_URL", gds.url)
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "[STARTING CASE] test_alias (0)" in next((tmp_path / "logs").glob("test-*.log")).read_text()

@@ -1,5 +1,5 @@
 //! The Dictionaries tab, which has no route of its own (it reads `GET /api/v1/dictionary`), and
-//! `fgds merge-dictionary`.
+//! `fprime-gk merge-dictionary`.
 
 pub mod merge;
 
@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::{CliEnv, Manifest, Plugin, Registry, Result, Subcommand, UiBundle};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::{CliEnv, Manifest, Plugin, Registry, Result, Subcommand, UiBundle};
 
 const FILES: &[(&str, &[u8])] = &[("dictionary.js", include_bytes!("../ui/dictionary.js"))];
 
@@ -59,7 +59,7 @@ impl Subcommand for MergeCommand {
 
     fn run(&self, args: &ArgMatches, _env: &CliEnv) -> Result<ExitCode> {
         let usage = |problem: &str| {
-            fgds_core::err!("fgds merge-dictionary: error: {problem}");
+            groundkit_core::err!("fprime-gk merge-dictionary: error: {problem}");
             Ok(ExitCode::from(2))
         };
         let prefixes: Vec<String> = args.get_many::<String>("prefix").into_iter().flatten().cloned().collect();
@@ -79,14 +79,14 @@ impl Subcommand for MergeCommand {
             namespace_all: args.get_flag("namespace-all"),
         };
         let failed = |problem: String| {
-            fgds_core::err!("[ERROR] {problem}");
+            groundkit_core::err!("[ERROR] {problem}");
             Ok(ExitCode::FAILURE)
         };
         let mut inputs = Vec::new();
         for (position, name) in ["dictionary1", "dictionary2"].into_iter().enumerate() {
             let path = args.get_one::<String>(name).expect("required");
             let data = match std::fs::read(path) {
-                Ok(bytes) => match fgds_core::serde_json::from_slice(&bytes) {
+                Ok(bytes) => match groundkit_core::serde_json::from_slice(&bytes) {
                     Ok(data) => data,
                     Err(error) => return failed(format!("{path}: {error}")),
                 },
@@ -96,16 +96,16 @@ impl Subcommand for MergeCommand {
         }
         let (merged, report) = merge::merge(&inputs[0], &inputs[1], &options);
         for warning in &report.warnings {
-            fgds_core::err!("[WARNING] {warning}");
+            groundkit_core::err!("[WARNING] {warning}");
         }
         for error in &report.errors {
-            fgds_core::err!("[ERROR] {error}");
+            groundkit_core::err!("[ERROR] {error}");
         }
         let Some(merged) = merged else {
             return failed(format!("Merge failed with {} error(s); no output written", report.errors.len()));
         };
         let output = PathBuf::from(args.get_one::<String>("output").expect("has a default"));
-        match std::fs::write(&output, fgds_core::serde_json::to_string_pretty(&merged).unwrap_or_default()) {
+        match std::fs::write(&output, groundkit_core::serde_json::to_string_pretty(&merged).unwrap_or_default()) {
             Ok(()) => Ok(ExitCode::SUCCESS),
             Err(error) => failed(format!("{}: {error}", output.display())),
         }

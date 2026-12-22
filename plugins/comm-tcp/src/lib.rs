@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use bytes::BytesMut;
-use fgds_core::{
+use groundkit_core::{
     Adapter, Error, LinkReader, LinkWriter, Manifest, OptionSpec, PeerInfo, Plugin, PluginConfig, Registry, Result,
 };
 use std::sync::Arc;
@@ -38,7 +38,7 @@ impl Plugin for TcpPlugin {
 
 fn address(cfg: &PluginConfig) -> Result<String> {
     let address: String = cfg.parse("address")?;
-    fgds_core::options::check_address("address", &address)?;
+    groundkit_core::options::check_address("address", &address)?;
     Ok(address)
 }
 
@@ -82,7 +82,7 @@ impl Server {
         let listener = TcpListener::from_std(listener).map_err(|e| io(&address, e))?;
         let risk = "whoever connects first is taken for the spacecraft";
         let at = listener.local_addr().ok();
-        let warning = at.and_then(|at| fgds_core::options::exposure_warning("--comm-tcp-address", at, risk));
+        let warning = at.and_then(|at| groundkit_core::options::exposure_warning("--comm-tcp-address", at, risk));
         Ok(Server { address, listener: Arc::new(listener), refusing: None, warning })
     }
 }

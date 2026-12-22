@@ -1,4 +1,4 @@
-"""No text output of fgds carries a character a terminal acts on (the rule of `fgds_core::visible`).
+"""No text output of fprime-gk carries a character a terminal acts on (the rule of `groundkit_core::visible`).
 
 A dictionary whose texts hold escape sequences, line ends and direction marks, an event of Ref that carries
 them in its string, and operator text that holds them (file names, arguments, option values) go through
@@ -27,12 +27,12 @@ NO_OP_STRING, RECEIVED, DISPATCHED = "CdhCore.cmdDisp.CMD_NO_OP_STRING", "CdhCor
 def clean(what, output):
     """`output` (bytes) is text that a terminal shows and does not act on."""
     text = output.decode("utf-8")
-    # The one control character fgds itself prints: the tab that begins an argument line of a command
+    # The one control character fprime-gk itself prints: the tab that begins an argument line of a command
     # definition, as `fprime-cli commands` (a tab of the data is printed `\\t`).
     text = "\n".join(line[1:] if line.startswith("\t") else line for line in text.split("\n"))
     bad = sorted({c for c in text if (c < " " and c != "\n") or "\x7f" <= c <= "\x9f" or c in HIDDEN})
     assert not bad, (what, [hex(ord(c)) for c in bad], output[:2000])
-    assert not any(line.startswith("fake") for line in text.split("\n")), (what, "a line of the data reads as a line of fgds", output[:2000])
+    assert not any(line.startswith("fake") for line in text.split("\n")), (what, "a line of the data reads as a line of fprime-gk", output[:2000])
     return text
 
 
@@ -67,13 +67,13 @@ def hostile_dictionary(source, directory):
 
 
 class Runner:
-    """Runs `fgds` and requires that what it prints is clean."""
+    """Runs `fprime-gk` and requires that what it prints is clean."""
 
-    def __init__(self, fgds, out):
-        self.fgds, self.out = fgds, out
+    def __init__(self, fprime_gk, out):
+        self.fprime_gk, self.out = fprime_gk, out
 
     def __call__(self, what, *command, shows=(), exact=False, **options):
-        done = subprocess.run([self.fgds, *command], capture_output=True, timeout=120, cwd=self.out, **options)
+        done = subprocess.run([self.fprime_gk, *command], capture_output=True, timeout=120, cwd=self.out, **options)
         if exact:
             return done.stdout.decode()
         text = clean((what, "standard output"), done.stdout) + clean((what, "standard error"), done.stderr)
@@ -82,8 +82,8 @@ class Runner:
         return text
 
 
-def test_offline_subcommands_print_no_control_character(fgds_bin, dictionary, out, hostile):
-    run = Runner(fgds_bin, out)
+def test_offline_subcommands_print_no_control_character(groundkit_bin, dictionary, out, hostile):
+    run = Runner(groundkit_bin, out)
     dictionary, _, _ = hostile_dictionary(dictionary, hostile)
     offline = ["--dictionary", dictionary]
     run("check", "check", *offline, "--logs", f"{out}/unused", shows=["\\x1b[2J", "\\r\\nfake"])
@@ -110,21 +110,21 @@ def test_offline_subcommands_print_no_control_character(fgds_bin, dictionary, ou
     run("dp, unknown", "dp", f"x{HOSTILE}")
 
 
-def test_run_logs_no_control_character(fgds_bin, dictionary, out, hostile):
-    """The log line of `fgds run` that holds operator text is the path of the database, here under the hostile directory."""
+def test_run_logs_no_control_character(groundkit_bin, dictionary, out, hostile):
+    """The log line of `fprime-gk run` that holds operator text is the path of the database, here under the hostile directory."""
     dictionary, _, _ = hostile_dictionary(dictionary, hostile)
-    gds = Gds(fgds_bin, out, "--logs", f"{hostile}/logs", dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--logs", f"{hostile}/logs", dictionary=dictionary)
     gds.stop()
     with open(gds.log, "rb") as file:
-        log = clean("fgds run, standard error", file.read())
+        log = clean("fprime-gk run, standard error", file.read())
     assert "sqlite storage open" in log and "\\x1b]0;T\\x07\\x1b[2J" in log and "\x1b" not in log, log[-3000:]
 
 
-def test_online_subcommands_print_no_control_character(fgds_bin, ref_bin, dictionary, out, hostile):
-    run = Runner(fgds_bin, out)
+def test_online_subcommands_print_no_control_character(groundkit_bin, ref_bin, dictionary, out, hostile):
+    run = Runner(groundkit_bin, out)
     os.makedirs(f"{out}/DpCat")
     dictionary, command, event = hostile_dictionary(dictionary, hostile)
-    gds = Gds(fgds_bin, out, "--files-directory", f"{out}/store", dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--files-directory", f"{out}/store", dictionary=dictionary)
     ref = start_ref(ref_bin, gds)
     try:
         gds.wait_for_telemetry()
@@ -201,6 +201,6 @@ def test_online_subcommands_print_no_control_character(fgds_bin, ref_bin, dictio
     finally:
         stop(ref)
         gds.stop()
-    # None of the log lines of `fgds run` holds flight text.
+    # None of the log lines of `fprime-gk run` holds flight text.
     with open(gds.log, "rb") as file:
-        clean("fgds run, standard error", file.read())
+        clean("fprime-gk run, standard error", file.read())

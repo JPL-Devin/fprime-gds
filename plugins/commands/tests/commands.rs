@@ -1,12 +1,12 @@
-use fgds_core::serde_json::json;
-use fgds_core::testing::{FakeGds, LengthFraming};
-use fgds_core::{Dictionary, SendError};
+use groundkit_core::serde_json::json;
+use groundkit_core::testing::{FakeGds, LengthFraming};
+use groundkit_core::{Dictionary, SendError};
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 
 async fn gds() -> FakeGds {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    FakeGds::start(&[&fgds_commands::CommandsPlugin], dictionary).await.unwrap()
+    FakeGds::start(&[&groundkit_commands::CommandsPlugin], dictionary).await.unwrap()
 }
 
 #[tokio::test]

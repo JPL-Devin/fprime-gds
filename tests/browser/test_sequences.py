@@ -17,7 +17,7 @@ def editor(page, name=None):
     """The tab, and what reads and writes the text of its editor. With `name`: the file name, for the flight
     directory `.` (Ref runs in a directory of this check, and a command takes 40 characters)."""
     show(page, "sequences")
-    tab = page.locator("fgds-sequences")
+    tab = page.locator("groundkit-sequences")
     if name:
         tab.locator("#sequence-name").fill(name)
         tab.locator("#sequence-directory").fill(".")
@@ -46,7 +46,7 @@ def test_a_sequence_needs_a_file_name_and_known_commands(page, gds):
 
 
 def test_errors_are_listed_and_marked_as_the_text_is_written_and_nothing_is_built(page, gds):
-    """A wrong number of arguments is refused as by `fgds seqgen` and `command-send`, with the line and the
+    """A wrong number of arguments is refused as by `fprime-gk seqgen` and `command-send`, with the line and the
     command; nothing is built or uplinked."""
     tab, written, write = editor(page, "page.seq")
     staged = gds.client.get("files/uplink")["directory"]
@@ -81,7 +81,7 @@ def test_errors_are_listed_and_marked_as_the_text_is_written_and_nothing_is_buil
     assert len(gds.client.get("files/uplink")["files"]) == uplinks
 
 
-def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, fgds_bin, dictionary):
+def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, groundkit_bin, dictionary):
     tab, written, write = editor(page)
     uplinks = len(gds.client.get("files/uplink")["files"])
     tab.locator("#sequence-directory").fill(".")
@@ -108,7 +108,7 @@ def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, fgds_bin, 
     said = tab.locator("#sequence-result").input_value()
     with open(f"{gds.out}/page.seq", "w") as file:
         file.write(TEXT)
-    subprocess.run([fgds_bin, "seqgen", "--dictionary", dictionary, f"{gds.out}/page.seq", f"{gds.out}/page.tool.bin"],
+    subprocess.run([groundkit_bin, "seqgen", "--dictionary", dictionary, f"{gds.out}/page.seq", f"{gds.out}/page.tool.bin"],
                    check=True, capture_output=True)
     built = open(f"{gds.out}/page.tool.bin", "rb").read()
     wait_for("the sequence on the Ref side",

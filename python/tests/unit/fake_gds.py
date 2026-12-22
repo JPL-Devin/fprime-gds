@@ -1,4 +1,4 @@
-"""A stand-in for `fgds`: the routes and the record stream `fgds_client` uses, filled by the test."""
+"""A stand-in for `fprime-gk`: the routes and the record stream `fprime_groundkit` uses, filled by the test."""
 import base64
 import hashlib
 import json
@@ -117,7 +117,7 @@ class FakeGds:
             if command["name"] not in IDS:
                 status, answer = 400, {"error": {"code": "unknown_command", "message": command["name"]}}
             else:
-                sent = self.publish("fprime.command", command["name"], {"args": named(command["args"]), "client": request.headers["x-fgds-client"]})
+                sent = self.publish("fprime.command", command["name"], {"args": named(command["args"]), "client": request.headers["x-groundkit-client"]})
                 answer = {"seq": sent["seq"]}
                 self.on_command(command["name"], command["args"])
         elif path == "files/uplink":

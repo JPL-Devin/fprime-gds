@@ -8,8 +8,8 @@
 //! The commas between the arguments of a command are optional; those inside an array or an object are
 //! not. A `\` at the end of a line continues it on the next.
 
-use fgds_core::dictionary::input;
-use fgds_core::serde_json::{json, Map, Value};
+use groundkit_core::dictionary::input;
+use groundkit_core::serde_json::{json, Map, Value};
 
 /// One command of a sequence.
 #[derive(Debug, Clone, PartialEq)]
@@ -228,7 +228,7 @@ impl Parser {
     fn member(&mut self) -> Result<Value, SyntaxError> {
         let value = self.value()?;
         Ok(match value {
-            Value::String(s) if s.starts_with(['[', '{']) => match fgds_core::serde_json::from_str(&s) {
+            Value::String(s) if s.starts_with(['[', '{']) => match groundkit_core::serde_json::from_str(&s) {
                 Ok(parsed) => parsed,
                 Err(e) => {
                     self.arg_error.get_or_insert(format!("{s:?} is not JSON: {e}"));

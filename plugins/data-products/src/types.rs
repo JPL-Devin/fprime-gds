@@ -1,9 +1,9 @@
-//! What the data product tools need from a dictionary: its types (`fgds-dictionary`), the records
+//! What the data product tools need from a dictionary: its types (`groundkit-dictionary`), the records
 //! and containers, and the header of a product, which the dictionary does not describe.
 
-use fgds_core::dictionary::{Member, Type};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::Dictionary;
+use groundkit_core::dictionary::{Member, Type};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::Dictionary;
 use std::collections::HashMap;
 
 /// One record definition of the dictionary.
@@ -35,7 +35,7 @@ pub struct DpDictionary {
 impl DpDictionary {
     pub fn load(path: &str) -> Result<DpDictionary, String> {
         let text = std::fs::read_to_string(path).map_err(|e| crate::io_error(&e, path))?;
-        let json: Value = fgds_core::serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+        let json: Value = groundkit_core::serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
         DpDictionary::from_json(&json)
     }
 

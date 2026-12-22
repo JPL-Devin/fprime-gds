@@ -1,6 +1,6 @@
-"""`fgds repl` against Ref, typed into through a pseudo-terminal.
+"""`fprime-gk repl` against Ref, typed into through a pseudo-terminal.
 
-  the packet of a typed `CMD_NO_OP` is the packet of `fgds command-send`, and Ref answers it
+  the packet of a typed `CMD_NO_OP` is the packet of `fprime-gk command-send`, and Ref answers it
   the command record and the events of the command are printed, and the prompt is drawn again under them
   an event that arrives while a line is being typed is printed above that line
   a refused command puts nothing on the link and says why
@@ -19,15 +19,15 @@ from lib.process import wait_for
 from lib.terminal import Terminal, read_until, require
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
-PROMPT = "fgds> "
+PROMPT = "fprime-gk> "
 
 
 def packets(proxy, scid):
     return [p.hex() for p in wire.uplink_packets(bytes(proxy.uplink), "ccsds", scid)]
 
 
-def test_prompt_against_ref(fgds_bin, ref_bin, dictionary, out):
-    with flight(fgds_bin, ref_bin, dictionary, out, proxied=True) as gds:
+def test_prompt_against_ref(groundkit_bin, ref_bin, dictionary, out):
+    with flight(groundkit_bin, ref_bin, dictionary, out, proxied=True) as gds:
         session(gds, wire.spacecraft_id(dictionary))
 
 
@@ -39,7 +39,7 @@ def session(gds, scid):
     proxy, url = gds.proxy, gds.url
 
     def command_send():
-        """`fgds command-send` of a no-op, answered by Ref: its packet on the link."""
+        """`fprime-gk command-send` of a no-op, answered by Ref: its packet on the link."""
         before, start = len(packets(proxy, scid)), gds.client.cursor()
         gds.cli("command-send", NO_OP)
         sent = wait_for("the packet of command-send", lambda: packets(proxy, scid)[before:])
@@ -60,7 +60,7 @@ def session(gds, scid):
         terminal.type("cmd CMD_NO\t")
         require("Tab completes CMD_NO to the full name", terminal.expect(re.escape(f"cmd {NO_OP}"), at), terminal.seen[at:])
         terminal.type("\r")
-        record = terminal.expect(rf"CMD   {re.escape(NO_OP)} \{{\}} by fgds-repl-\d+: sent, opcode \d+, packet [0-9a-f]+", at)
+        record = terminal.expect(rf"CMD   {re.escape(NO_OP)} \{{\}} by fprime-gk-repl-\d+: sent, opcode \d+, packet [0-9a-f]+", at)
         require("the command record is printed", record, terminal.seen[at:])
         typed = wait_for("the packet of the typed command", lambda: packets(proxy, scid)[before:])
         require(f"the typed command is on the link as command-send puts it: {reference}", typed == reference, f"{typed}")

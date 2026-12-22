@@ -1,4 +1,4 @@
-"""The stock `fgds` with its default storage (SQLite) against a running Ref, on one database:
+"""The stock `fprime-gk` with its default storage (SQLite) against a running Ref, on one database:
 
   1. the GDS is killed (SIGKILL) while records arrive: the database holds every record up to a last one,
      and what is missing after it is what one commit takes, 100 commands at the very most (STO-11);
@@ -6,7 +6,7 @@
      then the live stream, without a gap or a repeat (STO-4, STO-5);
   3. restarted with a changed dictionary: a warning, and the earlier runs keep their own dictionary and
      their records as decoded at the time (STO-12);
-  4. `fgds run --replay <database>`: the runs are served without a link and the file is not changed (STO-14).
+  4. `fprime-gk run --replay <database>`: the runs are served without a link and the file is not changed (STO-14).
 
 Each stage needs the database the stage before left, so this is one test.
 """
@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from fgds_client import ApiError
+from fprime_groundkit import ApiError
 from lib.gds import EVENT, Gds, start_ref
 from lib.process import free_port, stop, wait_for
 
@@ -32,12 +32,12 @@ def completions(gds, **query):
     return [r for r in gds.records(EVENT, **query) if r["body"]["name"].endswith("OpCodeCompleted")]
 
 
-def test_kill_restart_changed_dictionary_and_replay(fgds_bin, ref_bin, dictionary, out):
+def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dictionary, out):
     database, link = f"{out}/gds.db", free_port()
 
     def run(described=dictionary):
-        """`fgds run` on the database, with a Ref connected: stopped with `stop_both`."""
-        gds = Gds(fgds_bin, out, "--database", database, dictionary=described, link_port=link)
+        """`fprime-gk run` on the database, with a Ref connected: stopped with `stop_both`."""
+        gds = Gds(groundkit_bin, out, "--database", database, dictionary=described, link_port=link)
         gds.ref = start_ref(ref_bin, gds)
         gds.wait_for_telemetry()
         return gds
@@ -146,7 +146,7 @@ def test_kill_restart_changed_dictionary_and_replay(fgds_bin, ref_bin, dictionar
             return hashlib.sha256(file.read()).hexdigest()
     before, files = digest(), sorted(os.listdir(out))
     assert "gds.db-wal" not in files, "the write-ahead log remains after a GDS that was stopped properly"
-    gds = Gds(fgds_bin, out, "--replay", database)
+    gds = Gds(groundkit_bin, out, "--replay", database)
     try:
         assert [r["run"] for r in gds.client.get("runs")] == [first_run, second_run, third_run]
         assert gds.client.dictionary()["metadata"]["projectVersion"] == "changed"

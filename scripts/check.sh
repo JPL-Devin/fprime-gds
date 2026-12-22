@@ -29,7 +29,7 @@ mkdir -p "$out/tmp"
 # What a check writes outside its own directory is written here, not in the temporary directory of the machine.
 export TMPDIR=$PWD/$out/tmp
 tools=target/test-venv
-fgds=$PWD/target/debug/fgds
+fprime_gk=$PWD/target/debug/fprime-gk
 
 # What the checks under tests/ run with, installed once: the packages of tests/requirements.txt and no other
 # (each has its hash there; tests/requirements.in says how the file is made).
@@ -89,11 +89,11 @@ fast() {
     cargo test --locked --workspace --quiet 2>&1 | tee "$out/test.log" | grep -E "^test result|FAILED|panicked|^error" \
         | awk '/^test result: ok/ {n += $4; next} {print; bad = 1} END {if (bad) exit 1; print "  ok: cargo test, " n " tests passed"}' \
         || { cat "$out/test.log"; exit 1; }
-    cargo test --locked -p fgds-data-products --test robustness --quiet
+    cargo test --locked -p groundkit-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
     cargo build --locked --workspace --quiet
     "$tools/bin/playwright" install chromium >/dev/null
-    FGDS=$fgds PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
+    FPRIME_GK=$fprime_gk PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
     python3 scripts/check-docs.py
@@ -122,16 +122,16 @@ compare() {
     dictionary=$ref/dict/RefTopologyDictionary.json
     # The Python GDS is imported from the virtual environment of F Prime.
     python=$venv/bin/python
-    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fgds "$fgds" --ref "$ref/bin/Ref" --framing ccsds \
+    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fprime-gk "$fprime_gk" --ref "$ref/bin/Ref" --framing ccsds \
         --dictionary "$dictionary" --python "$python" --out "$PWD/$out/compare"
-    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fgds "$fgds" --ref "$ref_fprime/bin/Ref" --framing fprime \
+    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fprime-gk "$fprime_gk" --ref "$ref_fprime/bin/Ref" --framing fprime \
         --dictionary "$ref_fprime/dict/RefTopologyDictionary.json" --python "$python" --out "$PWD/$out/compare-fprime"
     # The same scenario on bytes made here: what Ref does not send.
-    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fgds "$fgds" --dictionary "$dictionary" \
+    PATH="$venv/bin:$PATH" "$python" tests/compare/compare.py --fprime-gk "$fprime_gk" --dictionary "$dictionary" \
         --python "$python" --out "$PWD/$out/synthetic"
-    PATH="$venv/bin:$PATH" "$python" tests/compare/files.py --fgds "$fgds" --ref "$ref/bin/Ref" \
+    PATH="$venv/bin:$PATH" "$python" tests/compare/files.py --fprime-gk "$fprime_gk" --ref "$ref/bin/Ref" \
         --dictionary "$dictionary" --out "$PWD/$out/compare-files"
-    FGDS=$fgds DICTIONARY=$dictionary VENV=$venv OUT=$PWD/$out/seq bash tests/seq/run.sh
+    FPRIME_GK=$fprime_gk DICTIONARY=$dictionary VENV=$venv OUT=$PWD/$out/seq bash tests/seq/run.sh
 }
 
 test_tools

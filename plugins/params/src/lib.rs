@@ -1,14 +1,14 @@
 //! Parameter database files (PRM-1, CLI-5): JSON to the `.dat` file `Svc::PrmDb` loads or to a
 //! command sequence, and a `.dat` file back to JSON, text or CSV. The functions of
-//! `fprime-prm-write` and `fprime-prm-decode`, as a library and as `fgds` subcommands.
+//! `fprime-prm-write` and `fprime-prm-decode`, as a library and as `fprime-gk` subcommands.
 
 mod decode;
 
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::dictionary::Type;
-use fgds_core::serde_json::Value;
-use fgds_core::serde_json::{self, json};
-use fgds_core::{CliEnv, Dictionary, Manifest, Plugin, Registry, Result, Subcommand};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::dictionary::Type;
+use groundkit_core::serde_json::Value;
+use groundkit_core::serde_json::{self, json};
+use groundkit_core::{CliEnv, Dictionary, Manifest, Plugin, Registry, Result, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -41,7 +41,7 @@ pub struct ParamDictionary {
 
 impl ParamDictionary {
     pub fn load(path: &Path) -> std::result::Result<Self, String> {
-        Self::from_json(&path.display().to_string(), fgds_core::offline::read_dictionary_json(path)?)
+        Self::from_json(&path.display().to_string(), groundkit_core::offline::read_dictionary_json(path)?)
     }
 
     pub fn from_json(file: &str, mut json: serde_json::Value) -> std::result::Result<Self, String> {
@@ -134,7 +134,7 @@ impl ParamDictionary {
 
 /// The checksum at the start of a `.dat` file, over the bytes after it.
 fn checksum(data: &[u8]) -> u32 {
-    !fgds_core::crc32(data)
+    !groundkit_core::crc32(data)
 }
 
 /// The text of a command sequence that sets these values; with `save`, also saves each. Every line has a
@@ -143,7 +143,7 @@ pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> String {
     let mut lines = vec!["; Autocoded sequence file from JSON".to_string()];
     for (param, value) in values {
         let command = format!("{}.{}", param.component, param.name.to_uppercase());
-        lines.push(format!("R00:00:00 {command}_PRM_SET {}", fgds_core::offline::json_line(value)));
+        lines.push(format!("R00:00:00 {command}_PRM_SET {}", groundkit_core::offline::json_line(value)));
         if save {
             lines.push(format!("R00:00:00 {command}_PRM_SAVE"));
         }
@@ -222,7 +222,7 @@ fn dictionary_arg() -> Arg {
 fn dictionary_path(args: &ArgMatches, env: &CliEnv) -> Result<PathBuf> {
     match args.get_one::<String>("dictionary-short") {
         Some(path) => Ok(PathBuf::from(path)),
-        None => fgds_core::offline::dictionary_path(env),
+        None => groundkit_core::offline::dictionary_path(env),
     }
 }
 
@@ -238,7 +238,7 @@ fn finish(result: std::result::Result<(), String>) -> Result<ExitCode> {
     Ok(match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            fgds_core::err!("{message}");
+            groundkit_core::err!("{message}");
             ExitCode::FAILURE
         }
     })
@@ -253,10 +253,10 @@ fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path,
     } else if !dictionary.exists() {
         format!("Unable to find {}", dictionary.display())
     } else {
-        fgds_core::out!("{verb} {} to {} (format: .{format})", input.display(), output.display());
+        groundkit_core::out!("{verb} {} to {} (format: .{format})", input.display(), output.display());
         return None;
     };
-    fgds_core::err!("{refused}");
+    groundkit_core::err!("{refused}");
     Some(ExitCode::FAILURE)
 }
 
@@ -266,7 +266,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> std::result::Result<(), String> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(failed)?;
     let resolved = parent.canonicalize().map_err(failed)?.join(path.file_name().unwrap_or_default());
-    fgds_core::out!("Done, writing to {}", resolved.display());
+    groundkit_core::out!("Done, writing to {}", resolved.display());
     std::fs::write(path, bytes).map_err(failed)
 }
 
@@ -311,7 +311,7 @@ impl Subcommand for WriteCommand {
             return Ok(refused);
         }
         finish((|| {
-            let bytes = fgds_core::offline::read_file(&input)?;
+            let bytes = groundkit_core::offline::read_file(&input)?;
             let file = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
             let dict = ParamDictionary::load(&dictionary)?;
             let values = dict.select(&file, args.get_flag("defaults"))?;
@@ -356,7 +356,7 @@ impl Subcommand for DecodeCommand {
             return Ok(refused);
         }
         finish((|| {
-            let bytes = fgds_core::offline::read_file(&input)?;
+            let bytes = groundkit_core::offline::read_file(&input)?;
             let dict = ParamDictionary::load(&dictionary)?;
             let values = dict.from_dat(&bytes)?;
             let text = match format {

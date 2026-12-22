@@ -1,6 +1,6 @@
 # Architecture
 
-How `fgds` is built. What it must do is in [requirements.md](requirements.md) (the identifiers such as `STO-9`
+How `fprime-gk` is built. What it must do is in [requirements.md](requirements.md) (the identifiers such as `STO-9`
 name its rows); how to extend it is in [plugins.md](plugins.md).
 
 ## Overview
@@ -21,13 +21,13 @@ flowchart LR
     RT[Routes]
     TAB[Tabs]
   end
-  subgraph Core[fgds-core]
+  subgraph Core[groundkit-core]
     RTR[Router]
     PIPE[Record pipeline: number, store, then broadcast]
     UP[Uplink service]
     STAT[Status]
   end
-  subgraph Shell[fgds-shell]
+  subgraph Shell[groundkit-shell]
     API[Record API, stream, page]
   end
   FSW <--> AD
@@ -51,26 +51,26 @@ flowchart LR
 The crates, each depending only on those to its left:
 
 ```
-fgds-dictionary  →  fgds-core  →  fgds-shell, fgds-client  →  plugins/*  →  fgds
+groundkit-dictionary  →  groundkit-core  →  groundkit-shell, groundkit-client  →  plugins/*  →  fprime-gk
 ```
 
-A plugin uses `fgds-core`. `online`, `repl` and `files` also use `fgds-client`, for their subcommands that
+A plugin uses `groundkit-core`. `online`, `repl` and `files` also use `groundkit-client`, for their subcommands that
 talk to a running GDS: `url_arg()` is their `--url`, `Client::for_cli` the client of the GDS it names or of the
-configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS. No plugin uses `fgds-shell`, except in its tests.
+configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS. No plugin uses `groundkit-shell`, except in its tests.
 
 | Crate | Content |
 |---|---|
-| `crates/fgds-dictionary` | The dictionary model; encoding and decoding of F Prime types; command argument encoding |
-| `crates/fgds-core` | Records, pipeline, router, uplink service, status, configuration, registry, the extension-point traits (`plugin.rs`), test doubles (`testing`), and what several plugins share (`offline`: dictionary file handling, sequence JSON, checksum) |
-| `crates/fgds-shell` | The web server: record API, WebSocket stream, the page and its shared modules |
-| `crates/fgds-client` | The client of the HTTP API and of the WebSocket stream that the subcommands for a running GDS use |
-| `crates/fgds` | `Gds::builder` and the stock binary: the one place that lists the plugins |
+| `crates/groundkit-dictionary` | The dictionary model; encoding and decoding of F Prime types; command argument encoding |
+| `crates/groundkit-core` | Records, pipeline, router, uplink service, status, configuration, registry, the extension-point traits (`plugin.rs`), test doubles (`testing`), and what several plugins share (`offline`: dictionary file handling, sequence JSON, checksum) |
+| `crates/groundkit-shell` | The web server: record API, WebSocket stream, the page and its shared modules |
+| `crates/groundkit-client` | The client of the HTTP API and of the WebSocket stream that the subcommands for a running GDS use |
+| `crates/groundkit` | `Gds::builder` and the stock binary: the one place that lists the plugins |
 | `plugins/*` | One crate per feature, holding its backend, routes, tab and subcommands. Omitting the crate removes the feature |
-| `python/fgds_client` | Python client and pytest fixture ([python-client.md](python-client.md)) |
+| `python/fprime_groundkit` | Python client and pytest fixture ([python-client.md](python-client.md)) |
 | `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
 
 `scripts/check.sh` reads the crate graph and fails when a plugin depends on another plugin. That rule is what
-lets a project leave any plugin out, and it is why a helper that two plugins need lives in `fgds-core` and
+lets a project leave any plugin out, and it is why a helper that two plugins need lives in `groundkit-core` and
 not in one of them.
 
 ## What is a plugin
@@ -89,7 +89,7 @@ not in one of them.
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
 configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
-cannot work without (`Manifest::requires_kinds`, `requires_routes`); `fgds run` and `fgds check` refuse a set
+cannot work without (`Manifest::requires_kinds`, `requires_routes`); `fprime-gk run` and `fprime-gk check` refuse a set
 in which one is missing.
 
 ## What is not a plugin
@@ -100,12 +100,12 @@ in which one is missing.
 | Router | A lookup table built at start from the match rules of the decoders. A rule with metadata conditions wins over a packet type alone; two rules that can match the same packet with equal precedence fail the start. A packet no rule matches is recorded. Projects change what goes where by registering decoders |
 | Dictionary library | Every decoder, encoder and tool needs the same typed model, and it appears in trait signatures |
 | Server shell | Every route passes through it (body size limit, JSON errors, security headers, containment), and the page host and the stream are needed before any tab exists |
-| `fgds run`, `fgds check`, the launcher of the flight application | They compose and start the plugins |
+| `fprime-gk run`, `fprime-gk check`, the launcher of the flight application | They compose and start the plugins |
 
 ## Records
 
 The record is the only data model shared by plugins, storage, the API, the page and Python
-(`crates/fgds-core/src/record.rs`):
+(`crates/groundkit-core/src/record.rs`):
 
 | Field | Meaning |
 |---|---|
@@ -167,7 +167,7 @@ and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sen
 
 Start order: configuration and dictionary; `register` of every plugin and the conflict checks; storage open and
 a new run; handlers; the web server; the link, last; then the flight application, when one is named. Stop is the
-reverse and ends with a storage flush. `fgds check` does everything up to the conflict checks and prints what
+reverse and ends with a storage flush. `fprime-gk check` does everything up to the conflict checks and prints what
 would start.
 
 | Fault | What happens |
@@ -180,7 +180,7 @@ would start.
 | Storage failure, full disk, commit that hangs | The failure path of the pipeline, above |
 | Plugin code that blocks without yielding | A handler stalls itself only. A decoder or framing layer stalls the link; this is not detected |
 
-With `--read-only` (and `fgds run --replay`) the storage is opened without starting a run, the link and the
+With `--read-only` (and `fprime-gk run --replay`) the storage is opened without starting a run, the link and the
 handlers are not started, and publishing is refused.
 
 SQLite is synchronous: `storage-sqlite` owns one writer thread and four read connections and never runs a
@@ -204,7 +204,7 @@ export default { element: "notes-tab" };
 `live: true` in that object says the tab works on the live GDS only: while a stored run is shown, the shell
 puts a panel with that reason in its place. An optional `setup(gds)` is called once, before any tab is shown.
 
-The shell (`crates/fgds-shell/ui/shell.js`) sets the property `gds` of every tab element:
+The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of every tab element:
 
 | Member | Purpose |
 |---|---|
@@ -218,7 +218,7 @@ The shell (`crates/fgds-shell/ui/shell.js`) sets the property `gds` of every tab
 | `gds.settings` | Values kept by the browser across reloads |
 | `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |
 
-`<gds-table>` (`crates/fgds-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
+`<gds-table>` (`crates/groundkit-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
 column choice and CSV export. The shared style sheet (`shell.css`) defines the colours as variables for the
 light and the dark theme; a tab uses the variables and no colour of its own.
 
@@ -232,8 +232,8 @@ not used anywhere.
 
 Every dependency of every crate is a line of `[workspace.dependencies]` in `Cargo.toml`, and a crate names it
 with `workspace = true` (MNT-5 of [requirements.md](requirements.md)); `scripts/check-manifests.py`, run by
-`scripts/check.sh fast`, refuses any other. The packages of the plugins are named `fgds-<directory>`
-(`plugins/events` is `fgds-events`); the name of a plugin in its manifest, which `without("events")` and the
+`scripts/check.sh fast`, refuses any other. The packages of the plugins are named `groundkit-<directory>`
+(`plugins/events` is `groundkit-events`); the name of a plugin in its manifest, which `without("events")` and the
 configuration file use, has no prefix. What the main
 dependencies are for:
 
@@ -245,7 +245,7 @@ dependencies are for:
 | Command line | `clap` |
 | JSON, configuration file | `serde`, `serde_json`, `toml` |
 | HTTP and WebSocket client of the command-line tools | `reqwest`, `tokio-tungstenite` |
-| Prompt and panes of `fgds repl` and `fgds tui` | `rustyline`, `ratatui` with `crossterm`, `unicode-width` |
+| Prompt and panes of `fprime-gk repl` and `fprime-gk tui` | `rustyline`, `ratatui` with `crossterm`, `unicode-width` |
 | Logging, errors | `tracing`, `thiserror` |
 | Checksums, hashes, time, base64 | `crc`, `sha2`, `time`, `base64` |
 | Signals, terminal modes, file locks, serial ports | `rustix` |
@@ -254,11 +254,11 @@ dependencies are for:
 | Streams, in the client | `futures-util` |
 
 `reqwest` is kept, without TLS and with its `json` feature only: the client of `hyper-util` would take its
-packages out of the tree only if the route tests of four crates stopped using it too, and `fgds-client` would
+packages out of the tree only if the route tests of four crates stopped using it too, and `groundkit-client` would
 then build URLs, queries and bodies by hand.
 
 The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
-are re-exported by `fgds-core`; a plugin uses them through it.
+are re-exported by `groundkit-core`; a plugin uses them through it.
 
 ## Decisions
 

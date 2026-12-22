@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "fgds-client"
+name = "fprime-groundkit"
 version = "0.1.0"
-description = "Python client and pytest fixture for the fgds ground data system"
+description = "Python client and pytest fixture for the fprime-gk ground data system"
 requires-python = ">=3.12"
 dependencies = []
 
@@ -13,10 +13,10 @@ dependencies = []
 test = ["pytest"]
 
 [project.entry-points.pytest11]
-fgds = "fgds_client.pytest_plugin"
+fprime_groundkit = "fprime_groundkit.pytest_plugin"
 
 [tool.setuptools]
-packages = ["fgds_client"]
+packages = ["fprime_groundkit"]
 
 [tool.setuptools.package-data]
-fgds_client = ["py.typed"]
+fprime_groundkit = ["py.typed"]

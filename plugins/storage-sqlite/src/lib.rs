@@ -6,9 +6,9 @@
 //! The journal is the write-ahead log, synchronised at every commit: a batch survives a
 //! killed process and a power loss once `append` returns.
 
-use fgds_core::bytes::Bytes;
-use fgds_core::serde_json::{self, Value};
-use fgds_core::{
+use groundkit_core::bytes::Bytes;
+use groundkit_core::serde_json::{self, Value};
+use groundkit_core::{
     async_trait, Error, FlightTime, KindSpec, Manifest, MetaValue, OptionSpec, PacketMeta, Page, Plugin, PluginConfig,
     Query, Record, Registry, Result, RunInfo, Storage, StorageConfig, StorageInfo, Timestamp,
 };

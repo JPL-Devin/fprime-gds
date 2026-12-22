@@ -1,8 +1,8 @@
 //! Reading a `.dat` file.
 
 use crate::{checksum, Param, ParamDictionary, DELIMITER, ID_SIZE};
-use fgds_core::dictionary::Reader;
-use fgds_core::serde_json::Value;
+use groundkit_core::dictionary::Reader;
+use groundkit_core::serde_json::Value;
 
 fn be32(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0, |acc, b| (acc << 8) | u32::from(*b))
@@ -57,7 +57,7 @@ pub(crate) fn from_dat<'a>(dict: &'a ParamDictionary, dat: &[u8]) -> Result<Vec<
         let decoded = dict.types.decode(&param.ty, &mut reader).map_err(|e| {
             format!("Failed to deserialize parameter {name} (id={id}, type={}): {}", param.ty.name(), e.0)
         })?;
-        let decoded = fgds_core::dictionary::exact(&param.ty, decoded);
+        let decoded = groundkit_core::dictionary::exact(&param.ty, decoded);
         params.push((param, decoded));
         offset += value_size;
     }

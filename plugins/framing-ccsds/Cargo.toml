@@ -1,5 +1,5 @@
 [package]
-name = "fgds-framing-ccsds"
+name = "groundkit-framing-ccsds"
 description = "CCSDS framing layers: Space Packets, TM frames down, TC frames up"
 version.workspace = true
 edition.workspace = true
@@ -11,8 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
-fgds-dictionary = { workspace = true }
+groundkit-core = { workspace = true }
+groundkit-dictionary = { workspace = true }
 bytes = { workspace = true }
 crc = { workspace = true }
 tracing = { workspace = true }

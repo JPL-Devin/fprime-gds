@@ -1,7 +1,7 @@
 //! The Advanced tab. It has no route of its own: the tab reads the status, version, kind
 //! and run routes of the core API, and keeps its settings in the browser.
 
-use fgds_core::{Manifest, Plugin, Registry, Result, UiBundle};
+use groundkit_core::{Manifest, Plugin, Registry, Result, UiBundle};
 
 const FILES: &[(&str, &[u8])] = &[("advanced.js", include_bytes!("../ui/advanced.js"))];
 

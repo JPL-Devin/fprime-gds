@@ -1,6 +1,6 @@
-use fgds_core::serde_json::json;
-use fgds_core::testing::FakeGds;
-use fgds_core::{Dictionary, FlightTime};
+use groundkit_core::serde_json::json;
+use groundkit_core::testing::FakeGds;
+use groundkit_core::{Dictionary, FlightTime};
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 /// Time tag: base 2, context 0, 100 s, 7 µs.
@@ -17,7 +17,7 @@ fn event(id: u16, args: &[u8]) -> Vec<u8> {
 #[tokio::test]
 async fn events_are_decoded_with_their_arguments_and_text() {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    let gds = FakeGds::start(&[&fgds_events::EventsPlugin], dictionary).await.unwrap();
+    let gds = FakeGds::start(&[&groundkit_events::EventsPlugin], dictionary).await.unwrap();
     gds.receive(&event(512, &[])).await;
     gds.receive(&event(513, &[1, 0x01, 0xFF])).await;
     gds.receive(&event(999, &[])).await; // not in the dictionary
@@ -56,7 +56,7 @@ async fn events_are_decoded_with_their_arguments_and_text() {
 #[tokio::test]
 async fn several_events_in_one_packet_are_each_a_record() {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    let gds = FakeGds::start(&[&fgds_events::EventsPlugin], dictionary).await.unwrap();
+    let gds = FakeGds::start(&[&groundkit_events::EventsPlugin], dictionary).await.unwrap();
     let mut packet = event(512, &[]);
     packet.extend(&event(513, &[1, 0x01, 0xFF])[2..]);
     gds.receive(&packet).await;

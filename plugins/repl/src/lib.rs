@@ -1,7 +1,7 @@
-//! `fgds repl`: a prompt on a running GDS. Events, channel samples and the commands of other
+//! `fprime-gk repl`: a prompt on a running GDS. Events, channel samples and the commands of other
 //! clients are printed above the prompt while a line is typed. Everything goes through the
 //! public HTTP and WebSocket API: a command is checked, encoded and recorded by the GDS, as
-//! with `fgds command-send`.
+//! with `fprime-gk command-send`.
 
 mod complete;
 mod filter;
@@ -12,11 +12,11 @@ mod tui;
 
 use base64::Engine;
 use complete::Names;
-use fgds_client::{Client, ClientError, StreamMessage};
-use fgds_core::clap::ArgMatches;
-use fgds_core::kinds::{self, EventBody};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result};
+use groundkit_client::{Client, ClientError, StreamMessage};
+use groundkit_core::clap::ArgMatches;
+use groundkit_core::kinds::{self, EventBody};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result};
 use filter::Filter;
 use line::Line;
 use std::sync::{Arc, Mutex};
@@ -124,7 +124,7 @@ async fn follow(
         let at = match stream.next().await? {
             StreamMessage::Record(record) => {
                 on(Some(&record));
-                fgds_client::seq(&record["seq"])
+                groundkit_client::seq(&record["seq"])
             }
             StreamMessage::Live(at) => at,
             StreamMessage::Lagged(last) => {
@@ -221,7 +221,7 @@ fn restore_on_signal(restore: impl FnOnce() + Send + 'static) {
     use tokio::signal::unix::{signal, SignalKind};
     let (ready, waits) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = fgds_client::block_on(async {
+        let _ = groundkit_client::block_on(async {
             let (got, mut signals) = tokio::sync::mpsc::channel(1);
             let kinds = [
                 SignalKind::terminate(),
@@ -250,7 +250,7 @@ fn restore_on_signal(restore: impl FnOnce() + Send + 'static) {
     let _ = waits.recv();
 }
 
-const PROMPT: &str = "fgds> ";
+const PROMPT: &str = "fprime-gk> ";
 
 struct Session {
     api: Client,
@@ -262,7 +262,7 @@ struct Session {
 impl Session {
     /// Reads the dictionary of the GDS at `--url`; `name` is the subcommand, for the client name.
     fn open(name: &str, args: &ArgMatches, env: &CliEnv) -> Result<Session> {
-        let api = Client::for_cli(args, env, &format!("fgds-{name}-{}", std::process::id()))?;
+        let api = Client::for_cli(args, env, &format!("groundkit-{name}-{}", std::process::id()))?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
         let dictionary = runtime.block_on(async {
             api.check_version().await?;
@@ -320,7 +320,7 @@ impl Session {
             Line::RawUplink(bytes) => {
                 let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
                 match self.runtime.block_on(self.api.post("/raw", &[], &json!({"data": data}))) {
-                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), fgds_core::hex(&bytes))],
+                    Ok(_) => vec![format!("sent {} bytes as one packet: {}", bytes.len(), groundkit_core::hex(&bytes))],
                     Err(error) => vec![unsent(&error)],
                 }
             }
@@ -343,7 +343,7 @@ impl Session {
                 }
                 Err(error) => return vec![unsent(&error)],
             };
-            let Some(seq) = fgds_client::seq(&sent["seq"]) else { return vec!["sent".to_string()] };
+            let Some(seq) = groundkit_client::seq(&sent["seq"]) else { return vec!["sent".to_string()] };
             // The record itself: the first after the one before it, or the first of all.
             let after = seq.checked_sub(1).map(|before| before.to_string());
             let mut query = vec![("kind", kinds::COMMAND), ("limit", "1")];
@@ -395,12 +395,12 @@ mod tests {
         let answer =
             |status, message: &str| ClientError::Status { status, code: "code".into(), message: message.into() };
         assert!(unsent(&ClientError::NoServer("no GDS answers".into())).starts_with("not sent: "));
-        let wrong = answer(fgds_client::StatusCode::UNPROCESSABLE_ENTITY, "unknown command X");
+        let wrong = answer(groundkit_client::StatusCode::UNPROCESSABLE_ENTITY, "unknown command X");
         assert_eq!(unsent(&wrong), "not sent: unknown command X");
         let late = unsent(&ClientError::Protocol("the GDS did not answer: timed out".into()));
         assert!(late.starts_with("no answer, it may have been sent: "), "{late}");
         assert_eq!(
-            unsent(&answer(fgds_client::StatusCode::SERVICE_UNAVAILABLE, "link down")),
+            unsent(&answer(groundkit_client::StatusCode::SERVICE_UNAVAILABLE, "link down")),
             "refused: 503 Service Unavailable: link down"
         );
     }

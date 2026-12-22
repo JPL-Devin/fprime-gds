@@ -1,10 +1,10 @@
 //! What is printed: received events and channel samples, and the definitions of the dictionary. A text
 //! line for a person; with `--json` the record of the API, or the definition of the dictionary, on one line.
 
-use fgds_core::clap::ArgMatches;
-use fgds_core::kinds::{self, ChannelBody, EventBody};
-use fgds_core::serde_json::Value;
-use fgds_core::Dictionary;
+use groundkit_core::clap::ArgMatches;
+use groundkit_core::kinds::{self, ChannelBody, EventBody};
+use groundkit_core::serde_json::Value;
+use groundkit_core::Dictionary;
 
 /// One printed item.
 pub struct Item {
@@ -12,7 +12,7 @@ pub struct Item {
     pub name: String,
     /// As decoded: what `--search` reads.
     text: String,
-    /// What is printed: `text` with its control characters written out (`fgds_core::visible`).
+    /// What is printed: `text` with its control characters written out (`groundkit_core::visible`).
     shown: String,
     json: String,
 }
@@ -32,7 +32,7 @@ fn dumps(value: &Value) -> String {
 impl Item {
     /// An item of one line.
     fn new(id: u64, name: String, text: String, json: String) -> Item {
-        let shown = fgds_core::visible(&text).into_owned();
+        let shown = groundkit_core::visible(&text).into_owned();
         Item { id, name, text, shown, json }
     }
 
@@ -64,10 +64,10 @@ impl Item {
         let id = record["id"].as_u64().unwrap_or(0);
         if record["kind"] == kinds::EVENT {
             let name = kinds::read::<EventBody>(&record["body"]).name;
-            return Item::new(id, name, fgds_core::event_line(record), dumps(record));
+            return Item::new(id, name, groundkit_core::event_line(record), dumps(record));
         }
         let body: ChannelBody = kinds::read(&record["body"]);
-        let (time, raw) = fgds_core::flight_time_text(&record["flight_time"]);
+        let (time, raw) = groundkit_core::flight_time_text(&record["flight_time"]);
         let line = format!("{time}: {} ({id}) {raw} {}", body.name, body.display_text);
         Item::new(id, body.name, line, dumps(record))
     }
@@ -111,7 +111,7 @@ pub fn commands(dictionary: &Dictionary) -> Vec<Item> {
         let (name, opcode) = (c.name.clone(), c.opcode);
         let mut lines = format!("{name} ({opcode}) | Takes {} arguments.\n", c.params.len());
         // The same lines with the texts of the dictionary made visible, each on its line.
-        let v = fgds_core::visible;
+        let v = groundkit_core::visible;
         let mut shown = format!("{} ({opcode}) | Takes {} arguments.\n", v(&name), c.params.len());
         if !c.description.is_empty() {
             lines += &format!("Description: {}\n", c.description);
@@ -197,7 +197,7 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     fn written() -> Value {
         let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
@@ -238,7 +238,7 @@ mod tests {
         );
         // The JSON is the record, in ASCII.
         assert!(item.line(true).is_ascii() && item.line(true).contains("\\u2028"));
-        assert_eq!(fgds_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
+        assert_eq!(groundkit_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
     }
 
     #[test]
@@ -248,7 +248,7 @@ mod tests {
             "flight_time": {"base": 1, "context": 3, "seconds": 12, "microseconds": 5}});
         let item = Item::from_record(&record);
         assert_eq!(item.line(false), "TB_PROC_TIME: 12.000005s, context=3: a.b.Count (7) (1(3)-12:5) 9 m");
-        assert_eq!(fgds_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
+        assert_eq!(groundkit_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
     }
 
     #[test]
@@ -264,7 +264,7 @@ mod tests {
             "a.b.GO (16) | Takes 2 arguments.\nDescription: Go\n\tspeed (U8): How fast\n\tmode (a.Mode): --no description--\n"
         );
         assert_eq!(
-            fgds_core::serde_json::from_str::<Value>(&commands[1].line(true)).unwrap(),
+            groundkit_core::serde_json::from_str::<Value>(&commands[1].line(true)).unwrap(),
             written()["commands"][0]
         );
     }

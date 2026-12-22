@@ -2,16 +2,16 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use fgds_client::{seq, Client, StreamMessage};
-use fgds_core::serde_json::Value;
-use fgds_core::{Error, Result};
+use groundkit_client::{seq, Client, StreamMessage};
+use groundkit_core::serde_json::Value;
+use groundkit_core::{Error, Result};
 
 const PAGE: &str = "1000";
 
 /// A base64 packet of the API in hexadecimal.
 pub fn hex(packet: &str) -> Result<String> {
     let bytes = STANDARD.decode(packet).map_err(|_| Error::Invalid("the packet is not base64".into()))?;
-    Ok(fgds_core::hex(&bytes))
+    Ok(groundkit_core::hex(&bytes))
 }
 
 /// Stored records of `kind` after `*after`, up to `until` when given, in the order of their
@@ -117,7 +117,7 @@ fn by_flight_time(records: &mut [Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     #[test]
     fn a_base64_packet_is_shown_in_hexadecimal() {

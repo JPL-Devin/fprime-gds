@@ -2,13 +2,13 @@
 //! (`gds`) for what the GDS itself reports (decode errors, unknown packets, discarded
 //! bytes, plugin faults, storage gaps). Routes `/logs` and `/logs/:name`, and the Logs tab.
 
-use fgds_core::axum::extract::{Path, Query as UrlQuery, State};
-use fgds_core::axum::http::{header, StatusCode};
-use fgds_core::axum::response::{IntoResponse, Response};
-use fgds_core::axum::routing::get;
-use fgds_core::axum::{Json, Router};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{ApiError, Context, Manifest, Plugin, Query, Record, Registry, Result, Routes, UiBundle};
+use groundkit_core::axum::extract::{Path, Query as UrlQuery, State};
+use groundkit_core::axum::http::{header, StatusCode};
+use groundkit_core::axum::response::{IntoResponse, Response};
+use groundkit_core::axum::routing::get;
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{ApiError, Context, Manifest, Plugin, Query, Record, Registry, Result, Routes, UiBundle};
 use std::collections::HashMap;
 
 const FILES: &[(&str, &[u8])] = &[("logs.js", include_bytes!("../ui/logs.js"))];
@@ -101,7 +101,7 @@ async fn lines(
 }
 
 /// One record as one line: ground time, kind, then what the body holds, with the control
-/// characters of the data written out (`fgds_core::visible`): a record never spans lines.
+/// characters of the data written out (`groundkit_core::visible`): a record never spans lines.
 pub fn line(record: &Record) -> String {
     let mut out = format!("{} {}", record.ground_time.to_iso(), record.kind);
     if let Some(t) = record.flight_time {
@@ -120,7 +120,7 @@ pub fn line(record: &Record) -> String {
     let rest = match (text("display_text"), body) {
         (Some(display), _) => display.to_string(),
         (None, Some(b)) => {
-            let other: fgds_core::serde_json::Map<String, Value> = b
+            let other: groundkit_core::serde_json::Map<String, Value> = b
                 .iter()
                 .filter(|(k, _)| !["name", "severity", "outcome"].contains(&k.as_str()))
                 .map(|(k, v)| (k.clone(), v.clone()))
@@ -137,13 +137,13 @@ pub fn line(record: &Record) -> String {
         out += ": ";
         out += &rest;
     }
-    fgds_core::visible(&out).into_owned()
+    groundkit_core::visible(&out).into_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::{FlightTime, Timestamp};
+    use groundkit_core::{FlightTime, Timestamp};
 
     #[test]
     fn a_record_is_one_line() {

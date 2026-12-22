@@ -5,8 +5,8 @@ use crate::{
     downlink_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_DOWNLINK, KIND_PACKET,
     KIND_PROBLEM, PARTIAL,
 };
-use fgds_core::serde_json::json;
-use fgds_core::{async_trait, Context, Filter, Handler, NewRecord, RecordStream, Result};
+use groundkit_core::serde_json::json;
+use groundkit_core::{async_trait, Context, Filter, Handler, NewRecord, RecordStream, Result};
 use std::io::SeekFrom;
 use std::sync::Arc;
 use tokio::fs::File;
@@ -326,7 +326,7 @@ async fn keep(part: &std::path::Path, directory: &std::path::Path, name: &str) -
 mod tests {
     #[tokio::test]
     async fn a_finished_file_never_replaces_an_earlier_one() {
-        let dir = std::env::temp_dir().join(format!("fgds-keep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("groundkit-keep-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let part = dir.join(super::PARTIAL).join("a.bin");
         std::fs::create_dir_all(part.parent().unwrap()).unwrap();

@@ -2,15 +2,15 @@
 //! and the routes that send a command and list the command definitions.
 
 use base64::Engine;
-use fgds_core::axum::extract::{Query, State};
-use fgds_core::axum::http::HeaderMap;
-use fgds_core::axum::routing::{get, post};
-use fgds_core::axum::{Json, Router};
-use fgds_core::dictionary::Type;
-use fgds_core::kinds::{self, CommandBody};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::UiBundle;
-use fgds_core::{
+use groundkit_core::axum::extract::{Query, State};
+use groundkit_core::axum::http::HeaderMap;
+use groundkit_core::axum::routing::{get, post};
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::dictionary::Type;
+use groundkit_core::kinds::{self, CommandBody};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::UiBundle;
+use groundkit_core::{
     ApiError, Context, Dictionary, Encoded, Encoder, FieldSpec, FieldType, KindSpec, Manifest, PacketType, Plugin,
     Registry, Result, Routes, ValidationError,
 };
@@ -75,7 +75,7 @@ async fn send(
         let packet = base64::engine::general_purpose::STANDARD.encode(&encoded.packet);
         return Ok(Json(json!({"dry_run": true, "packet": packet, "command": encoded.body})));
     }
-    let client = headers.get("x-fgds-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
+    let client = headers.get("x-groundkit-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
     let sent = ctx.uplink.send(REQUEST, &request, client).await?;
     Ok(Json(json!({"seq": sent.seq.to_string(), "entity": sent.entity})))
 }

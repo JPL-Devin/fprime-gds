@@ -1,5 +1,5 @@
 """The `Ref` integration tests of F Prime (`TestDeploymentsProject/Ref/test/int`, unchanged) run against
-`fgds` through the `fprime_test_api` fixture of `fgds_client`."""
+`fprime-gk` through the `fprime_test_api` fixture of `fprime_groundkit`."""
 import os
 import re
 import shutil
@@ -38,22 +38,22 @@ def lost_by_ref(out, failed):
     return sorted(t for t in printed - received if any(start <= t[0] + t[1] / 1e6 < end for start, end in spans))
 
 
-def test_ref_integration_tests_of_fprime_pass(fgds_bin, ref_bin, dictionary, fprime_venv, out, monkeypatch):
+def test_ref_integration_tests_of_fprime_pass(groundkit_bin, ref_bin, dictionary, fprime_venv, out, monkeypatch):
     source = Path(ref_bin).parents[5] / "TestDeploymentsProject" / "Ref" / "test" / "int"
     tests = f"{out}/int"
     shutil.copytree(source, tests)
-    with flight(fgds_bin, ref_bin, dictionary, out) as gds:
+    with flight(groundkit_bin, ref_bin, dictionary, out) as gds:
         def run_tests(names, *more):
             return subprocess.run(
-                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "fgds_client.pytest_plugin", "--rootdir", ".",
-                 "-v", "-rs", "--fgds-url", gds.url, "--fgds-logs", f"{out}/logs",
+                [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "fprime_groundkit.pytest_plugin", "--rootdir", ".",
+                 "-v", "-rs", "--groundkit-url", gds.url, "--groundkit-logs", f"{out}/logs",
                  "--deployment-config", "int_config.json", "--dictionary", dictionary, *more, *names],
                 cwd=tests,
             ).returncode
 
         # The environment of those tests is set here rather than handed over: a failure prints what it was handed.
         monkeypatch.setenv("PYTHONPATH", str(ROOT / "python"))
-        monkeypatch.setenv("FGDS", fgds_bin)
+        monkeypatch.setenv("FPRIME_GK", groundkit_bin)
         # fprime-seqgen, which the tests call, is in the environment of F Prime.
         monkeypatch.setenv("PATH", f"{fprime_venv}/bin" + os.pathsep + os.environ["PATH"])
 

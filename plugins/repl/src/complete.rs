@@ -1,8 +1,8 @@
 //! Tab completion from the dictionary of the GDS.
 
 use crate::line::WORDS;
-use fgds_core::dictionary::Type;
-use fgds_core::Dictionary;
+use groundkit_core::dictionary::Type;
+use groundkit_core::Dictionary;
 
 /// The names of a dictionary, sorted.
 #[derive(Default)]
@@ -96,7 +96,7 @@ impl Names {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     fn names() -> Names {
         let u32 = json!({"name": "U32", "kind": "integer", "size": 32, "signed": false});

@@ -1,5 +1,5 @@
 //! Compiler for classic `Svc::CmdSequencer` sequence files: the function of `fprime-seqgen`
-//! (SEQ-1, CLI-5), as a library and as the `fgds seqgen` subcommand.
+//! (SEQ-1, CLI-5), as a library and as the `fprime-gk seqgen` subcommand.
 //!
 //! The result is the binary `fprime-seqgen` writes for a valid file (`fixtures/sequences`), and an
 //! error naming the file and line for every file that is refused.
@@ -7,17 +7,17 @@
 pub mod parser;
 pub mod time;
 
-pub use fgds_core::offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
+pub use groundkit_core::offline::{dictionary_path, json_line, load_dictionary, read_dictionary_json, read_file, MAX_INPUT};
 
-use fgds_core::axum::extract::State;
-use fgds_core::axum::http::StatusCode;
-use fgds_core::axum::routing::post;
-use fgds_core::axum::{Json, Router};
-use fgds_core::clap::{Arg, ArgAction, ArgMatches, Command};
-use fgds_core::dictionary::Type;
-use fgds_core::serde_json::json;
-use fgds_core::serde_json::Value;
-use fgds_core::{
+use groundkit_core::axum::extract::State;
+use groundkit_core::axum::http::StatusCode;
+use groundkit_core::axum::routing::post;
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::dictionary::Type;
+use groundkit_core::serde_json::json;
+use groundkit_core::serde_json::Value;
+use groundkit_core::{
     ApiError, CliEnv, Context, Dictionary, Manifest, Plugin, Registry, Result, Routes, Subcommand, UiBundle,
 };
 use std::path::{Path, PathBuf};
@@ -151,12 +151,12 @@ pub fn check(text: &str, dict: &Dictionary, timebase: u32, all_errors: bool) -> 
         .map_err(|_| whole(format!("time base {timebase:#x} does not fit the time base field")))?;
     put(dict, "FwTimeContextStoreType", Type::U8, 0xFF, &mut out).map_err(whole)?;
     out.extend_from_slice(&records);
-    let crc = fgds_core::crc32(&out);
+    let crc = groundkit_core::crc32(&out);
     out.extend_from_slice(&crc.to_be_bytes());
     Ok(out)
 }
 
-/// `check`, with the errors as the lines `fgds seqgen` prints.
+/// `check`, with the errors as the lines `fprime-gk seqgen` prints.
 ///
 /// `file` is the name of the sequence in the messages. With `continue_on_error` every error of the
 /// file is reported, one per line, instead of the first.
@@ -250,7 +250,7 @@ const UI_FILES: &[(&str, &[u8])] = &[
     ("codemirror/lint.js", include_bytes!("../ui/codemirror/lint.js")),
 ];
 
-/// `{"name", "text"}` gives the binary of `fgds seqgen` for that text, as hexadecimal, with what the
+/// `{"name", "text"}` gives the binary of `fprime-gk seqgen` for that text, as hexadecimal, with what the
 /// tool prints (`output`); a sequence with an error is answered 422 with the message of the tool.
 /// `name` is the path the messages name.
 async fn compile_route(State(ctx): State<Context>, Json(request): Json<Value>) -> Result<Json<Value>, ApiError> {
@@ -307,10 +307,10 @@ impl Subcommand for SeqgenCommand {
         let input = PathBuf::from(args.get_one::<String>("sequence").expect("required"));
         let timebase = match args.get_one::<String>("timebase") {
             None => TIMEBASE_ANY,
-            Some(text) => match fgds_core::dictionary::input::integer(text).and_then(|i| u32::try_from(i).ok()) {
+            Some(text) => match groundkit_core::dictionary::input::integer(text).and_then(|i| u32::try_from(i).ok()) {
                 Some(timebase) => timebase,
                 None => {
-                    fgds_core::out!("Could not parse time base {text}");
+                    groundkit_core::out!("Could not parse time base {text}");
                     return Ok(ExitCode::FAILURE);
                 }
             },
@@ -329,15 +329,15 @@ impl Subcommand for SeqgenCommand {
                 let file = std::path::absolute(&input).unwrap_or_else(|_| input.clone()).display().to_string();
                 for (number, error) in message.split(&format!("\n{file}:")).enumerate() {
                     match number {
-                        0 => fgds_core::out!("{error}"),
-                        _ => fgds_core::out!("{file}:{error}"),
+                        0 => groundkit_core::out!("{error}"),
+                        _ => groundkit_core::out!("{file}:{error}"),
                     }
                 }
                 return Ok(ExitCode::FAILURE);
             }
         };
         if let Err(e) = std::fs::write(&output, &binary) {
-            fgds_core::out!("Encountered problem opening output file '{}': {e}", output.display());
+            groundkit_core::out!("Encountered problem opening output file '{}': {e}", output.display());
             return Ok(ExitCode::FAILURE);
         }
         print!("{}", summary(&binary, timebase));

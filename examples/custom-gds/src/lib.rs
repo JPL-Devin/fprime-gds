@@ -8,18 +8,18 @@
 //! `main.rs` composes them with the default plugins; `bin/conflict.rs` shows the
 //! startup failure when two plugins register the same thing.
 
-use fgds::core::axum::extract::State;
-use fgds::core::axum::routing::get;
-use fgds::core::axum::Json;
-use fgds::core::bytes::{Buf, BufMut, BytesMut};
-use fgds::core::prelude::*;
-use fgds::core::serde_json::{json, Value};
+use groundkit::core::axum::extract::State;
+use groundkit::core::axum::routing::get;
+use groundkit::core::axum::Json;
+use groundkit::core::bytes::{Buf, BufMut, BytesMut};
+use groundkit::core::prelude::*;
+use groundkit::core::serde_json::{json, Value};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 /// Every plugin of this project's GDS; the composition used by `main.rs` and the tests.
-pub fn gds() -> fgds::GdsBuilder {
-    fgds::Gds::builder()
+pub fn gds() -> groundkit::GdsBuilder {
+    groundkit::Gds::builder()
         .with_defaults()
         .without("channels")
         // charts needs the channel records: the GDS refuses to start with one and not the other.
@@ -157,7 +157,7 @@ struct CameraDecoder {
 impl Decoder for CameraDecoder {
     /// Any packet of the camera's application identifier, whatever its first bytes are.
     fn matches(&self) -> PacketMatch {
-        PacketMatch { packet_type: None, meta: vec![(fgds_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
+        PacketMatch { packet_type: None, meta: vec![(groundkit_framing_ccsds::META_APID.into(), MetaValue::U64(self.apid))] }
     }
 
     /// Packet: exposure number (32 bits), temperature in tenths of a degree (16 bits, signed).
@@ -174,7 +174,7 @@ impl Decoder for CameraDecoder {
         let temperature = f64::from(i16::from_be_bytes([high, low])) / 10.0;
         Ok(vec![NewRecord {
             id: Some(exposure),
-            raw: fgds::core::bytes::Bytes::copy_from_slice(packet),
+            raw: groundkit::core::bytes::Bytes::copy_from_slice(packet),
             ..NewRecord::new(CAMERA, json!({"temperature": temperature}))
         }])
     }

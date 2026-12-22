@@ -1,4 +1,4 @@
-"""File uplink and downlink of `fgds` against Ref: what needs flight software that answers.
+"""File uplink and downlink of `fprime-gk` against Ref: what needs flight software that answers.
 
 The routes alone (names refused, packets that are wrong, cancel, pause, a list of packets) are tested in
 `plugins/files/tests/routes.rs` without Ref.
@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from fgds_client import ApiError
+from fprime_groundkit import ApiError
 from lib import wire
 from lib.gds import EVENT, Gds, start_ref
 from lib.process import stop, wait_for
@@ -22,16 +22,16 @@ UPLINKS = [("up.bin", 100_001), ("one.bin", 1), ("empty.bin", 0)]
 
 
 @pytest.fixture(scope="module")
-def gds(fgds_bin, ref_bin, dictionary, module_out):
-    with files_gds(fgds_bin, ref_bin, dictionary, module_out) as gds:
+def gds(groundkit_bin, ref_bin, dictionary, module_out):
+    with files_gds(groundkit_bin, ref_bin, dictionary, module_out) as gds:
         yield gds
         gds.healthy()
 
 
-def test_a_file_given_before_the_link_is_sent_once_ref_connects(fgds_bin, ref_bin, dictionary, out):
+def test_a_file_given_before_the_link_is_sent_once_ref_connects(groundkit_bin, ref_bin, dictionary, out):
     """The queue runs from the start; resume is refused while the link is not connected."""
     prepare(out)
-    gds = Gds(fgds_bin, out, "--files-directory", f"{out}/store", dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--files-directory", f"{out}/store", dictionary=dictionary)
     ref = None
     try:
         queue = gds.client.get("files/uplink")
@@ -87,7 +87,7 @@ def test_a_file_and_a_part_of_a_file_come_down_with_the_bytes_of_the_source(gds)
     assert part["state"] == "finished" and part["problems"] == 0, part
     assert read(f"{gds.store}/downlink/part.bin")[100:] == content("down", DOWN_SIZE)[100:100 + DOWN_SIZE // 4]
 
-    # The route and `fgds files` give the same file.
+    # The route and `fprime-gk files` give the same file.
     listing = gds.client.get("files/downlink")
     assert listing["directory"] == os.path.join(gds.store, "downlink")
     assert {f["name"]: f["size"] for f in listing["files"]}["down.bin"] == DOWN_SIZE
@@ -132,7 +132,7 @@ def test_the_sequence_count_of_file_packets_goes_on_from_both_directions(gds):
 
 
 def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):
-    """`fgds file-uplink` and `fgds files upload`: the lines, the wait and the exit codes of `fprime-cli file-uplink`."""
+    """`fprime-gk file-uplink` and `fprime-gk files upload`: the lines, the wait and the exit codes of `fprime-cli file-uplink`."""
     out = gds.out
     write(f"{out}/local/waited.bin", content("waited.bin", 5000))
     receipt = r"Flight software confirmed receipt: .*FileHandling\.fileUplink\.FileReceived.*Received file %s\n"
@@ -243,9 +243,9 @@ def test_file_content_is_in_files_only(gds):
     assert all(r["entity"] for r in progress)
 
 
-def test_a_link_lost_during_an_uplink_fails_it_and_pauses_the_queue(fgds_bin, ref_bin, dictionary, out):
-    """FIL-4: Ref goes away during an uplink. FIL-1: a queued file is removed with `fgds files cancel`."""
-    with files_gds(fgds_bin, ref_bin, dictionary, out) as gds:
+def test_a_link_lost_during_an_uplink_fails_it_and_pauses_the_queue(groundkit_bin, ref_bin, dictionary, out):
+    """FIL-4: Ref goes away during an uplink. FIL-1: a queued file is removed with `fprime-gk files cancel`."""
+    with files_gds(groundkit_bin, ref_bin, dictionary, out) as gds:
         write(f"{out}/local/big.bin", content("big", 3_000_000))
         write(f"{out}/local/one.bin", content("one", 1))
         upload(gds, "local/big.bin", "--destination", "big.bin")
@@ -265,9 +265,9 @@ def test_a_link_lost_during_an_uplink_fails_it_and_pauses_the_queue(fgds_bin, re
         gds.healthy()
 
 
-def test_an_uplink_the_flight_side_does_not_read_fails_and_the_next_file_is_kept(fgds_bin, dictionary, out):
+def test_an_uplink_the_flight_side_does_not_read_fails_and_the_next_file_is_kept(groundkit_bin, dictionary, out):
     """FIL-5, with a flight side that connects and never reads: its buffers fill, there is no progress."""
-    gds = Gds(fgds_bin, out, "--framing", "fprime", "--files-directory", f"{out}/store", "--files-timeout", "1.5",
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", "--files-directory", f"{out}/store", "--files-timeout", "1.5",
               "--files-cooldown", "0", dictionary=dictionary)
     try:
         flight_side = wait_for("the link", lambda: socket.create_connection(("127.0.0.1", gds.link_port)))

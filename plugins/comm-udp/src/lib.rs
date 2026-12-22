@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use bytes::BytesMut;
-use fgds_core::{
+use groundkit_core::{
     Adapter, Error, LinkReader, LinkWriter, Manifest, OptionSpec, PeerInfo, Plugin, PluginConfig, Registry, Result,
 };
 use std::net::Ipv4Addr;
@@ -58,7 +58,7 @@ struct Options {
 impl Options {
     fn read(cfg: &PluginConfig) -> Result<Options> {
         let address: String = cfg.parse("address")?;
-        fgds_core::options::check_address("address", &address)?;
+        groundkit_core::options::check_address("address", &address)?;
         if address.ends_with(":0") {
             return Err(Error::Config(format!("address: {address:?} names no port to send to")));
         }
@@ -86,7 +86,7 @@ impl Udp {
         let receive = socket((&at.to_string(), port)).map_err(|e| Error::link(format!("udp {at}:{port}: {e}")))?;
         let send = socket(("0.0.0.0", 0)).map_err(|e| Error::link(format!("udp: {e}")))?;
         let risk = "what anyone sends there is taken for data of the spacecraft";
-        let warning = fgds_core::options::exposure_warning("--comm-udp-recv-address", (at, port).into(), risk);
+        let warning = groundkit_core::options::exposure_warning("--comm-udp-recv-address", (at, port).into(), risk);
         Ok(Udp { address: options.address, receive, send, warning })
     }
 }

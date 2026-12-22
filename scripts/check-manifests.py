@@ -29,8 +29,8 @@ for path in sorted(Path(".").glob("*/*/Cargo.toml")):
     # Not on crates.io, and never under a name that is someone else's crate there.
     if package.get("publish") != {"workspace": True}:
         broken.append(f"{path}: does not say publish.workspace = true")
-    if crate.parts[0] != "examples" and not package["name"].startswith("fgds"):
-        broken.append(f"{path}: the name of the package does not start with fgds")
+    if crate.parts[0] != "examples" and not package["name"].startswith("fprime-gk"):
+        broken.append(f"{path}: the name of the package does not start with fprime-gk")
 
     tests = [crate / test["path"] for test in manifest.get("test", []) if "path" in test]
     sources = {

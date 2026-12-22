@@ -13,8 +13,8 @@ TABS = {"commands": "Commanding", "events": "Events", "channels": "Channels", "u
 # The custom element of each tab.
 ELEMENTS = {"commands": "commands-tab", "events": "events-tab", "channels": "channels-tab",
             "dictionary": "dictionary-tab", "logs": "logs-tab", "advanced": "advanced-tab",
-            "uplink": "fgds-uplink", "downlink": "fgds-downlink", "data-products": "data-products-tab",
-            "charts": "charts-tab", "sequences": "fgds-sequences", "dashboard": "dashboard-tab"}
+            "uplink": "groundkit-uplink", "downlink": "groundkit-downlink", "data-products": "data-products-tab",
+            "charts": "charts-tab", "sequences": "groundkit-sequences", "dashboard": "dashboard-tab"}
 HTML = '<img src=x onerror=injected=1><b>x</b>'  # within the 40 characters of the argument
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
 NO_OP_STRING = "CdhCore.cmdDisp.CMD_NO_OP_STRING"

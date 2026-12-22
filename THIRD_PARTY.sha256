@@ -1,4 +1,4 @@
-1783677e7d7d123cbe7920465f9f550827debc33e12e17db8b7e62518fc46e88  crates/fgds-shell/ui/lit.js
+1783677e7d7d123cbe7920465f9f550827debc33e12e17db8b7e62518fc46e88  crates/groundkit-shell/ui/lit.js
 0ee28337f25838a7a5d6b1e8b2b02279ab10e80e17c217a99893a7a717f2ba05  plugins/charts/ui/chart.umd.js
 e98aac5ffa07bae58acd4ff07c4293059f8921c0ae0eba506929d8c6f41c9288  plugins/sequences/ui/codemirror/codemirror.js
 eb494ea972d2661ef86f7f6ac656dd6786d721e49c9c1b46e1eb967e4b6f9bf3  plugins/sequences/ui/codemirror/codemirror.css

@@ -1,4 +1,4 @@
-"""The same file uplinked many times, each time to a fresh fgds and a fresh Ref connected directly or through a relay.
+"""The same file uplinked many times, each time to a fresh fprime-gk and a fresh Ref connected directly or through a relay.
 
 Ref has no flow control for file packets: its file uplink queue holds 10 and a packet that does not
 fit ends Ref with an assert. Every upload must arrive whole, with Ref still running.
@@ -44,11 +44,11 @@ def relay_to(gds_port):
     return server.getsockname()[1]
 
 
-def once(fgds_bin, ref_bin, dictionary, out, relay, options=(), size=SIZE):
+def once(groundkit_bin, ref_bin, dictionary, out, relay, options=(), size=SIZE):
     """One upload to a fresh GDS and Ref: how it ended, whether Ref has the whole file and still runs."""
     data = content("repeat", size)
     write(f"{out}/local/repeat.bin", data)
-    gds = Gds(fgds_bin, out, "--files-directory", f"{out}/store", *options, dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--files-directory", f"{out}/store", *options, dictionary=dictionary)
     ref = None
     try:
         port = relay_to(gds.link_port) if relay else gds.link_port
@@ -72,21 +72,21 @@ def once(fgds_bin, ref_bin, dictionary, out, relay, options=(), size=SIZE):
         gds.stop()
 
 
-def test_a_file_arrives_whole_twenty_times_half_of_them_through_a_relay(fgds_bin, ref_bin, dictionary, out):
-    runs = [once(fgds_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0) for n in range(20)]
+def test_a_file_arrives_whole_twenty_times_half_of_them_through_a_relay(groundkit_bin, ref_bin, dictionary, out):
+    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0) for n in range(20)]
     bad = [(n, run) for n, run in enumerate(runs) if run["crashed"] or not run["equal"] or run["state"] != "finished"]
     assert not bad, f"{len(bad)} of {len(runs)} uploads went wrong: {bad}"
 
 
-def test_a_larger_file_is_sent_at_once_without_a_resume(fgds_bin, ref_bin, dictionary, out):
-    runs = [once(fgds_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0, size=100_003) for n in range(3)]
+def test_a_larger_file_is_sent_at_once_without_a_resume(groundkit_bin, ref_bin, dictionary, out):
+    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0, size=100_003) for n in range(3)]
     bad = [run for run in runs if run["crashed"] or not run["equal"] or run["state"] != "finished"]
     assert not bad, f"100003-byte uploads went wrong: {bad}"
 
 
-def test_only_a_whole_file_is_reported_as_finished(fgds_bin, ref_bin, dictionary, out):
+def test_only_a_whole_file_is_reported_as_finished(groundkit_bin, ref_bin, dictionary, out):
     """Without the pause between packets the relay may hand Ref more packets than its queue holds, and Ref
     then ends (it depends on the machine): whatever happens, finished is said of a whole file only."""
     for n in range(3):
-        run = once(fgds_bin, ref_bin, dictionary, f"{out}/{n}", True, ["--files-cooldown", "0"])
+        run = once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", True, ["--files-cooldown", "0"])
         assert (run["state"] == "finished") == (run["equal"] and not run["crashed"]), run

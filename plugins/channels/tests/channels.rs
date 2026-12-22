@@ -1,13 +1,13 @@
-use fgds_core::serde_json::json;
-use fgds_core::testing::FakeGds;
-use fgds_core::Dictionary;
+use groundkit_core::serde_json::json;
+use groundkit_core::testing::FakeGds;
+use groundkit_core::Dictionary;
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 const TIME: [u8; 11] = [0, 2, 0, 0, 0, 0, 100, 0, 0, 0, 7];
 
 async fn gds() -> FakeGds {
     let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
-    FakeGds::start(&[&fgds_channels::ChannelsPlugin], dictionary).await.unwrap()
+    FakeGds::start(&[&groundkit_channels::ChannelsPlugin], dictionary).await.unwrap()
 }
 
 fn channel(id: u16, value: &[u8]) -> Vec<u8> {
@@ -75,7 +75,7 @@ async fn a_telemetry_packet_becomes_one_sample_per_channel() {
 
     // Current state: the latest sample of each channel.
     gds.receive(&channel(768, &[0, 0, 0, 10])).await;
-    let query = fgds_core::Query { kinds: vec!["fprime.channel".into()], ..Default::default() };
+    let query = groundkit_core::Query { kinds: vec!["fprime.channel".into()], ..Default::default() };
     let latest = gds.core.records.latest(query).await.unwrap().records;
     let got: Vec<_> = latest.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
     assert_eq!(got, [(770, json!("hi")), (769, json!(1.25)), (768, json!(10))]);

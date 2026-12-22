@@ -1,6 +1,6 @@
-# fgds: guide for AI agents
+# F Prime GroundKit: guide for AI agents
 
-`fgds` is a ground data system for F Prime flight software: one process that holds the link, stores every
+`fprime-gk` is a ground data system for F Prime flight software: one process that holds the link, stores every
 record, and serves an HTTP/WebSocket API, a web page and the command-line tools. This file is a router; the
 details are in the documents it links.
 
@@ -9,24 +9,24 @@ details are in the documents it links.
 The page is one client of the API. Everything it does can be done from a terminal, Python or HTTP.
 
 ```sh
-fgds run --deployment <build-artifacts/Linux/Ref> --no-page   # starts the GDS and the flight software
+fprime-gk run --deployment <build-artifacts/Linux/Ref> --no-page   # starts the GDS and the flight software
 curl -s http://127.0.0.1:5000/api/v1/status                   # ready when link.state is "connected"
 ```
 
-For flight software started separately: `fgds run --dictionary <dictionary.json> --no-page`; it connects to
-`127.0.0.1:50000`. `fgds check` prints what would start and starts nothing. SIGINT or SIGTERM stops the GDS
+For flight software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; it connects to
+`127.0.0.1:50000`. `fprime-gk check` prints what would start and starts nothing. SIGINT or SIGTERM stops the GDS
 and the flight software it started. The run is in `logs/<start time>/` (`gds.db`, text logs).
 
 | Task | Command |
 |---|---|
-| Find commands, events, channels | `fgds commands --json`, `fgds events --list --json`, `fgds channels --list --json` |
-| Check a command without sending | `fgds command-send <name> --arguments ... --dry-run` |
-| Send a command | `fgds command-send <component>.<COMMAND> --arguments <a> <b>` |
-| Wait for the next matching event | `fgds events --json --timeout 5 -s <text>` |
-| Read what already happened | `fgds events --json --history --no-follow` |
-| Read telemetry | `fgds channels --json --timeout 5 -s <channel name>` |
-| Uplink a file and wait for the receipt | `fgds file-uplink <file> <destination path>` |
-| Decode a data product | `fgds dp decode -b <file.fdp> -d <dictionary.json>` |
+| Find commands, events, channels | `fprime-gk commands --json`, `fprime-gk events --list --json`, `fprime-gk channels --list --json` |
+| Check a command without sending | `fprime-gk command-send <name> --arguments ... --dry-run` |
+| Send a command | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b>` |
+| Wait for the next matching event | `fprime-gk events --json --timeout 5 -s <text>` |
+| Read what already happened | `fprime-gk events --json --history --no-follow` |
+| Read telemetry | `fprime-gk channels --json --timeout 5 -s <channel name>` |
+| Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| Decode a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` |
 
 What to rely on:
 
@@ -54,7 +54,7 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 In Python ([docs/python-client.md](docs/python-client.md); standard library only, `pip install ./python`):
 
 ```python
-from fgds_client import TestApi
+from fprime_groundkit import TestApi
 
 with TestApi("http://127.0.0.1:5000") as api:
     api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
@@ -68,12 +68,12 @@ There is no sign-in: whoever reaches the port can command the flight software. K
 
 | Path | Holds |
 |---|---|
-| `crates/fgds-core` | Records, pipeline, link, uplink, the plugin traits; no feature |
-| `crates/fgds-shell` | HTTP server, core routes, page shell |
-| `crates/fgds` | The binary: builder, command line, launcher |
+| `crates/groundkit-core` | Records, pipeline, link, uplink, the plugin traits; no feature |
+| `crates/groundkit-shell` | HTTP server, core routes, page shell |
+| `crates/groundkit` | The binary: builder, command line, launcher |
 | `plugins/*` | One crate per feature; depends on the crates, never on another plugin (a check enforces it) |
-| `python/` | `fgds_client` |
-| `tests/*` | pytest checks against a running `fgds` |
+| `python/` | `fprime_groundkit` |
+| `tests/*` | pytest checks against a running `fprime-gk` |
 | `examples/custom-gds` | A project binary with its own plugins |
 
 - Build: `cargo build --locked --release` (Rust 1.89+). The page has no build step.

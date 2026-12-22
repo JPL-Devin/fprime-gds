@@ -1,5 +1,5 @@
 [package]
-name = "fgds-framing-fprime"
+name = "groundkit-framing-fprime"
 description = "The F Prime framing layer: start word, length, packet, CRC-32"
 version.workspace = true
 edition.workspace = true
@@ -11,6 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
+groundkit-core = { workspace = true }
 bytes = { workspace = true }
 

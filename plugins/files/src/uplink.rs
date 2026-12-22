@@ -2,8 +2,8 @@
 
 use crate::packet::{self, Checksum, FilePacket};
 use crate::{publish, Options, Shared, Transfer, TransferState, KIND_UPLINK};
-use fgds_core::kinds::{self, EventBody};
-use fgds_core::{async_trait, Context, Filter, Handler, PacketMeta, Record, RecordStream, Result, SendError};
+use groundkit_core::kinds::{self, EventBody};
+use groundkit_core::{async_trait, Context, Filter, Handler, PacketMeta, Record, RecordStream, Result, SendError};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -101,7 +101,7 @@ impl Handler for UplinkHandler {
         // files wait in the queue.
         let mut was_connected = false;
         loop {
-            let connected = ctx.status.link() == fgds_core::LinkState::Connected;
+            let connected = ctx.status.link() == groundkit_core::LinkState::Connected;
             if was_connected && !connected {
                 self.shared.state().paused = true;
             }
@@ -137,7 +137,7 @@ impl Handler for UplinkHandler {
             if matches!(outcome, Err(Stop::LinkLost)) {
                 self.shared.state().paused = true;
             }
-            was_connected = ctx.status.link() == fgds_core::LinkState::Connected;
+            was_connected = ctx.status.link() == groundkit_core::LinkState::Connected;
             let ended = self.update(&transfer.id, |t| {
                 // The end time is when the end packet is sent.
                 t.ended = Transfer::now();
@@ -189,7 +189,7 @@ impl UplinkHandler {
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
     /// software refuses the file; `sent` when `CONFIRM` has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
-        let connected = ctx.status.link() == fgds_core::LinkState::Connected;
+        let connected = ctx.status.link() == groundkit_core::LinkState::Connected;
         let now = tokio::time::Instant::now();
         let mut waiting = Vec::new();
         for item in std::mem::take(&mut self.unconfirmed) {
@@ -255,7 +255,7 @@ impl UplinkHandler {
                 }
             }
             let stopped = stopped();
-            if ctx.status.link() != fgds_core::LinkState::Connected {
+            if ctx.status.link() != groundkit_core::LinkState::Connected {
                 return Err(Stop::LinkLost);
             }
             while let Ok(Some(record)) = tokio::time::timeout(Duration::ZERO, records.next()).await {
@@ -320,8 +320,8 @@ async fn read_chunk(file: &mut tokio::fs::File, chunk: &mut [u8]) -> std::io::Re
 #[cfg(test)]
 mod tests {
     use super::{seen, Seen};
-    use fgds_core::serde_json::{json, Value};
-    use fgds_core::{Record, Timestamp};
+    use groundkit_core::serde_json::{json, Value};
+    use groundkit_core::{Record, Timestamp};
 
     fn event(name: &str, severity: &str, args: Value) -> Record {
         let body = json!({"name": name, "severity": severity, "display_text": "text", "args": args});

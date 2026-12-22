@@ -12,7 +12,7 @@ const FILES = [
   { key: "download", title: "Control", fixed: true, cell: (f) => link(f.name) },
 ];
 
-class FgdsDownlink extends FilesTab {
+class GroundkitDownlink extends FilesTab {
   kind = "fprime.file.downlink";
   path = "/files/downlink";
 
@@ -27,6 +27,6 @@ class FgdsDownlink extends FilesTab {
   }
 }
 
-customElements.define("fgds-downlink", FgdsDownlink);
+customElements.define("groundkit-downlink", GroundkitDownlink);
 
-export default { element: "fgds-downlink", live: true };
+export default { element: "groundkit-downlink", live: true };

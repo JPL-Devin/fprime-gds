@@ -182,7 +182,7 @@ dependencies = [
 name = "browser-gds"
 version = "0.1.0"
 dependencies = [
- "fgds",
+ "groundkit",
 ]
 
 [[package]]
@@ -390,8 +390,8 @@ dependencies = [
 name = "custom-gds"
 version = "0.1.0"
 dependencies = [
- "fgds",
- "fgds-framing-ccsds",
+ "groundkit",
+ "groundkit-framing-ccsds",
  "tokio",
 ]
 
@@ -557,306 +557,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgds"
-version = "0.1.0"
-dependencies = [
- "clap",
- "fgds-advanced",
- "fgds-channels",
- "fgds-charts",
- "fgds-comm-tcp",
- "fgds-comm-uart",
- "fgds-comm-udp",
- "fgds-commands",
- "fgds-core",
- "fgds-dashboard",
- "fgds-data-products",
- "fgds-dictionary-tab",
- "fgds-events",
- "fgds-files",
- "fgds-framing-ccsds",
- "fgds-framing-fprime",
- "fgds-logs",
- "fgds-online",
- "fgds-params",
- "fgds-repl",
- "fgds-sequences",
- "fgds-shell",
- "fgds-storage-memory",
- "fgds-storage-sqlite",
- "open",
- "proptest",
- "rustix",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "fgds-advanced"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-channels"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "tokio",
-]
-
-[[package]]
-name = "fgds-charts"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-client"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "futures-util",
- "reqwest",
- "thiserror",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "fgds-comm-tcp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "fgds-comm-uart"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "rustix",
- "tokio",
-]
-
-[[package]]
-name = "fgds-comm-udp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "fgds-core",
- "tokio",
-]
-
-[[package]]
-name = "fgds-commands"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-core",
- "fgds-shell",
- "reqwest",
- "serde",
- "tokio",
-]
-
-[[package]]
-name = "fgds-core"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bytes",
- "clap",
- "crc",
- "fgds-dictionary",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "time",
- "tokio",
- "toml",
- "tracing",
-]
-
-[[package]]
-name = "fgds-dashboard"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-data-products"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "miniz_oxide",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "fgds-dictionary"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "fgds-dictionary-tab"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-events"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "tokio",
-]
-
-[[package]]
-name = "fgds-files"
-version = "0.1.0"
-dependencies = [
- "fgds-client",
- "fgds-core",
- "fgds-shell",
- "futures-util",
- "reqwest",
- "serde",
- "tokio",
-]
-
-[[package]]
-name = "fgds-framing-ccsds"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "crc",
- "fgds-core",
- "fgds-dictionary",
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "fgds-framing-fprime"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-logs"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "fgds-shell",
- "reqwest",
- "tokio",
-]
-
-[[package]]
-name = "fgds-online"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-client",
- "fgds-core",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "fgds-params"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
-]
-
-[[package]]
-name = "fgds-repl"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "fgds-client",
- "fgds-core",
- "ratatui",
- "rustix",
- "rustyline",
- "tokio",
- "unicode-width",
-]
-
-[[package]]
-name = "fgds-sequences"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "fgds-shell",
- "reqwest",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "fgds-shell"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "fgds-core",
- "futures-util",
- "hyper",
- "hyper-util",
- "reqwest",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "tracing",
-]
-
-[[package]]
-name = "fgds-storage-memory"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "fgds-storage-sqlite"
-version = "0.1.0"
-dependencies = [
- "fgds-core",
- "rusqlite",
- "rustix",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -949,6 +649,306 @@ dependencies = [
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "groundkit"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "groundkit-advanced",
+ "groundkit-channels",
+ "groundkit-charts",
+ "groundkit-comm-tcp",
+ "groundkit-comm-uart",
+ "groundkit-comm-udp",
+ "groundkit-commands",
+ "groundkit-core",
+ "groundkit-dashboard",
+ "groundkit-data-products",
+ "groundkit-dictionary-tab",
+ "groundkit-events",
+ "groundkit-files",
+ "groundkit-framing-ccsds",
+ "groundkit-framing-fprime",
+ "groundkit-logs",
+ "groundkit-online",
+ "groundkit-params",
+ "groundkit-repl",
+ "groundkit-sequences",
+ "groundkit-shell",
+ "groundkit-storage-memory",
+ "groundkit-storage-sqlite",
+ "open",
+ "proptest",
+ "rustix",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "groundkit-advanced"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-channels"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-charts"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "groundkit-core",
+ "reqwest",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "groundkit-comm-tcp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "groundkit-core",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "groundkit-comm-uart"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "groundkit-core",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-comm-udp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "groundkit-core",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-commands"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "groundkit-core",
+ "groundkit-shell",
+ "reqwest",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "clap",
+ "crc",
+ "groundkit-dictionary",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "tokio",
+ "toml",
+ "tracing",
+]
+
+[[package]]
+name = "groundkit-dashboard"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-data-products"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "miniz_oxide",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-dictionary"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "groundkit-dictionary-tab"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-events"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-files"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "groundkit-client",
+ "groundkit-core",
+ "groundkit-shell",
+ "reqwest",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-framing-ccsds"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc",
+ "groundkit-core",
+ "groundkit-dictionary",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "groundkit-framing-fprime"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-logs"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "groundkit-shell",
+ "reqwest",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-online"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "groundkit-client",
+ "groundkit-core",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-params"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+]
+
+[[package]]
+name = "groundkit-repl"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "groundkit-client",
+ "groundkit-core",
+ "ratatui",
+ "rustix",
+ "rustyline",
+ "tokio",
+ "unicode-width",
+]
+
+[[package]]
+name = "groundkit-sequences"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "groundkit-shell",
+ "reqwest",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-shell"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "futures-util",
+ "groundkit-core",
+ "hyper",
+ "hyper-util",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
+name = "groundkit-storage-memory"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "groundkit-storage-sqlite"
+version = "0.1.0"
+dependencies = [
+ "groundkit-core",
+ "rusqlite",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

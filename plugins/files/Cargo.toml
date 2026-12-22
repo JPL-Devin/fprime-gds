@@ -1,6 +1,6 @@
 [package]
-name = "fgds-files"
-description = "F Prime file uplink and downlink: file packets, the uplink queue, routes, tabs and `fgds files`"
+name = "groundkit-files"
+description = "F Prime file uplink and downlink: file packets, the uplink queue, routes, tabs and `fprime-gk files`"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fgds-core = { workspace = true }
-fgds-client = { workspace = true }
+groundkit-core = { workspace = true }
+groundkit-client = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 futures-util = { workspace = true }
 
 [dev-dependencies]
-fgds-shell = { workspace = true }
+groundkit-shell = { workspace = true }
 reqwest = { workspace = true }

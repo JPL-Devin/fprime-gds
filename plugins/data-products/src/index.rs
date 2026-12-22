@@ -6,13 +6,13 @@ use crate::decode::{decode, read_header, DecodeOptions, DpError};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid};
 use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS};
-use fgds_core::axum::extract::{Path as UrlPath, Query as UrlQuery, State};
-use fgds_core::axum::http::{header, StatusCode};
-use fgds_core::axum::response::{IntoResponse, Response};
-use fgds_core::axum::routing::get;
-use fgds_core::axum::{Json, Router};
-use fgds_core::serde_json::{json, Value};
-use fgds_core::{
+use groundkit_core::axum::extract::{Path as UrlPath, Query as UrlQuery, State};
+use groundkit_core::axum::http::{header, StatusCode};
+use groundkit_core::axum::response::{IntoResponse, Response};
+use groundkit_core::axum::routing::get;
+use groundkit_core::axum::{Json, Router};
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::{
     async_trait, ApiError, Context, FieldFilter, FieldSpec, FieldType, Filter, FlightTime, Handler, KindSpec,
     NewRecord, Op, PluginConfig, Query, RecordStream, Result, Routes,
 };
@@ -85,7 +85,7 @@ impl Options {
     pub fn from_config(config: &PluginConfig) -> Result<Options> {
         let dir = config.get(OPTION_DIR);
         if let Some(dir) = &dir {
-            fgds_core::options::check_directory(OPTION_DIR, dir)?;
+            groundkit_core::options::check_directory(OPTION_DIR, dir)?;
         }
         Ok(Options {
             dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),
@@ -321,7 +321,7 @@ impl Handler for Indexer {
             ctx.status.set_state("no watched directory");
             return Ok(());
         };
-        let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::Config)?;
+        let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(groundkit_core::Error::Config)?;
         let dict = std::sync::Arc::new(dict);
         ctx.status.set_state(&format!("watching {}", dir.display()));
         let interval = (self.options.settle / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
@@ -334,7 +334,7 @@ impl Handler for Indexer {
                 (index, found)
             });
             let found;
-            (index, found) = scanned.await.map_err(|e| fgds_core::Error::Io(e.into()))?;
+            (index, found) = scanned.await.map_err(|e| groundkit_core::Error::Io(e.into()))?;
             ctx.status.count("products_indexed", found.len() as u64);
             for record in found {
                 ctx.records.publish(record).await?;
@@ -432,7 +432,7 @@ fn decoded(
 ) -> ApiResult<std::result::Result<crate::Decoded, DpError>> {
     let (options, decode_options) = options_of(ctx, query)?;
     let data = content(&options, body)?;
-    let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(fgds_core::Error::Config)?;
+    let dict = DpDictionary::from_json(&ctx.dictionary.json).map_err(groundkit_core::Error::Config)?;
     Ok(decode(&dict, &data, decode_options))
 }
 
@@ -453,7 +453,7 @@ async fn detail(
     Ok(Json(json!({"product": body, "decoded": decoded, "error": error})))
 }
 
-/// `GET /api/v1/data-products/<hash>/export`: the JSON file `fgds dp decode` writes
+/// `GET /api/v1/data-products/<hash>/export`: the JSON file `fprime-gk dp decode` writes
 /// for this product, byte for byte (DP-4).
 async fn export(
     State(ctx): State<Context>,
@@ -463,7 +463,7 @@ async fn export(
     let body = entry(&ctx, &hash).await?;
     let decoded = decoded(&ctx, &body, &query)?
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "decode_failed", e.to_string()))?;
-    let text = fgds_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default();
+    let text = groundkit_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default();
     Ok(attachment(&body, Some("json"), "application/json", text.into_bytes()))
 }
 

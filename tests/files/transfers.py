@@ -37,10 +37,10 @@ def prepare(out):
 
 
 @contextlib.contextmanager
-def files_gds(fgds, ref_bin, dictionary, out, *options, framing="ccsds"):
+def files_gds(fprime_gk, ref_bin, dictionary, out, *options, framing="ccsds"):
     """A GDS and a Ref behind a proxy, both in `out`; `gds.store` holds the uplink and downlink files."""
     prepare(out)
-    with flight(fgds, ref_bin, dictionary, out, "--framing", framing, "--files-directory", f"{out}/store", *options,
+    with flight(fprime_gk, ref_bin, dictionary, out, "--framing", framing, "--files-directory", f"{out}/store", *options,
                 proxied=True) as gds:
         gds.store, gds.framing, gds.scid = f"{out}/store", framing, wire.spacecraft_id(dictionary)
         yield gds
@@ -62,7 +62,7 @@ def downlinked(gds, name, state="finished"):
 
 
 def upload(gds, local, *options):
-    """`fgds files upload`, without waiting for the receipt of the flight side."""
+    """`fprime-gk files upload`, without waiting for the receipt of the flight side."""
     return gds.cli("files", "upload", local, *options, "--no-wait")
 
 

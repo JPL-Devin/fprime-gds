@@ -5,7 +5,7 @@ manager for the page: an update replaces the files below with those of the new r
 
 | Library | Version | Licence | Files | Used by | Origin |
 |---|---|---|---|---|---|
-| Lit | 3.2.1 (`lit-html` 3.2.1, `lit-element` 4.1.1, `@lit/reactive-element` 2.0.4) | BSD-3-Clause, `crates/fgds-shell/ui/lit.LICENSE.md` | `crates/fgds-shell/ui/lit.js` | every tab, as `/ui/lit.js` | `core/lit-core.min.js` of <https://github.com/lit/dist> at the tag `v3.2.1` (the npm package `lit` does not hold the bundle) |
+| Lit | 3.2.1 (`lit-html` 3.2.1, `lit-element` 4.1.1, `@lit/reactive-element` 2.0.4) | BSD-3-Clause, `crates/groundkit-shell/ui/lit.LICENSE.md` | `crates/groundkit-shell/ui/lit.js` | every tab, as `/ui/lit.js` | `core/lit-core.min.js` of <https://github.com/lit/dist> at the tag `v3.2.1` (the npm package `lit` does not hold the bundle) |
 | CodeMirror 5 | 5.65.21 | MIT, `plugins/sequences/ui/codemirror/LICENSE.md` | `plugins/sequences/ui/codemirror/`: `codemirror.js`, `codemirror.css`, `lint.js`, `show-hint.js`, `show-hint.css` | the editor of the Sequences tab | `lib/codemirror.js`, `lib/codemirror.css`, `addon/lint/lint.js`, `addon/hint/show-hint.js`, `addon/hint/show-hint.css` of the npm package `codemirror@5.65.21` (<https://cdn.jsdelivr.net/npm/codemirror@5.65.21/>) |
 | Chart.js | 4.4.1 | MIT, `plugins/charts/ui/chart.LICENSE.md` | `plugins/charts/ui/chart.umd.js` | the Charts tab and the `chart` widget of the Dashboard | `dist/chart.umd.js` of the npm package `chart.js@4.4.1` (<https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js>) |
 

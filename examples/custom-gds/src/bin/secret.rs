@@ -1,7 +1,7 @@
 //! A plugin with an option declared secret: `check.py` gives it a value and looks for that value in
 //! everything this binary prints, serves and writes (SEC-6).
 
-use fgds::core::prelude::*;
+use groundkit::core::prelude::*;
 
 struct StationLogin;
 
@@ -26,5 +26,5 @@ impl Plugin for StationLogin {
 }
 
 fn main() -> std::process::ExitCode {
-    fgds::Gds::builder().with_defaults().with(StationLogin).run()
+    groundkit::Gds::builder().with_defaults().with(StationLogin).run()
 }

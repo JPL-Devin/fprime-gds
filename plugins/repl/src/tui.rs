@@ -1,13 +1,13 @@
-//! `fgds tui`: the prompt of `fgds repl` on a screen of three panes: events and commands with
+//! `fprime-gk tui`: the prompt of `fprime-gk repl` on a screen of three panes: events and commands with
 //! scrollback, the latest value of each channel, and the command line. Same client, parser,
 //! filters and completion as the prompt; only the screen and the line editor are here.
 
 use crate::complete::Names;
 use crate::{loaded, reload, show, view, Item, Session, PROMPT};
-use fgds_core::clap::{ArgMatches, Command};
-use fgds_core::kinds::{self, ChannelBody, EventBody};
-use fgds_core::serde_json::Value;
-use fgds_core::{CliEnv, Error, Result, Subcommand};
+use groundkit_core::clap::{ArgMatches, Command};
+use groundkit_core::kinds::{self, ChannelBody, EventBody};
+use groundkit_core::serde_json::Value;
+use groundkit_core::{CliEnv, Error, Result, Subcommand};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -417,7 +417,7 @@ fn panes(shared: &Mutex<Panes>) -> std::sync::MutexGuard<'_, Panes> {
 fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<Option<String>> {
     let colour = std::env::var_os("NO_COLOR").is_none();
     let shared = Arc::new(Mutex::new(Panes::default()));
-    panes(&shared).add(format!("fgds tui on {}", show::visible(session.api.base())), Tone::Plain);
+    panes(&shared).add(format!("fprime-gk tui on {}", show::visible(session.api.base())), Tone::Plain);
 
     let ((api, follower), panes_of_stream) = (session.follower(), shared.clone());
     std::thread::spawn(move || {
@@ -433,7 +433,7 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
             Item::Dictionary(read) => panes(&panes_of_stream).add(reload(&follower.dictionary, *read), Tone::Warning),
         };
         let read = crate::loaded(&follower.dictionary).dictionary.json.clone();
-        let _ = fgds_client::block_on(crate::stream(api, read, on));
+        let _ = groundkit_client::block_on(crate::stream(api, read, on));
     });
 
     let flight = Arc::new(Flight::default());
@@ -508,19 +508,19 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
     }
 }
 
-/// `fgds tui`.
+/// `fprime-gk tui`.
 pub struct Tui;
 
 impl Subcommand for Tui {
     fn command(&self) -> Command {
         Command::new("tui")
             .about("Three panes on a running GDS: events and commands, latest channel values, command line")
-            .after_help("The command line takes what `fgds repl` takes: type `help`. It needs a terminal.")
-            .arg(fgds_client::url_arg())
+            .after_help("The command line takes what `fprime-gk repl` takes: type `help`. It needs a terminal.")
+            .arg(groundkit_client::url_arg())
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        // The error is printed by `fgds`, through `fgds_core::visible`.
+        // The error is printed by `fprime-gk`, through `groundkit_core::visible`.
         tui(args, env)
     }
 }
@@ -528,7 +528,7 @@ impl Subcommand for Tui {
 fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
     {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            let reason = "fgds tui needs a terminal; `fgds repl` prints the stream without one";
+            let reason = "fprime-gk tui needs a terminal; `fprime-gk repl` prints the stream without one";
             return Err(Error::Invalid(reason.to_string()));
         }
         let session = Arc::new(Session::open("tui", args, env)?);
@@ -544,7 +544,7 @@ fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         // The process ends here without waiting for that answer.
         if let Some(line) = ended.map_err(Error::Io)? {
             eprintln!(
-                "fgds tui: left before the GDS answered `{}`: it was posted and may have been sent",
+                "fprime-gk tui: left before the GDS answered `{}`: it was posted and may have been sent",
                 show::visible(&line)
             );
         }
@@ -555,7 +555,7 @@ fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgds_core::serde_json::json;
+    use groundkit_core::serde_json::json;
 
     fn names() -> Names {
         let command = |name: &str| (name.to_string(), Vec::new());
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(fold("ab漢字漢字c", 5), ["ab漢", "字漢", "字c"]);
         assert_eq!(fold("漢", 1), ["漢"]);
         assert_eq!(fold("", 4), [""]);
-        assert_eq!(columns("fgds> 漢字x", 7, 4), ("字x".to_string(), 8));
+        assert_eq!(columns("fprime-gk> 漢字x", 7, 4), ("字x".to_string(), 8));
         let mut panes = Panes::default();
         panes.sample(&json!({"body": {"name": "A.b.漢字", "display_text": "é\u{1b}[2J"}}));
         panes.sample(&json!({"body": {"name": "A.b.Count", "display_text": "7"}}));
@@ -615,7 +615,7 @@ mod tests {
                 let _ = draw(frame, &mut panes, &editor, None, |_| true, false);
             })
             .unwrap();
-        let column = u16::try_from("fgds> cmd X ".len() + 8 + 1).unwrap();
+        let column = u16::try_from("fprime-gk> cmd X ".len() + 8 + 1).unwrap();
         terminal.backend_mut().assert_cursor_position((column, 12));
     }
 
