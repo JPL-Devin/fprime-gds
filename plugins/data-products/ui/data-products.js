@@ -83,7 +83,10 @@ class DataProductsTab extends LitElement {
   render() {
     const choose = (event) => {
       const row = event.target.closest("tr[data-row]");
-      if (row) this.select(row.dataset.row);
+      if (!row) return;
+      // A click on the product shown closes it.
+      if (row.dataset.row === this.selected) this.selected = null;
+      else this.select(row.dataset.row);
     };
     return html`
       <h2>Data Products</h2>
